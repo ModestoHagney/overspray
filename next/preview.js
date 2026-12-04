@@ -1,6 +1,6 @@
 // Overspray: the finish preview — a ball of the target's colour, lit by and
-// mirroring a real 360° photo of a race track corner (Zwartkops, from Poly
-// Haven, CC0), with any sparkle shown at its real grain.
+// mirroring a 360° view of a race track corner (Spa-Francorchamps in iRacing,
+// stitched from 14 in-sim screenshots), with any sparkle shown at its real grain.
 //
 // It is drawn from the same three numbers per pixel that go into the spec map
 // (metallic, roughness, clearcoat), sampled from the engine's own texture when
@@ -9,8 +9,10 @@
 // The photo (track-corner.png) is 256 x 128, stored as two halves: the top is
 // each pixel's colour, the bottom its brightness exponent (RGBE), so the sun
 // can be thousands of times brighter than the sky. It is already turned so the
-// sun is behind the viewer, up and to the left. Rough finishes look it up in
-// blurred copies: 8 of them, about 3 MB, made once when the panel first opens.
+// sun is behind the viewer, up and to the left. Screenshots can't hold the
+// sun's real brightness, so it is added back as a small bright spot. Rough
+// finishes look it up in blurred copies: 8 of them, about 3 MB, made once when
+// the panel first opens.
 
 import { SIZE, MATERIALS, paintSparkle, sparkleLights, resolveParams } from '../js/engine.js';
 import { hexToRgb } from './picker.js';
