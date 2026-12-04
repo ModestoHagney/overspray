@@ -13,8 +13,8 @@ import { regionById, carLinesWithTwins } from '../js/regions.js';
 import { pieceAt } from '../js/mirror.js';
 import { pieces } from './map.js';
 import { snapAngle } from '../js/shapes.js';
+import { esc } from './picker.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const X = '<svg viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15"/></svg>';
 // the blocks as a CSS gradient, for the strip and the swatches
 export const carCss = (blocks) => {

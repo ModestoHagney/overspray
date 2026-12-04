@@ -28,7 +28,7 @@ export function hsvToHex(h, s, v) {
 }
 
 const DROPPER = '<svg viewBox="0 0 20 20"><path d="M4 16v-2.5l6.5-6.5 2.5 2.5L6.5 16z"/><path d="m9.5 6 4.5 4.5"/><path d="m12 7.5 2.2-2.2a1.6 1.6 0 0 1 2.3 2.3l-2.2 2.2"/></svg>';
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // colours(): → { saved: [{ name, color }], used: ['#rrggbb'] }, asked for each time the pop-up opens
 // settled(): the colour was let go of (a drag ended, a value typed) while the pop-up stays open

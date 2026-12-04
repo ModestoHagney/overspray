@@ -8,11 +8,10 @@ import { TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops } from '../js/engine.js
 import { FINISHES, finishName, finishLabel, finishList, layerColour, isArea, readFinish, presetOf } from '../js/finish.js';
 import { MIRROR_NAMES } from '../js/regions.js';
 import { renderTile } from './preview.js';
-import { initPicker } from './picker.js';
+import { initPicker, esc } from './picker.js';
 import { carCss } from './cargrad.js';
 
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const I = { // 20x20 line icons
   select: '<path d="M5 3v12l3.5-3 2.2 5 2-.9-2.2-5H15z"/>',
