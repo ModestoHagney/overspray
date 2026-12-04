@@ -354,6 +354,11 @@ dialog .dbody:focus-visible { outline: none; } /* a long list scrolls, and the b
 dialog footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px 16px; }
 dialog.wide { width: min(720px, calc(100% - 32px)); }
 dialog.pal { width: min(600px, calc(100% - 32px)); }
+dialog.notes-dlg { width: min(520px, calc(100% - 32px)); }
+.notes { display: flex; flex-direction: column; gap: 6px; }
+.notes h4 { margin: 10px 0 0; font-size: 14px; }
+.notes h4:first-child { margin-top: 0; }
+.notes ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; line-height: 1.4; }
 dialog.lib .dbody { height: 60vh; } /* the same size whichever tab is open */
 .tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 #lib-q { width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bar); color: var(--fg); font: inherit; }
