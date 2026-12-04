@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.3.1 (4 Dec 2026)
+
+### Fixed
+- Help > What's new… now shows these notes inside Overspray instead of opening GitHub.
+- Finish preview: the ball now reflects Spa-Francorchamps, shot in iRacing, in place of the placeholder photo.
+- The start-up screen's title no longer flashes in a different font: the font comes with the app, and the title shows as soon as the page does.
+- Getting set up tutorial: the steps to open your car in iRacing now match iRacing's menus.
+
 ## v0.3.0 (28 Nov 2026)
 
 ### New

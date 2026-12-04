@@ -240,7 +240,7 @@ export function initUI(app, actions, version) {
       ['Theme', '', '', { sub: [['Light', '', 'theme:light', { tick: app.theme === 'light' }], ['Dark', '', 'theme:dark', { tick: app.theme === 'dark' }], ['Match system', '', 'theme:system', { tick: app.theme === 'system' }]] }], 0,
       ['Fit to screen', 'F', 'fit'],
     ],
-    Help: [['Tutorials', '', '', { sub: [['Getting set up', '', 'tour', { tip: 'The screen dims and walks you through the tabs, a template, Live and your first painted panel' }], ['Painting', '', 'tour:painting', { tip: 'The tools on the left, picking a colour, and the spec map' }], ['Maps', '', 'tour:maps', { tip: 'Finding a map for your car, or making one: pairs, centrelines and links' }], ['Gradients', '', 'tour:gradients', { tip: 'The car gradient: one fade along the whole car, and which panels sit where' }], ['Library', '', 'tour:library', { tip: 'Your pictures and shapes, and searching for icons' }], ['Drawing shapes', '', 'tour:shapes', { tip: 'Drawing a shape of your own and keeping it in the library' }]] }], 0, ['Keyboard shortcuts…', 'F1', 'shortcuts'], ["What's new", '', 'whatsnew', { tip: 'What changed in each version, on GitHub' }], ['About…', '', 'about']],
+    Help: [['Tutorials', '', '', { sub: [['Getting set up', '', 'tour', { tip: 'The screen dims and walks you through the tabs, a template, Live and your first painted panel' }], ['Painting', '', 'tour:painting', { tip: 'The tools on the left, picking a colour, and the spec map' }], ['Maps', '', 'tour:maps', { tip: 'Finding a map for your car, or making one: pairs, centrelines and links' }], ['Gradients', '', 'tour:gradients', { tip: 'The car gradient: one fade along the whole car, and which panels sit where' }], ['Library', '', 'tour:library', { tip: 'Your pictures and shapes, and searching for icons' }], ['Drawing shapes', '', 'tour:shapes', { tip: 'Drawing a shape of your own and keeping it in the library' }]] }], 0, ['Keyboard shortcuts…', 'F1', 'shortcuts'], ["What's new…", '', 'whatsnew', { tip: 'What changed in each version' }], ['About…', '', 'about']],
   });
   const itemHtml = (it) => {
     if (!it) return '<hr>';
@@ -1289,6 +1289,26 @@ export function initUI(app, actions, version) {
   };
   const about = () => ask({ title: 'About', ok: 'Close', cancel: null, body: `<div class="brandname">Overspray</div><div class="note">${esc(version)}</div><div class="note">Originally based on <a href="https://github.com/OblivionsPeak/clearcoat" target="_blank" rel="noopener">Clearcoat by OblivionsPeak</a></div><div class="note">Licence: <a href="https://github.com/ModestoHagney/overspray/blob/main/LICENSE" target="_blank" rel="noopener">AGPL-3.0</a></div>` + credits() });
 
+  // the change notes (CHANGELOG.md, served with the app): ## version, ### New/Fixed, - item
+  const GH_NOTES = 'https://github.com/ModestoHagney/overspray/blob/main/CHANGELOG.md';
+  const whatsNew = async () => {
+    let md = '';
+    try { const r = await fetch('./CHANGELOG.md'); if (r.ok) md = await r.text(); } catch { /* offline with no copy kept: the link below */ }
+    let body = '', list = false;
+    const end = () => { if (list) body += '</ul>'; list = false; };
+    for (const line of md.split('\n')) {
+      if (line.startsWith('## ')) { end(); body += `<h4>${esc(line.slice(3))}</h4>`; }
+      else if (line.startsWith('### ')) { end(); body += `<div class="sub">${esc(line.slice(4))}</div>`; }
+      else if (line.startsWith('- ')) { if (!list) body += '<ul>'; list = true; body += `<li>${esc(line.slice(2))}</li>`; }
+      else end();
+    }
+    end();
+    if (!body) body = `<div class="note">The change notes didn't load. <a href="${GH_NOTES}" target="_blank" rel="noopener">Read them on GitHub</a></div>`;
+    const p = ask({ title: "What's new", ok: 'Close', cancel: null, body: `<div class="notes">${body}</div>` });
+    dlg.classList.add('notes-dlg');
+    return p.then(() => dlg.classList.remove('notes-dlg'));
+  };
+
   // ---------- clicks ----------
   const run = (act) => {
     if (!act) return;
@@ -1299,7 +1319,7 @@ export function initUI(app, actions, version) {
     if (act.startsWith('tour:')) return actions.tour(act.slice(5));
     if (act === 'shortcuts') return shortcuts();
     if (act === 'about') return about();
-    if (act === 'whatsnew') { const tab = window.open('https://github.com/ModestoHagney/overspray/blob/main/CHANGELOG.md', '_blank'); if (tab) tab.opener = null; else say('Allow pop-ups for this site, or open github.com/ModestoHagney/overspray/blob/main/CHANGELOG.md', true); return; }
+    if (act === 'whatsnew') return whatsNew();
     return actions[act]();
   };
   document.addEventListener('click', (e) => {
