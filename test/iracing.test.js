@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 globalThis.document = {
   createElement: () => ({ width: 0, height: 0, getContext: () => null }),
 };
-const { paintFilenames, validCustid, matchCar } = await import('../js/iracing.js');
+const { paintFilenames, validCustid, matchCar, backupOriginals } = await import('../js/iracing.js');
 
 test('paintFilenames: car paint and its spec map', () => {
   assert.deepEqual(paintFilenames({ target: 'car', customNumber: false }, '123456'), ['car_123456.tga', 'car_spec_123456.tga']);
@@ -38,4 +38,32 @@ test('matchCar: the template\'s name finds its car folder, and says when it cann
   assert.equal(lost.ranked.length, folders.length);    // with every folder listed, nearest first
   assert.equal(matchCar('untitled livery', folders).car, null);
   assert.equal(matchCar('anything', []).car, null);
+});
+
+// a folder in memory, with just the calls persist.js makes on a real one
+function fakeFolder() {
+  const files = new Map(), dirs = new Map();
+  return {
+    files,
+    async getFileHandle(name, { create } = {}) {
+      if (!files.has(name) && !create) throw new Error('NotFound');
+      return { getFile: async () => files.get(name), createWritable: async () => ({ write: async (b) => files.set(name, b), close: async () => {}, abort: async () => {} }) };
+    },
+    async getDirectoryHandle(name, { create } = {}) {
+      if (!dirs.has(name) && !create) throw new Error('NotFound');
+      if (!dirs.has(name)) dirs.set(name, fakeFolder());
+      return dirs.get(name);
+    },
+  };
+}
+
+test('backupOriginals: the paint that was there first is kept, and never overwritten by a later save', async () => {
+  const car = fakeFolder();
+  car.files.set('car_1.tga', 'trading paints');
+  assert.equal(await backupOriginals(car, ['car_1.tga', 'car_spec_1.tga']), true);
+  car.files.set('car_1.tga', 'overspray');
+  assert.equal(await backupOriginals(car, ['car_1.tga', 'car_spec_1.tga']), false);
+  const kept = (await car.getDirectoryHandle('overspray-backup')).files;
+  assert.equal(kept.get('car_1.tga'), 'trading paints');
+  assert.equal(kept.has('car_spec_1.tga'), false); // nothing was there to keep
 });

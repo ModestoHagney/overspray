@@ -71,7 +71,7 @@ export async function paintsDir(doc, { requestIfNeeded = false } = {}) {
 // Snapshot whatever is in the folder already (e.g. a Trading Paints livery)
 // into overspray-backup/ — only if no snapshot exists yet, so repeated saves
 // never overwrite the true original.
-async function backupOriginals(handle, names) {
+export async function backupOriginals(handle, names) {
   let backed = false;
   for (const name of names) {
     if (!name) continue; // no spec map for this target

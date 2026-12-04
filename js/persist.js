@@ -49,13 +49,17 @@ const PROJECT_LIST = 'projects:index';
 export const listProjects = async () => (await kvGet(PROJECT_LIST)) ?? [];
 export const loadProject = (id) => kvGet('project:' + id);
 
-export async function saveProject(id, meta, data) {
-  await kvSet('project:' + id, data);
-  const list = await listProjects();
-  const old = list.find(p => p.id === id);
-  const entry = { ...old, id, ...meta, updatedAt: Date.now() };
-  await kvSet(PROJECT_LIST, old ? list.map(p => (p === old ? entry : p)) : [...list, entry]);
-}
+// One transaction, so two tabs saving at once can't each write back a list missing the other's livery.
+export const saveProject = (id, meta, data) => inStore('readwrite', (s) => {
+  s.put(data, 'project:' + id);
+  const got = s.get(PROJECT_LIST);
+  got.onsuccess = () => {
+    const list = got.result ?? [], old = list.find(p => p.id === id);
+    const entry = { ...old, id, ...meta, updatedAt: Date.now() };
+    s.put(old ? list.map(p => (p === old ? entry : p)) : [...list, entry], PROJECT_LIST);
+  };
+  return got;
+}).then(() => {});
 
 // ---------- the paints folder ----------
 

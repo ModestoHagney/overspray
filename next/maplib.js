@@ -114,10 +114,14 @@ export async function reviewMaps(key, pr) {
 
 // merge it; then, when the admin changed the map, write their fixes on top.
 // A copy the browser named "car (1).json" goes over the car's own file instead.
+// Merged already (a second try after the fixes failed to save): only the fixes are written.
 export async function approve(key, pr, fixed) {
-  await gh(`/pulls/${pr.number}/merge`, key, { method: 'PUT', body: JSON.stringify({ merge_method: 'squash' }) });
+  if (!(await gh(`/pulls/${pr.number}`, key)).merged) await gh(`/pulls/${pr.number}/merge`, key, { method: 'PUT', body: JSON.stringify({ merge_method: 'squash' }) });
   const to = carFile(pr.file), moved = to !== pr.file;
   if (fixed === null && !moved) return;
+  try { await saveFixes(key, pr, fixed, to, moved); } catch (err) { throw Object.assign(new Error(`Merged, but ${fixed !== null ? 'your fixes' : `the move to ${to}`} did not save: ${err.message}. Press Merge again to retry`), { merged: true }); }
+}
+async function saveFixes(key, pr, fixed, to, moved) {
   const merged = moved ? await gh(`/contents/${pr.file}?ref=main`, key) : null;
   const body = fixed !== null ? fixed : await text(merged.download_url);
   const cur = await gh(`/contents/${to}?ref=main`, key);

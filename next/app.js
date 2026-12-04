@@ -1768,7 +1768,7 @@ const actions = {
       await maplib.approve(app.admin.key, r.pr, now === r.text ? null : JSON.stringify(r.next, null, 2));
       ui.say(`Merged #${r.pr.number}${now === r.text ? '' : ', with your fixes'}`);
       await actions.reviewStop();
-    } catch (err) { ui.say('Could not merge: ' + err.message, true); }
+    } catch (err) { ui.say((err.merged ? '' : 'Could not merge: ') + err.message, true); }
     r.busy = false; ui.refresh();
   },
   async reviewReject() {
@@ -3106,7 +3106,7 @@ function loadView() {
 // only the choices this version has, so one taken out does not come back
 const takeBools = (into, from) => { for (const k in into) if (typeof (from || {})[k] === 'boolean') into[k] = from[k]; };
 addEventListener('pagehide', saveView);
-document.addEventListener('visibilitychange', () => { if (document.hidden) saveView(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { saveView(); flush(); } }); // flush: an edit made just before the tab closes is saved too
 
 // ---------- start ----------
 
