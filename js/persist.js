@@ -7,21 +7,32 @@
 export const DB_NAME = globalThis.location?.pathname.includes('/_lab/') ? 'overspray-lab' : 'overspray';
 const STORE = 'kv'; // one key/value store holds everything
 
-// Run fn(store) in one transaction and resolve with what its request returns.
-// The database is opened per call and closed after, so an open tab never
-// blocks a newer version of the app from upgrading it.
-function inStore(mode, fn) {
-  return new Promise((resolve, reject) => {
+// The database, opened once and kept: a save started as the tab closes must
+// reach it in the same moment, with no wait for it to open. It is let go when
+// a newer version of the app asks to upgrade it, and opened again after.
+let opened = null;
+function openDb() {
+  return opened ??= new Promise((resolve, reject) => {
     const open = indexedDB.open(DB_NAME, 1);
     open.onupgradeneeded = () => open.result.createObjectStore(STORE);
-    open.onerror = () => reject(open.error);
+    open.onerror = () => { opened = null; reject(open.error); };
     open.onsuccess = () => {
       const db = open.result;
-      const tx = db.transaction(STORE, mode);
-      const req = fn(tx.objectStore(STORE));
-      tx.oncomplete = () => { db.close(); resolve(req.result); };
-      tx.onerror = tx.onabort = () => { db.close(); reject(tx.error); };
+      db.onversionchange = () => { db.close(); opened = null; };
+      db.onclose = () => { opened = null; }; // closed by the browser (storage cleared)
+      resolve(db);
     };
+  });
+}
+
+// Run fn(store) in one transaction and resolve with what its request returns.
+async function inStore(mode, fn) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, mode);
+    const req = fn(tx.objectStore(STORE));
+    tx.oncomplete = () => resolve(req.result);
+    tx.onerror = tx.onabort = () => reject(tx.error);
   });
 }
 const kvSet = (key, value) => inStore('readwrite', (s) => s.put(value, key)).then(() => {});
