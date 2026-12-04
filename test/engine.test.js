@@ -174,3 +174,10 @@ test('the kit\'s decal sets and boxes come back from a save, broken ones left ou
   assert.deepEqual(back.kit, { sets: [{ name: 'Base decals', ...pic }], boxes: pic });
   assert.equal((await saveAndLoad(createDoc())).kit, null);
 });
+
+test('a credit link from a file is kept only when it is a web address', async () => {
+  const { cleanCredits } = await import('../js/engine.js');
+  const [ok, bad] = cleanCredits([{ icon: 'a', url: 'https://game-icons.net' }, { icon: 'b', url: 'javascript:alert(1)' }]);
+  assert.equal(ok.url, 'https://game-icons.net');
+  assert.equal(bad.url, '');
+});
