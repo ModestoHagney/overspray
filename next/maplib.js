@@ -97,6 +97,7 @@ export async function openReviews(key) {
   const out = [];
   for (const pr of prs) {
     const files = (await gh(`/pulls/${pr.number}/files`, key)) || [];
+    if (files.length !== 1) continue; // Merge takes every file in it, and only this one is shown
     const f = files.find(x => /^(cars\/[^/]+|zones\/[^/]+\/[^/]+)\.json$/.test(x.filename) && x.status !== 'removed');
     // raw_url goes by way of github.com, which a page can't read from: the
     // file straight from raw.githubusercontent.com, at the pull request's head

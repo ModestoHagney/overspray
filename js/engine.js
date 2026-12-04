@@ -436,7 +436,7 @@ export function cleanCredits(list) {
   if (!Array.isArray(list)) return [];
   const seen = new Set();
   return list.filter(c => c && typeof c === 'object' && typeof c.icon === 'string' && c.icon && !seen.has(c.icon) && seen.add(c.icon)).slice(0, 40)
-    .map(c => Object.fromEntries(CREDIT_KEYS.map(k => [k, typeof c[k] === 'string' ? c[k].slice(0, 200) : ''])));
+    .map(c => Object.fromEntries(CREDIT_KEYS.map(k => [k, typeof c[k] === 'string' && (k !== 'url' || /^https:\/\//i.test(c[k])) ? c[k].slice(0, 200) : '']))); // a link from a file: web addresses only, never javascript:
 }
 // what repeats: a ready-made shape by name, or an outline of its own
 function cleanMotifShape(m) {
