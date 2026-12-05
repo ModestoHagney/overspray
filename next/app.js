@@ -529,7 +529,7 @@ function change({ panels = true, now = false } = {}) {
   if (app.board) onBoard();
   requestDraw();
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(runSave, now ? 0 : 450);
+  saveTimer = setTimeout(runSave, now || app.mode === 'finish' ? 0 : 450); // Spec tab: Live sends the spec map at once (a slider still waits for its let go, in runSave)
   if (ui) panels ? ui.refresh() : ui.refreshChrome();
 }
 
@@ -710,7 +710,7 @@ const liveSoon = () => {
   liveEdits++;
   liveWants.spec = true;
   liveWantPaint();
-  liveTimer = setTimeout(liveTick, LIVE_WAIT);
+  liveTimer = setTimeout(liveTick, app.mode === 'finish' ? 0 : LIVE_WAIT); // Spec tab: no paint to wait for
 };
 async function liveTick(attempt = 0) {
   clearTimeout(liveRetry);
