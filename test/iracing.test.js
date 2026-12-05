@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 globalThis.document = {
   createElement: () => ({ width: 0, height: 0, getContext: () => null }),
 };
-const { paintFilenames, validCustid, matchCar, backupOriginals } = await import('../js/iracing.js');
+const { paintFilenames, validCustid, matchCar, backupOriginals, nextLivePart } = await import('../js/iracing.js');
 
 test('paintFilenames: car paint and its spec map', () => {
   assert.deepEqual(paintFilenames({ target: 'car', customNumber: false }, '123456'), ['car_123456.tga', 'car_spec_123456.tga']);
@@ -66,4 +66,11 @@ test('backupOriginals: the paint that was there first is kept, and never overwri
   const kept = (await car.getDirectoryHandle('overspray-backup')).files;
   assert.equal(kept.get('car_1.tga'), 'trading paints');
   assert.equal(kept.has('car_spec_1.tga'), false); // nothing was there to keep
+});
+
+test('nextLivePart: the screen paint first, then the high-quality paint, then the spec map', () => {
+  assert.equal(nextLivePart({ quick: true, full: true, spec: true }), 'quick');
+  assert.equal(nextLivePart({ quick: false, full: true, spec: true }), 'paint');
+  assert.equal(nextLivePart({ quick: false, full: false, spec: true }), 'spec'); // the Spec tab: the paint did not change
+  assert.equal(nextLivePart({ quick: false, full: false, spec: false }), null);
 });

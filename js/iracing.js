@@ -8,6 +8,11 @@ import { renderPaint, renderSpec } from './engine.js';
 import { canvasToTGA } from './tga.js';
 import * as persist from './persist.js';
 
+// What Live sends next, from what is waiting: the paint as drawn on screen
+// ('quick', so a nudge reaches the car fast), then the high-quality paint
+// ('paint'), then the spec map ('spec'). null: nothing waits.
+export const nextLivePart = ({ quick, full, spec }) => (quick ? 'quick' : full ? 'paint' : spec ? 'spec' : null);
+
 export const validCustid = (custid) => /^\d+$/.test(String(custid || '').trim());
 
 // [paintName, specName] for what the doc paints. Custom Number paints use the
@@ -102,6 +107,7 @@ function assertExportable(canvas) {
 // paint: a function that hands over the paint already made for this doc
 // (accurate edges) if the caller still has it, else null: making it again is
 // the slow part on a livery of many layers.
+// only: 'paint' or 'spec' writes just that file (Live sends them apart).
 // specDoc: the doc the spec map is made from, when it differs from doc (Live
 // leaves the "on car" layers out of it: they would stamp Gloss over the finishes).
 // One save at a time: a click on Live or Save to iRacing while a live save is
@@ -118,7 +124,7 @@ export function saveToIracing(...args) {
   return run;
 }
 
-async function writeLivery(doc, custid, { quiet = false, paint: made = null, specDoc = doc } = {}) {
+async function writeLivery(doc, custid, { quiet = false, paint: made = null, specDoc = doc, only = null } = {}) {
   custid = String(custid || '').trim();
   if (!validCustid(custid)) return { ok: false, error: 'Enter your iRacing customer number first.' };
   try {
@@ -138,10 +144,12 @@ async function writeLivery(doc, custid, { quiet = false, paint: made = null, spe
       const after = await persist.readFileFromFolder(handle, name);
       written.set(key, { sum, at: after ? after.lastModified : 0 });
     };
-    const paint = exportPaintCanvas(doc, (made && made()) || renderPaint(doc, { linearEdges: true }));
-    assertExportable(paint);
-    await put(paintName, canvasToTGA(paint));
-    if (specName) {
+    if (only !== 'spec') {
+      const paint = exportPaintCanvas(doc, (made && made()) || renderPaint(doc, { linearEdges: true }));
+      assertExportable(paint);
+      await put(paintName, canvasToTGA(paint));
+    }
+    if (specName && only !== 'paint') {
       const spec = renderSpec(specDoc);
       assertExportable(spec);
       await put(specName, canvasToTGA(spec));
