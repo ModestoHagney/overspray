@@ -643,11 +643,11 @@ async function runSave() {
     } catch { // quota or private mode: the livery is still on screen, so say so once and try again on the next save
       lastJson = null;
       if (!saveWarned) { saveWarned = true; ui.say(SAVE_FAILED, true); }
-      liveTick();
+      liveSoon();
       return false;
     }
   }
-  liveTick();
+  liveSoon();
 }
 
 // A live save can fail for a moment and then be fine: the sim holds the paint
@@ -695,6 +695,11 @@ function specToAreas(src) {
 }
 const LIVE_RETRIES = 5;
 let liveBusy = false, liveAgain = false, liveRetry = null;
+// Live sends once the edits pause: each send freezes the screen while it paints
+// the car's files, so a send after every click made editing crawl
+const LIVE_WAIT = 1000;
+let liveTimer = null;
+const liveSoon = () => { clearTimeout(liveTimer); liveTimer = setTimeout(liveTick, LIVE_WAIT); };
 async function liveTick(attempt = 0) {
   clearTimeout(liveRetry);
   if (!app.live || app.workshop) return; // a shape being drawn is not the livery
