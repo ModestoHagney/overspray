@@ -17,7 +17,7 @@ import { canvasToTGA, decodeTGA } from '../js/tga.js';
 import * as persist from '../js/persist.js';
 import { loadTemplate } from '../js/template.js';
 import { psdToLayers, xcfToLayers } from '../js/psd.js';
-import { saveToIracing, paintFilenames, validCustid, exportPaintCanvas, paintsDir, carFolders, isPaintsFolder, matchCar } from '../js/iracing.js';
+import { saveToIracing, nextLivePart, paintFilenames, validCustid, exportPaintCanvas, paintsDir, carFolders, isPaintsFolder, matchCar } from '../js/iracing.js';
 import { initUI } from './ui.js';
 import * as maplib from './maplib.js';
 import { hexToRgb } from './picker.js';
@@ -525,6 +525,7 @@ function change({ panels = true, now = false } = {}) {
   quick = !panels && !now; // a drag, a slider, a nudge: more of the same is coming
   if (quick) quickTimer = setTimeout(settle, 160);
   dirty = true;
+  liveWantPaint(); // noted now: the save fires a moment later, perhaps from another tab
   if (app.board) onBoard();
   requestDraw();
   clearTimeout(saveTimer);
@@ -695,27 +696,46 @@ function specToAreas(src) {
 }
 const LIVE_RETRIES = 5;
 let liveBusy = false, liveAgain = false, liveRetry = null;
-// Live sends once the edits pause: each send freezes the screen while it paints
-// the car's files, so a send after every click made editing crawl
-const LIVE_WAIT = 1000;
-let liveTimer = null;
-const liveSoon = () => { clearTimeout(liveTimer); liveTimer = setTimeout(liveTick, LIVE_WAIT); };
+// Live sends in steps, each once the edits pause, because a send freezes the
+// screen while it paints the car's files. First the paint as drawn on screen
+// (a nudge reaches the car fast), then, after a longer quiet, the high-quality
+// paint and the spec map, which can lag behind. On the Spec tab the paint
+// cannot have changed, so only the spec map goes.
+const LIVE_WAIT = 400, LIVE_FULL_WAIT = 3000;
+const liveWants = { quick: false, full: false, spec: false };
+let liveTimer = null, liveEdits = 0;
+const liveWantPaint = () => { if (app.mode !== 'finish') liveWants.quick = liveWants.full = true; };
+const liveSoon = () => {
+  clearTimeout(liveTimer);
+  liveEdits++;
+  liveWants.spec = true;
+  liveWantPaint();
+  liveTimer = setTimeout(liveTick, LIVE_WAIT);
+};
 async function liveTick(attempt = 0) {
   clearTimeout(liveRetry);
   if (!app.live || app.workshop) return; // a shape being drawn is not the livery
   if (liveBusy) { liveAgain = true; return; }
+  const part = nextLivePart(liveWants);
+  if (!part) return;
+  const key = { quick: 'quick', paint: 'full', spec: 'spec' }[part], stamp = liveEdits;
+  liveWants[key] = false; // an edit during the send sets it again
   liveBusy = true;
   let res;
   try {
     // the car gets the accurate picture; if the screen's is that already, it is not made a second time
-    if (dirty || !accurate || !composite) { picture(true); requestDraw(); }
-    res = await saveToIracing(shown(), app.custid, { quiet: true, paint: () => (!dirty && accurate && !sansGuide ? composite : null), specDoc: app.doc.layers.some(carOnly) ? realShown() : undefined }); // asked for when it is needed: the sheet may have been redrawn while the folder was being reached
+    if (part === 'paint' && (dirty || !accurate || !composite)) { picture(true); requestDraw(); }
+    if (part === 'quick' && (dirty || !composite)) picture(false); // the screen's own, as the next frame would make it
+    const fromScreen = () => (!dirty && !sansGuide && composite && (part === 'quick' || accurate) ? composite : null);
+    res = await saveToIracing(shown(), app.custid, { quiet: true, only: part === 'spec' ? 'spec' : 'paint', paint: fromScreen, specDoc: app.doc.layers.some(carOnly) ? realShown() : undefined }); // asked for when it is needed: the sheet may have been redrawn while the folder was being reached
   } catch (err) { // a drawing error must not leave Live busy for good, skipping every later edit
     res = { ok: false, error: err && err.message };
   }
   liveBusy = false;
+  if (!res.ok) liveWants[key] = true; // still to send
   if (liveAgain) { liveAgain = false; liveTick(); return; } // a newer change is waiting: send that
   if (!res.ok && attempt < LIVE_RETRIES) { liveRetry = setTimeout(() => liveTick(attempt + 1), 400); return; }
+  if (res.ok && stamp === liveEdits && nextLivePart(liveWants)) liveTimer = setTimeout(liveTick, part === 'quick' ? LIVE_FULL_WAIT : 0);
   if (res.ok && res.outside && res.outside.length) { app.liveOutside = { names: res.outside, at: new Date() }; ui.refreshChrome(); }
   if (app.liveBad !== !res.ok) {
     app.liveBad = !res.ok;
@@ -1198,7 +1218,7 @@ const actions = {
     } else if (await actions.saveIracing()) { // a real save first: it proves the folder and the number
       app.live = true;
       app.liveBad = false;
-      if (app.doc.layers.some(carOnly)) liveTick(); // and then what the car is to show
+      if (app.doc.layers.some(carOnly)) { Object.assign(liveWants, { quick: true, full: true, spec: true }); liveTick(); } // and then what the car is to show
     } else {
       return;
     }
