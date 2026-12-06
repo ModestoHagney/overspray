@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.3.2 (6 Dec 2026)
+
+### Fixed
+- Live no longer makes editing lag. It waits until you pause, sends what's on screen first, then the high-quality paint and the spec map a few seconds later.
+- Live on the Spec tab sends the spec map straight away, without the paint.
+- An edit made just before closing the tab is now saved.
+- Two tabs saving at the same moment can no longer drop a livery from File > Open.
+- Review only lists map submissions that hold a single map, and says so plainly when a merge works but your fixes don't save.
+- Icon credit links in Help > About only open web addresses.
+
 ## v0.3.1 (4 Dec 2026)
 
 ### Fixed
