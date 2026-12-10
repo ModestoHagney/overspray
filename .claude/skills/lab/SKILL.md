@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # /lab: current work onto _lab
 
-The owner typed `/lab`, so they want this PR merged. That is the one standing exception to "never merge". It covers only the PR this run opens, and only after the go in step 4.
+The owner typed `/lab`, so they want this PR merged. That is the one standing exception to "never merge". It covers only the PR this run opens.
 
 Say which step you're on as you go. If anything fails, stop, show the exact error and your theory, and wait.
 
@@ -25,24 +25,18 @@ Before step 1, check that `$GH_TOKEN` is set and that `api "" | jq -r .full_name
 1. **Branch.** If you're on `main`, create `claude/<short-topic>` and bring the work with you. Run `git fetch origin main` and rebase onto `origin/main`. On a conflict, stop and show it.
 2. **Build number.** Read `BUILD` from `git show origin/main:version.js` and set the branch's `BUILD` to that number + 1. Leave `VERSION` and `CHANGELOG.md` alone; they only change in `/live`.
 3. **Check.** Run `node --check` on every changed `.js` file, then `npm test`.
-4. **Ask for the go.** Show:
-   - the files changed (`git diff --stat origin/main`)
-   - the commit message: a short plain-English title plus a few lines on why, ending with the attribution lines the session asks for
-   - the PR title (same as the commit title) and the build number.
-
-   Wait for a go. Answering a question or choosing an option is not a go.
-5. **Push and open the PR.** Commit, then `git push -u origin <branch>`. Open the PR, with the commit's why plus a "Try on _lab" list as the body:
+4. **Push and open the PR.** Commit (a short plain-English title plus a few lines on why, ending with the attribution lines the session asks for; the PR title is the same), then `git push -u origin <branch>`. Open the PR, with the commit's why plus a "Try on _lab" list as the body:
    ```sh
    jq -n --arg title "$TITLE" --arg body "$BODY" --arg head "$BRANCH" '{title:$title, body:$body, head:$head, base:"main"}' \
      | api pulls -X POST --data @- | jq '{number, html_url}'
    ```
-6. **Wait for Test.** Poll about every 30 s, using Monitor or an until-loop, never a foreground sleep:
+5. **Wait for Test.** Poll about every 30 s, using Monitor or an until-loop, never a foreground sleep:
    ```sh
    api "actions/runs?head_sha=$(git rev-parse HEAD)&event=pull_request" | jq '.workflow_runs[] | select(.name=="Test") | {id, status, conclusion}'
    ```
    It can take a few seconds to appear. Done means `status` is `completed`. If `conclusion` isn't `success`, find the failed job (`api actions/runs/<id>/jobs`), show the last 50 lines of its log (`api actions/jobs/<job id>/logs -L | tail -50`), and stop. Never skip a test to get green.
-7. **Merge.** Run `git fetch origin main`. If another PR took the same build number in the meantime, rebase, set `BUILD` to the new `main` + 1, push, and go back to step 6. Then:
+6. **Merge.** Run `git fetch origin main`. If another PR took the same build number in the meantime, rebase, set `BUILD` to the new `main` + 1, push, and go back to step 5. Then:
    ```sh
    api pulls/<n>/merge -X PUT -d '{"merge_method":"merge"}' | jq '{merged, message}'
    ```
-8. **Report.** Give the PR link and the build number. Say that _lab updates by itself in about a minute (`deploy.yml`) and shows the build under Help › About. Give a short "try this on _lab" list, and note Chrome on the PC if Live, Save to iRacing or the iRacing folder are touched.
+7. **Report.** Give the PR link and the build number. Say that _lab updates by itself in about a minute (`deploy.yml`) and shows the build under Help › About. Give a short "try this on _lab" list, and note Chrome on the PC if Live, Save to iRacing or the iRacing folder are touched.

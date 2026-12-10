@@ -28,7 +28,7 @@ Before step 1, check that `api "" | jq -r .full_name` prints `ModestoHagney/over
    - A new section at the top of `CHANGELOG.md`, in the same form as the ones below it: `## vX.Y.Z (D Mon YYYY)`, then `### New` and/or `### Fixed`. Write one line per change a user would notice, in plain English with the app's own menu names. Leave out internal-only changes. Help › What's new shows this file, so write it for users.
    - `BUILD` = `BUILD` on `origin/main` + 1, as in every PR.
 3. **Ask for the go.** Show the new version, the full changelog section, and the PRs it covers. Wait for a go; edits to the notes come first. Answering a question or choosing an option is not a go.
-4. **Release PR.** On a `claude/release-vX.Y.Z` branch, change only `version.js` and `CHANGELOG.md`. Run `npm test`, then commit with the title `vX.Y.Z: version and change notes for builds A to B`, ending with the attribution lines the session asks for. Push, open the PR, wait for Test and merge, exactly as `/lab` steps 5 to 7 do.
+4. **Release PR.** On a `claude/release-vX.Y.Z` branch, change only `version.js` and `CHANGELOG.md`. Run `npm test`, then commit with the title `vX.Y.Z: version and change notes for builds A to B`, ending with the attribution lines the session asks for. Push, open the PR, wait for Test and merge, exactly as `/lab` steps 4 to 6 do.
 5. **Run Deploy.**
    ```sh
    api actions/workflows/deploy.yml/dispatches -X POST -d '{"ref":"main"}'
