@@ -47,3 +47,7 @@ test('decodeTGA: RLE, bottom-left origin, 32-bit alpha and opaque', () => {
 test('decodeTGA refuses colour-mapped files', () => {
   assert.throws(() => decodeTGA(concat(header({ type: 1, w: 1, h: 1, bpp: 8, cmapType: 1 }), new Uint8Array(1))));
 });
+
+test('decodeTGA refuses a size no paint has, before making room for it', () => {
+  assert.throws(() => decodeTGA(concat(header({ w: 65535, h: 65535 }), new Uint8Array(3))), /too big/);
+});
