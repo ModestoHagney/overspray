@@ -15,6 +15,7 @@ import {
 } from '../js/engine.js';
 import { canvasToTGA, decodeTGA } from '../js/tga.js';
 import * as persist from '../js/persist.js';
+import { pack, unpack, tidy } from '../js/history.js';
 import { loadTemplate } from '../js/template.js';
 import { psdToLayers, xcfToLayers } from '../js/psd.js';
 import { saveToIracing, nextLivePart, paintFilenames, validCustid, exportPaintCanvas, paintsDir, carFolders, isPaintsFolder, matchCar } from '../js/iracing.js';
@@ -409,18 +410,8 @@ document.addEventListener('change', (e) => {
 });
 
 // ---------- undo / redo ----------
-// Snapshot-based, as in the original screen: one step per settled change.
-// Long strings (embedded pictures) are swapped for references so 40 snapshots
-// of a logo-heavy livery do not hold 40 copies of every logo.
-const interned = new Map(), internedBack = [];
-const pack = (data) => JSON.stringify(data, (k, v) => {
-  if (typeof v !== 'string' || v.length < 1024) return v;
-  let n = interned.get(v);
-  if (n === undefined) { n = internedBack.push(v) - 1; interned.set(v, n); }
-  return '\u0001' + n;
-});
-const unpack = (snap) => JSON.parse(snap, (k, v) => (typeof v === 'string' && v[0] === '\u0001' ? internedBack[+v.slice(1)] : v));
-
+// Snapshot-based, as in the original screen: one step per settled change,
+// packed small (js/history.js).
 const undoStack = [], redoStack = [];
 let skipCapture = false; // the save that follows an undo must not re-record it
 function capture(data) {
@@ -430,22 +421,8 @@ function capture(data) {
   undoStack.push(snap);
   if (undoStack.length > 40) undoStack.shift();
   redoStack.length = 0;
-  if (internedBack.length > 120) dropUnused();
+  tidy([undoStack, redoStack]);
   syncUndo();
-}
-// The long strings shared between undo steps (pictures, mostly: a text is a
-// new picture every time it changes) are kept only while a step still uses
-// them. Without this they piled up for as long as the page stayed open.
-const MARK = new RegExp(JSON.stringify('\u0001').slice(0, -1).replace(/\\/g, '\\\\') + '(\\d+)"', 'g'); // a shared string's stand-in as it reads in a snapshot's JSON
-function dropUnused() {
-  const used = new Set();
-  for (const snap of [...undoStack, ...redoStack]) for (const m of snap.matchAll(MARK)) used.add(+m[1]);
-  if (used.size === internedBack.length) return;
-  const was = internedBack.slice(), to = new Map();
-  interned.clear(); internedBack.length = 0;
-  for (const n of [...used].sort((a, b) => a - b)) { to.set(n, internedBack.push(was[n]) - 1); interned.set(was[n], to.get(n)); }
-  const renumber = (snap) => snap.replace(MARK, (_, n) => JSON.stringify('\u0001' + to.get(+n)));
-  for (const stack of [undoStack, redoStack]) stack.forEach((snap, i) => { stack[i] = renumber(snap); });
 }
 function syncUndo() {
   app.canUndo = undoStack.length > 1;
