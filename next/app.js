@@ -866,6 +866,12 @@ async function setDoc(doc, projectId) {
   resetHistory();
   change();
 }
+// the warning for pictures a livery could not load (see deserializeDoc), or '' when none
+function missingNote(doc) {
+  const m = doc.missingPictures || [];
+  if (!m.length) return '';
+  return `${m.length} picture${m.length > 1 ? 's' : ''} could not be loaded (${m.slice(0, 3).join(', ')}${m.length > 3 ? ', …' : ''}): they are kept but blank. Open the livery again once they can be reached.`;
+}
 // lands any pending edit in its own project before the doc is swapped
 const flush = () => (saveTimer ? runSave() : Promise.resolve());
 
@@ -1093,7 +1099,8 @@ const actions = {
       if (typeof data === 'string') data = JSON.parse(data);
       if (!data) throw new Error('missing');
       if (await setDoc(await deserializeDoc(data), id) === false) { ui.say('That livery is open in another tab', true); return; }
-      ui.say(`Opened ${app.doc.name}`);
+      const lost = missingNote(app.doc);
+      ui.say(`Opened ${app.doc.name}` + (lost ? ` · ${lost}` : ''), !!lost);
     } catch {
       ui.say('Could not open that project', true);
     }
@@ -2490,7 +2497,8 @@ const actions = {
       await setDoc(doc, freshId());
       await runSave();
       ui.refreshChrome();
-      ui.say(`Opened ${doc.name}${kept}`);
+      const lost = missingNote(doc);
+      ui.say(`Opened ${doc.name}${kept}` + (lost ? ` · ${lost}` : ''), !!lost);
     } catch {
       ui.say('Could not open that livery file', true);
     }
@@ -3204,6 +3212,7 @@ async function boot() {
   Object.assign(guideParts, { colours: app.mapShow.carColours, links: app.mapShow.carLinks, centres: app.mapShow.carCentres });
   ui = initUI(app, actions, VERSION);
   if (busy) ui.say('Your last livery is open in another tab, so this tab starts a new one', true);
+  else if (missingNote(app.doc)) ui.say(missingNote(app.doc), true);
   else if ((await within(backupState.now()).catch(() => null))?.paused) ui.say('Backup folder paused: File › Car setup… › Allow starts it again', true);
   ui.setLayout(saved.panels);
   tools = initTools(app, {

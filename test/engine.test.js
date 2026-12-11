@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 // Just enough of a browser for engine.js to load under node: it makes its
-// canvases when loaded, and image layers need an Image that "loads".
+// canvases when loaded, and image layers need an Image that "loads" (one whose
+// src has "gone" in it fails, as a picture from a site that took it down would).
 globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => null }) };
-globalThis.Image = class { set src(_) { queueMicrotask(() => this.onload?.()); } };
+globalThis.Image = class { set src(s) { queueMicrotask(() => (s.includes('gone') ? this.onerror?.() : this.onload?.())); } };
 
 const { createDoc, createFillLayer, serializeDoc, deserializeDoc, fadeStops, carStops, resolveParams, defaultParams, readPalettes, MATERIALS } = await import('../js/engine.js');
 
@@ -129,6 +130,18 @@ test('loading a picture keeps its shadow (missing numbers filled in) and its own
   assert.deepEqual(a.fx, { shadow: 30, shadowDX: 8, shadowDY: 8, shadowColor: '#0000ff' });
   assert.deepEqual([a.scale, a.scaleY, b.scaleY, b.fx], [0.5, 1.5, null, null]);
   assert.deepEqual([b.x, b.y, b.rotation, b.flipH], [1024, 1024, 0, false]);
+});
+
+test('a picture that will not load is kept blank and named, and saves back as it was', async () => {
+  const doc = await deserializeDoc({ layers: [
+    { type: 'image', id: 'ok', name: 'Number', src: 'data:fine' },
+    { type: 'image', id: 'lost', name: 'Sponsor', src: 'data:gone', x: 500 },
+  ] });
+  assert.deepEqual(doc.layers.map(l => l.id), ['ok', 'lost']);
+  assert.deepEqual(doc.missingPictures, ['Sponsor']);
+  assert.deepEqual([doc.layers[1].img.width, doc.layers[1].img.height], [1, 1]);
+  const saved = serializeDoc(doc).layers[1];
+  assert.deepEqual([saved.src, saved.x], ['data:gone', 500]);
 });
 
 test('loading leaves out kinds of layer it does not know, and keeps the livery settings it does', async () => {
