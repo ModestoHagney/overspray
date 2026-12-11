@@ -37,5 +37,5 @@ Before step 1, check that `api "" | jq -r .full_name` prints `ModestoHagney/over
    ```sh
    api "actions/workflows/deploy.yml/runs?event=workflow_dispatch&per_page=1" | jq '.workflow_runs[0] | {id, status, conclusion, created_at, html_url}'
    ```
-   Poll until `status` is `completed`, using Monitor or an until-loop, never a foreground sleep. If `conclusion` isn't `success`, show the last 50 lines of the failed job's log (as in `/lab` step 6) and stop.
+   Poll until `status` is `completed`, using Monitor or an until-loop, never a foreground sleep. If `conclusion` isn't `success`, show the last 50 lines of the failed job's log (as in `/lab` step 5) and stop.
 6. **Confirm.** Check that the tag exists: `api git/ref/tags/vX.Y.Z | jq -r .ref`. Report the version, the tag and the live address, tools.niftyfi.sh/overspray. Say that open tabs get the Update now button, and that if an old version still shows, the fix is to close every Overspray tab and press Ctrl+Shift+R.
