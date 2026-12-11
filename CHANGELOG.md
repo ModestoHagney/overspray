@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.3.3 (11 Dec 2026)
+
+### Fixed
+- Nothing changes in the app this time: this release only updates how new versions are made and published.
+
 ## v0.3.2 (6 Dec 2026)
 
 ### Fixed
