@@ -41,7 +41,8 @@ self.addEventListener('activate', (e) => e.waitUntil((async () => {
 async function fresh(req, opts) {
   try {
     const res = await fetch(req, opts);
-    if (res?.ok) (await caches.open(CACHE)).put(req, res.clone());
+    // a reply to a request made with a key (map review's GitHub calls) is not kept
+    if (res?.ok && !req.headers.has('Authorization')) (await caches.open(CACHE)).put(req, res.clone());
     return res;
   } catch (err) {
     const kept = await caches.match(req);
