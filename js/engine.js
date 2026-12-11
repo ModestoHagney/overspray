@@ -1408,6 +1408,7 @@ export async function deserializeDoc(data) {
       ...(Array.isArray(p.points) && p.points.length >= 3 ? { points: p.points.slice(0, 2000).map(q => ({ x: n(q && q.x), y: n(q && q.y) })), ...(p.clear ? { clear: true } : {}) } : {}) }));
   // the livery's own fonts go live first, so its text is drawn in them
   doc.fontWarnings = []; // fonts that would not load: their text is drawn in a stand-in
+  doc.missingPictures = []; // names of picture layers that would not load: kept blank, see below
   for (const f of data.customFonts || []) {
     if (!f?.name || !f.data) continue;
     doc.customFonts.push({ name: f.name, data: f.data }); // kept even if it fails, so saving again does not lose it
@@ -1457,8 +1458,14 @@ export async function deserializeDoc(data) {
         };
         regenerateText(layer); // text that cannot be drawn is left out
         doc.layers.push(layer);
-      } else if (l.type === 'image') { // (any other kind, such as one from the original screen, is left out)
-        doc.layers.push({ ...common(l, 'image', 'image'), fx: normalizeFx(l.fx), img: await loadImage(l.src), src: l.src, ...placing(l) });
+      } else if (l.type === 'image' && typeof l.src === 'string' && l.src) { // (any other kind, such as one from the original screen, is left out)
+        // a picture that will not load (offline, or its site took it down) keeps its
+        // place and its src, drawn as nothing, so the next autosave cannot delete it
+        const img = await loadImage(l.src).catch(() => {
+          doc.missingPictures.push(l.name || 'image');
+          return Object.assign(document.createElement('canvas'), { width: 1, height: 1 });
+        });
+        doc.layers.push({ ...common(l, 'image', 'image'), fx: normalizeFx(l.fx), img, src: l.src, ...placing(l) });
       }
     } catch { /* a layer that will not load is left out */ }
   }
