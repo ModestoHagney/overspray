@@ -1,0 +1,44 @@
+// Logo kits: a logo kept as one picture per colour plus its words, so each
+// colour can be changed without redrawing anything (logos/<kit>/logo.json,
+// listed in logos/index.json). Positions are in the kit's own pixels, which
+// go onto the sheet one to one.
+
+const HEX = /^#[0-9a-f]{6}$/i;
+const num = (v) => Number.isFinite(v);
+
+// a kit file as read, checked → the kit, or throws saying what is wrong
+export function readKit(data, id) {
+  const bad = (what) => { throw new Error(`Logo kit ${id}: ${what}`); };
+  if (!data || typeof data.name !== 'string' || !data.name) bad('no name');
+  if (!num(data.w) || !num(data.h)) bad('no size');
+  const colours = Array.isArray(data.colours) ? data.colours : [];
+  if (!colours.length || colours.some((c) => !c || !c.key || !HEX.test(c.hex))) bad('a colour is missing its key or hex');
+  const keys = new Set(colours.map((c) => c.key));
+  const parts = Array.isArray(data.parts) ? data.parts : [];
+  if (parts.some((p) => !p || !/^[\w-]+\.png$/.test(p.file) || !keys.has(p.colour) || ![p.x, p.y, p.w, p.h].every(num))) bad('a part is not right');
+  const words = Array.isArray(data.words) ? data.words : [];
+  if (words.some((t) => !t || typeof t.text !== 'string' || !keys.has(t.colour) || !num(t.size) || !num(t.top) || !(num(t.left) || num(t.right)))) bad('a word is not right');
+  return { ...data, id, colours, parts, words, font: data.font || 'Arial Black' };
+}
+
+// the colours a kit starts in: { key: hex }
+export const kitColours = (kit) => Object.fromEntries(kit.colours.map((c) => [c.key, c.hex]));
+
+// What Add to livery makes, with the kit's middle at mid ({ x, y } on the sheet):
+// pictures { kind: 'part', name, file, colour, x, y } and words
+// { kind: 'word', name, text, colour, size, x, y }, back to front, each at its
+// centre. measure(text, size) → the text's width, as the canvas draws it.
+// A text layer's centre is the middle of its line, which is where a CSS line of
+// line-height 1 has its middle too: so a word's top is its line's top.
+export function kitLayers(kit, { service = '', colours = {} } = {}, mid, measure) {
+  const ox = mid.x - kit.w / 2, oy = mid.y - kit.h / 2;
+  const hex = (key) => (HEX.test(colours[key] || '') ? colours[key] : kitColours(kit)[key]);
+  const out = kit.parts.map((p) => ({ kind: 'part', name: p.name || p.file, file: p.file, colour: hex(p.colour), x: ox + p.x + p.w / 2, y: oy + p.y + p.h / 2 }));
+  for (const t of kit.words) {
+    const text = t.service ? String(service).trim() : t.text;
+    if (!text) continue; // no service typed: just the name
+    const w = measure(text, t.size);
+    out.push({ kind: 'word', name: t.service ? text : t.name || text, text, colour: hex(t.colour), size: t.size, x: ox + (num(t.right) ? t.right - w / 2 : t.left + w / 2), y: oy + t.top + t.size / 2 });
+  }
+  return out;
+}

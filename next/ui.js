@@ -10,6 +10,7 @@ import { MIRROR_NAMES } from '../js/regions.js';
 import { renderTile } from './preview.js';
 import { initPicker, esc } from './picker.js';
 import { carCss } from './cargrad.js';
+import { kitColours } from '../js/logos.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -1133,7 +1134,8 @@ export function initUI(app, actions, version) {
   // sets, whose finds come in as shapes. search(query) → { ids, capped, draw(ids) };
   // fetchIcon(find) → the shape made from one.
   // shapesOnly: pictures are left out (a shape is being drawn, and only shapes can join it)
-  async function library(lib, { remove, search, fetchIcon, shapesOnly = false }) {
+  // kits: logo kits (js/logos.js), one tab each; kitFont(kit) puts a kit's font on the page for its preview
+  async function library(lib, { remove, search, fetchIcon, shapesOnly = false, kits = [], kitFont = () => {} }) {
     let tab = shapesOnly ? (lib.shapes.length ? 'shapes' : 'search') : lib.logos.length ? 'logos' : lib.shapes.length ? 'shapes' : 'search', picked = null;
     let query = '', hits = null, found = null, shown = 0, state = ''; // hits: what the last search matched; found: those drawn so far; state: '' | 'busy' | a message
     let only = '', ticket = 0; // only: the one set shown, or '' for all of them; ticket: which search or page is the latest
@@ -1149,10 +1151,26 @@ export function initUI(app, actions, version) {
       : `<div class="tiles">${found.map((it, k) => `<span class="tilewrap"><button type="button" class="tile" data-icon="${k}" title="${esc(it.name)} · ${esc(it.set)}${it.licence ? ' · ' + esc(it.licence) : ''}"><img alt="" loading="lazy" src="${esc(it.preview)}"><span>${esc(it.name)}</span></button></span>`).join('')}</div>` +
         (shown < pool().length ? `<button type="button" class="btn" data-more>Show more · ${pool().length - shown} left</button>` : ''));
     const filters = () => FILTERS.map(([k, name]) => `<button type="button" data-only="${k}" aria-pressed="${k === only}">${name}${hits ? ' · ' + count(k) : ''}</button>`).join('');
+    // a logo kit's tab: the logo as it will come in, the service typed and a colour per part
+    const kitAt = {}; // kit id → { service, colours }: kept while the library is open
+    const kitOf = () => kits.find((k) => 'kit:' + k.id === tab);
+    const kitNow = (k) => (kitAt[k.id] ||= { service: (k.words.find((t) => t.service) || {}).text || '', colours: kitColours(k) });
+    const kitBody = (k) => {
+      const st = kitNow(k), s = Math.min(440 / k.w, 330 / k.h);
+      const vars = k.colours.map((c) => `--k-${esc(c.key)}:${st.colours[c.key]}`).join(';');
+      const word = (t) => `<div class="kitword" ${t.service ? 'id="kit-word" ' : ''}style="${Number.isFinite(t.right) ? `right:${k.w - t.right}px` : `left:${t.left}px`};top:${t.top}px;font:${k.italic ? 'italic ' : ''}${k.weight || 400} ${t.size}px '${esc(k.font)}';color:var(--k-${esc(t.colour)})">${esc(t.service ? st.service : t.text)}</div>`;
+      return `<div class="kit"><div class="kitview" role="img" aria-label="${esc(k.name)} logo as it will be added"><div style="width:${k.w * s}px;height:${k.h * s}px"><div class="kitart" id="kit-art" style="width:${k.w}px;height:${k.h}px;transform:scale(${s});${vars}">` +
+        k.parts.map((p) => `<div class="kitpart" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px;-webkit-mask-image:url('logos/${esc(k.id)}/${esc(p.file)}');mask-image:url('logos/${esc(k.id)}/${esc(p.file)}');background:var(--k-${esc(p.colour)})"></div>`).join('') +
+        k.words.map(word).join('') + '</div></div></div>' +
+        `<div class="kitside">${k.words.some((t) => t.service) ? `<label class="kitfield">Service<input id="kit-service" type="text" value="${esc(st.service)}" spellcheck="false" autocomplete="off"></label><div class="note small">Mowing, Cleaning, Fencing… or anything.</div>` : ''}` +
+        k.colours.map((c) => `<label class="kitcol">${esc(c.name)}<input type="color" data-kitcol="${esc(c.key)}" value="${st.colours[c.key]}" aria-label="${esc(c.name)} colour"></label>`).join('') +
+        '<button type="button" class="btn" data-kitreset style="align-self:flex-start">Reset colours</button>' +
+        '<button type="button" class="btn main" data-kitadd style="margin-top:auto">Add to livery</button></div></div>';
+    };
     const show = () => { if (tab === 'search' && $('lib-found')) { $('lib-only').innerHTML = filters(); $('lib-found').innerHTML = results(); } };
     const draw = () => {
       const sets = shapesOnly ? [] : lib.sets || []; // several layers saved as one: not something a shape can be drawn from
-      const tabs = [['logos', `Your pictures${lib.logos.length ? ' · ' + lib.logos.length : ''}`], ['shapes', `Your shapes${lib.shapes.length + sets.length ? ' · ' + (lib.shapes.length + sets.length) : ''}`], ['search', 'Search icons']].filter(([k]) => !shapesOnly || k !== 'logos');
+      const tabs = [['logos', `Your pictures${lib.logos.length ? ' · ' + lib.logos.length : ''}`], ['shapes', `Your shapes${lib.shapes.length + sets.length ? ' · ' + (lib.shapes.length + sets.length) : ''}`], ['search', 'Search icons'], ...(shapesOnly ? [] : kits.map((k) => ['kit:' + k.id, esc(k.name)]))].filter(([k]) => !shapesOnly || k !== 'logos');
       const side = tab === 'logos' ? '<button type="button" class="btn" data-lib="file:" style="margin-left:auto">Picture from a file…</button>'
         : tab === 'shapes' ? (shapesOnly ? '' : '<button type="button" class="btn main" data-lib="draw:" style="margin-left:auto" title="A blank page and the drawing tools: what you draw is saved here as one shape">Draw a shape</button>') +
           `<button type="button" class="btn" data-lib="shapefile:"${shapesOnly ? ' style="margin-left:auto"' : ''} title="What the file fills becomes a shape: it takes a colour and works as a stamp or a repeat's shape">Shape from an SVG file…</button>` : '';
@@ -1160,13 +1178,15 @@ export function initUI(app, actions, version) {
         : sets.map((it) => tile('sets', it, `<img alt="" src="${esc(it.thumb)}">`, true)).join('') + lib.shapes.map((it) => tile('shapes', it, shapeSvg(it), true)).join('');
       const empty = tab === 'logos' ? 'Pictures you bring in are kept here.' : 'Shapes you save, search for or bring in from a file are kept here. Select several layers and use Edit › Save to library to keep them as one.';
       $('dlg-body').innerHTML = `<div class="tabs">${tabs.map(([k, name]) => `<button type="button" data-libtab="${k}" aria-pressed="${k === tab}">${name}</button>`).join('')}${side}</div>` +
-        (tab === 'search'
+        (kitOf() ? kitBody(kitOf())
+          : tab === 'search'
           ? `<input id="lib-q" type="text" placeholder="Search icons" value="${esc(query)}" spellcheck="false" autocomplete="off" aria-label="Search icons">` +
             `<div class="seg" id="lib-only">${filters()}</div><div id="lib-found">${results()}</div>` +
             '<div class="note small">They come in as shapes. From Game Icons (credit kept with the livery), Material Symbols, Material Design Icons, Bootstrap Icons and Simple Icons (brand logos).</div>' +
             '<div class="note small">More logos, old versions too: <a href="https://www.brandsoftheworld.com" target="_blank" rel="noopener">Brands of the World</a>, <a href="https://commons.wikimedia.org/wiki/Category:Logos" target="_blank" rel="noopener">Wikimedia Commons</a> and <a href="https://logos.fandom.com" target="_blank" rel="noopener">Logopedia</a>. Bring a download in with Shape from an SVG file or Picture from a file.</div>'
           : grid ? `<div class="tiles">${grid}</div>` : `<div class="note">${empty}</div>`);
       if (tab === 'search') $('lib-q').focus();
+      if (kitOf()) kitFont(kitOf());
     };
     const offline = 'The search could not be reached. It needs an internet connection.';
     // the next PAGE of the finds in the set shown, drawn; dropped if another search or filter has started since
@@ -1188,11 +1208,20 @@ export function initUI(app, actions, version) {
     const p = ask({ title: 'Library', ok: null, cancel: 'Close' });
     dlg.classList.add('wide', 'lib');
     draw();
+    // typing and colour picking change the preview in place: a redraw would take the focus away
+    $('dlg-body').oninput = (e) => {
+      const k = kitOf(), t = e.target;
+      if (!k) return;
+      if (t.id === 'kit-service') { kitNow(k).service = t.value; $('kit-word').textContent = t.value; }
+      if (t.dataset.kitcol) { kitNow(k).colours[t.dataset.kitcol] = t.value; $('kit-art').style.setProperty('--k-' + t.dataset.kitcol, t.value); }
+    };
     $('dlg-body').onkeydown = (e) => { if (e.key === 'Enter' && e.target.id === 'lib-q') { e.preventDefault(); run(); } }; // Enter searches; it must not close the dialog
     $('dlg-body').onclick = async (e) => {
       const t = e.target.closest('button');
       if (!t) return;
       if (t.dataset.libtab) { tab = t.dataset.libtab; draw(); return; }
+      if (t.dataset.kitreset !== undefined) { kitNow(kitOf()).colours = kitColours(kitOf()); draw(); return; }
+      if (t.dataset.kitadd !== undefined) { const k = kitOf(); picked = { kind: 'kit', item: k, ...kitNow(k) }; dlg.close('ok'); return; }
       if (t.dataset.only !== undefined) { only = t.dataset.only; found = null; shown = 0; if (hits) { state = 'busy'; show(); page(); } else show(); return; } // the same finds, narrowed: nothing is searched again
       if (t.dataset.more !== undefined) { t.disabled = true; page(); return; }
       if (t.dataset.icon !== undefined) { // a find: fetched and made into a shape before the dialog closes
@@ -1209,7 +1238,7 @@ export function initUI(app, actions, version) {
       dlg.close('ok');
     };
     await p;
-    $('dlg-body').onclick = $('dlg-body').onkeydown = null;
+    $('dlg-body').onclick = $('dlg-body').onkeydown = $('dlg-body').oninput = null;
     dlg.classList.remove('wide', 'lib');
     return picked && (picked.kind === 'file' || picked.kind === 'shapefile' || picked.kind === 'draw' || picked.item) ? picked : null;
   }

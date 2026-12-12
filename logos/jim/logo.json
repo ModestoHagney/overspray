@@ -1,0 +1,21 @@
+{
+  "name": "Jim's",
+  "font": "Jost",
+  "weight": 700,
+  "italic": true,
+  "w": 684,
+  "h": 524,
+  "colours": [
+    { "key": "lines", "name": "Lines", "hex": "#007736" },
+    { "key": "skin", "name": "Skin", "hex": "#fdddb7" },
+    { "key": "words", "name": "Words", "hex": "#007736" }
+  ],
+  "parts": [
+    { "name": "Jim lines", "file": "lines.png", "colour": "lines", "x": 291, "y": 0, "w": 387, "h": 401 },
+    { "name": "Jim skin", "file": "skin.png", "colour": "skin", "x": 291, "y": 0, "w": 387, "h": 401 }
+  ],
+  "words": [
+    { "name": "Jim's", "text": "Jim's", "colour": "words", "size": 135, "right": 330, "top": 247 },
+    { "name": "Service", "text": "Mowing", "service": true, "colour": "words", "size": 135, "left": 142, "top": 373 }
+  ]
+}

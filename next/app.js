@@ -16,6 +16,7 @@ import {
 import { canvasToTGA, decodeTGA } from '../js/tga.js';
 import * as persist from '../js/persist.js';
 import { pack, unpack, tidy } from '../js/history.js';
+import { readKit, kitLayers } from '../js/logos.js';
 import { loadTemplate } from '../js/template.js';
 import { psdToLayers, xcfToLayers } from '../js/psd.js';
 import { saveToIracing, nextLivePart, paintFilenames, validCustid, exportPaintCanvas, paintsDir, carFolders, isPaintsFolder, matchCar } from '../js/iracing.js';
@@ -720,6 +721,17 @@ async function liveTick(attempt = 0) {
     ui.refreshChrome();
   }
 }
+
+// ---------- logo kits ----------
+// the kits listed in logos/index.json, read once a visit; one that cannot be read is left out
+let kitsLoading = null;
+const logoKits = () => (kitsLoading ||= (async () => {
+  try {
+    const ids = await (await fetch('logos/index.json')).json();
+    const got = await Promise.all(ids.map((id) => fetch(`logos/${id}/logo.json`).then((r) => r.json()).then((data) => readKit(data, id)).catch(() => null)));
+    return got.filter(Boolean);
+  } catch { kitsLoading = null; return []; } // offline before it was ever fetched: tried again next time
+})());
 
 // ---------- fonts ----------
 // text layers are pictures of text; a Google font has to be on the page
@@ -2583,6 +2595,8 @@ const actions = {
   // shapes you have saved. The built-in graphics come with the app.
   async openLibrary() {
     const pick = await ui.library(library, {
+      kits: await logoKits(),
+      kitFont: (k) => loadWebFont(k.font, k.weight || null, !!k.italic),
       remove(kind, id) { library[kind] = library[kind].filter(x => x.id !== id); saveLibrary(); },
       search: searchIcons, fetchIcon: iconShape,
       shapesOnly: !!app.workshop, // drawing a shape: only shapes can become part of it
@@ -2594,6 +2608,7 @@ const actions = {
     if (pick.kind === 'logos') return actions.addImage(pick.item.src, pick.item.name);
     if (pick.kind === 'shapes') return actions.addShape(pick.item);
     if (pick.kind === 'sets') return actions.addSet(pick.item);
+    if (pick.kind === 'kit') return actions.addKit(pick);
     if (pick.kind === 'icon') return actions.addShape(keepShape(pick.item));
   },
   // a shape from an SVG file: kept in the library, and put on the sheet
@@ -2646,6 +2661,35 @@ const actions = {
     ensureDocFonts();
     actions.setTool('select');
     app.sel = made[made.length - 1].id; app.sels = made.length > 1 ? made.map(l => l.id) : [];
+    change({ now: true });
+  },
+  // a logo kit, in the colours and with the service picked: one layer per part and word, as a group in the middle of the view
+  async addKit({ item: k, service, colours }) {
+    if (!await loadWebFont(k.font, k.weight || null, !!k.italic)) ui.say(`${k.font} could not be loaded, so the words may sit a little off. Check your connection.`, true);
+    const g = document.createElement('canvas').getContext('2d');
+    const measure = (text, size) => { g.font = textFont({ font: k.font, fontWeight: k.weight, italic: k.italic }, size); return g.measureText(text).width; };
+    let made;
+    try {
+      made = await Promise.all(kitLayers(k, { service, colours }, screenToDoc(cv.clientWidth / 2, cv.clientHeight / 2), measure).map(async (s) => {
+        if (s.kind === 'word') {
+          const l = Object.assign(createTextLayer(), { name: s.name, text: s.text, font: k.font, fontWeight: k.weight || null, italic: !!k.italic, fontSize: s.size, textColor: s.colour, x: s.x, y: s.y });
+          regenerateText(l);
+          return l;
+        }
+        // kept in the livery as the picture itself, so it opens without the kit's files
+        const blob = await (await fetch(`logos/${k.id}/${s.file}`)).blob();
+        const src = await new Promise((done, fail) => { const r = new FileReader(); r.onload = () => done(r.result); r.onerror = () => fail(r.error); r.readAsDataURL(blob); });
+        return Object.assign(createImageLayer(await loadImage(src), src, s.name), { color: s.colour, x: s.x, y: s.y, scale: 1 });
+      }));
+    } catch { ui.say(`The ${k.name} logo could not be loaded. Check your connection.`, true); return; }
+    const d = app.doc, gid = 'g' + newId();
+    if (!GOOGLE_FONTS.includes(k.font)) d.googleFonts = [...new Set([...(d.googleFonts || []), k.font])];
+    for (const l of made) l.groupId = gid;
+    d.groups = [...(d.groups || []), { id: gid, name: k.name + ' logo', collapsed: true }];
+    d.layers.push(...made);
+    ensureDocFonts();
+    actions.setTool('select');
+    app.sel = made[made.length - 1].id; app.sels = made.map(l => l.id);
     change({ now: true });
   },
   saveShape() {
