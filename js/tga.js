@@ -37,6 +37,8 @@ export function decodeTGA(buf, { opaque = false } = {}) {
   const b = new Uint8Array(buf);
   const type = b[2], w = b[12] | (b[13] << 8), h = b[14] | (b[15] << 8), bpp = b[16] >> 3, desc = b[17];
   if (b[1] || ![2, 3, 10, 11].includes(type) || !w || !h || ![1, 3, 4].includes(bpp) || (bpp === 1) !== (type === 3 || type === 11)) throw new Error('This TGA kind cannot be read');
+  // a broken header can claim 65535 a side: 17 GB to hold, which crashes the tab
+  if (w > 4096 || h > 4096) throw new Error('This TGA is too big: iRacing paints are 2048 pixels');
   const rle = type > 8, n = w * h, out = new Uint8ClampedArray(n * 4);
   let p = 18 + b[0];
   const px = (o, s) => { // one source pixel at s into out at o
