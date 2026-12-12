@@ -13,6 +13,7 @@ concurrency: deploy
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, simpson]
     steps:
       - name: Pull main
