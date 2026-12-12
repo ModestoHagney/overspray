@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.0 (12 Dec 2026)
+
+### New
+- Need it done? He's the one!
+
 ## v0.3.4 (12 Dec 2026)
 
 ### Fixed
