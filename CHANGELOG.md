@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.3.4 (12 Dec 2026)
+
+### Fixed
+- A picture that can't be loaded (you're offline, or the website it came from took it down) now stays in the livery, blank, instead of disappearing. Opening the livery says which pictures are missing.
+- Opening a broken TGA that claims an impossible size now says so, instead of crashing the tab.
+- Review: Merge only takes the map you looked at. If the submission changed after you opened it, GitHub refuses and you review it again.
+
 ## v0.3.3 (11 Dec 2026)
 
 ### Fixed
