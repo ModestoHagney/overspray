@@ -24,21 +24,22 @@ export function readKit(data, id) {
 // the colours a kit starts in: { key: hex }
 export const kitColours = (kit) => Object.fromEntries(kit.colours.map((c) => [c.key, c.hex]));
 
-// What Add to livery makes, with the kit's middle at mid ({ x, y } on the sheet):
+// What Add to livery makes, with the kit's middle at mid ({ x, y } on the sheet)
+// and texts[i] as the words typed in place of the kit's own (kit.words[i].text):
 // pictures { kind: 'part', name, file, colour, x, y } and words
 // { kind: 'word', name, text, colour, size, x, y }, back to front, each at its
 // centre. measure(text, size) → the text's width, as the canvas draws it.
 // A text layer's centre is the middle of its line, which is where a CSS line of
 // line-height 1 has its middle too: so a word's top is its line's top.
-export function kitLayers(kit, { service = '', colours = {} } = {}, mid, measure) {
+export function kitLayers(kit, { texts = [], colours = {} } = {}, mid, measure) {
   const ox = mid.x - kit.w / 2, oy = mid.y - kit.h / 2;
   const hex = (key) => (HEX.test(colours[key] || '') ? colours[key] : kitColours(kit)[key]);
   const out = kit.parts.map((p) => ({ kind: 'part', name: p.name || p.file, file: p.file, colour: hex(p.colour), x: ox + p.x + p.w / 2, y: oy + p.y + p.h / 2 }));
-  for (const t of kit.words) {
-    const text = t.service ? String(service).trim() : t.text;
-    if (!text) continue; // no service typed: just the name
+  for (const [i, t] of kit.words.entries()) {
+    const text = String(texts[i] ?? t.text).trim();
+    if (!text) continue; // a word left blank (the service, say) is left out
     const w = measure(text, t.size);
-    out.push({ kind: 'word', name: t.service ? text : t.name || text, text, colour: hex(t.colour), size: t.size, x: ox + (num(t.right) ? t.right - w / 2 : t.left + w / 2), y: oy + t.top + t.size / 2 });
+    out.push({ kind: 'word', name: text, text, colour: hex(t.colour), size: t.size, x: ox + (num(t.right) ? t.right - w / 2 : t.left + w / 2), y: oy + t.top + t.size / 2 });
   }
   return out;
 }

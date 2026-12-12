@@ -1151,18 +1151,18 @@ export function initUI(app, actions, version) {
       : `<div class="tiles">${found.map((it, k) => `<span class="tilewrap"><button type="button" class="tile" data-icon="${k}" title="${esc(it.name)} · ${esc(it.set)}${it.licence ? ' · ' + esc(it.licence) : ''}"><img alt="" loading="lazy" src="${esc(it.preview)}"><span>${esc(it.name)}</span></button></span>`).join('')}</div>` +
         (shown < pool().length ? `<button type="button" class="btn" data-more>Show more · ${pool().length - shown} left</button>` : ''));
     const filters = () => FILTERS.map(([k, name]) => `<button type="button" data-only="${k}" aria-pressed="${k === only}">${name}${hits ? ' · ' + count(k) : ''}</button>`).join('');
-    // a logo kit's tab: the logo as it will come in, the service typed and a colour per part
-    const kitAt = {}; // kit id → { service, colours }: kept while the library is open
+    // a logo kit's tab: the logo as it will come in, its words as typed and a colour per part
+    const kitAt = {}; // kit id → { texts, colours }: kept while the library is open
     const kitOf = () => kits.find((k) => 'kit:' + k.id === tab);
-    const kitNow = (k) => (kitAt[k.id] ||= { service: (k.words.find((t) => t.service) || {}).text || '', colours: kitColours(k) });
+    const kitNow = (k) => (kitAt[k.id] ||= { texts: k.words.map((t) => t.text), colours: kitColours(k) });
     const kitBody = (k) => {
       const st = kitNow(k), s = Math.min(440 / k.w, 330 / k.h);
       const vars = k.colours.map((c) => `--k-${esc(c.key)}:${st.colours[c.key]}`).join(';');
-      const word = (t) => `<div class="kitword" ${t.service ? 'id="kit-word" ' : ''}style="${Number.isFinite(t.right) ? `right:${k.w - t.right}px` : `left:${t.left}px`};top:${t.top}px;font:${k.italic ? 'italic ' : ''}${k.weight || 400} ${t.size}px '${esc(k.font)}';color:var(--k-${esc(t.colour)})">${esc(t.service ? st.service : t.text)}</div>`;
+      const word = (t, i) => `<div class="kitword" id="kit-w${i}" style="${Number.isFinite(t.right) ? `right:${k.w - t.right}px` : `left:${t.left}px`};top:${t.top}px;font:${k.italic ? 'italic ' : ''}${k.weight || 400} ${t.size}px '${esc(k.font)}';color:var(--k-${esc(t.colour)})">${esc(st.texts[i])}</div>`;
       return `<div class="kit"><div class="kitview" role="img" aria-label="${esc(k.name)} logo as it will be added"><div style="width:${k.w * s}px;height:${k.h * s}px"><div class="kitart" id="kit-art" style="width:${k.w}px;height:${k.h}px;transform:scale(${s});${vars}">` +
         k.parts.map((p) => `<div class="kitpart" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px;-webkit-mask-image:url('logos/${esc(k.id)}/${esc(p.file)}');mask-image:url('logos/${esc(k.id)}/${esc(p.file)}');background:var(--k-${esc(p.colour)})"></div>`).join('') +
         k.words.map(word).join('') + '</div></div></div>' +
-        `<div class="kitside">${k.words.some((t) => t.service) ? `<label class="kitfield"><span>${esc(k.words.find((t) => !t.service)?.text || '')}</span><input id="kit-service" type="text" value="${esc(st.service)}" spellcheck="false" autocomplete="off" aria-label="Service"></label>` : ''}` +
+        `<div class="kitside"><label class="kitfield">${k.words.map((t, i) => `<input type="text" data-kitword="${i}" value="${esc(st.texts[i])}" spellcheck="false" autocomplete="off" aria-label="${t.service ? 'Service' : 'Name'}"${t.service ? '' : ' class="kitname"'}>`).join('')}</label>` +
         k.colours.map((c) => `<div class="kitcol"><span>${esc(c.name)}</span><span class="kitpick"><button type="button" class="eye" data-kitundo="${esc(c.key)}" title="Back to ${c.hex}" aria-label="Reset ${esc(c.name)} colour">${svg('reset')}</button><input type="color" data-kitcol="${esc(c.key)}" value="${st.colours[c.key]}" aria-label="${esc(c.name)} colour"></span></div>`).join('') +
         '<button type="button" class="btn" data-kitreset style="align-self:flex-start">Reset colours</button>' +
         '<button type="button" class="btn main" data-kitadd style="margin-top:auto">Add to livery</button></div></div>';
@@ -1212,7 +1212,7 @@ export function initUI(app, actions, version) {
     $('dlg-body').oninput = (e) => {
       const k = kitOf(), t = e.target;
       if (!k) return;
-      if (t.id === 'kit-service') { kitNow(k).service = t.value; $('kit-word').textContent = t.value; }
+      if (t.dataset.kitword) { kitNow(k).texts[+t.dataset.kitword] = t.value; $('kit-w' + t.dataset.kitword).textContent = t.value; }
       if (t.dataset.kitcol) { kitNow(k).colours[t.dataset.kitcol] = t.value; $('kit-art').style.setProperty('--k-' + t.dataset.kitcol, t.value); }
     };
     $('dlg-body').onkeydown = (e) => { if (e.key === 'Enter' && e.target.id === 'lib-q') { e.preventDefault(); run(); } }; // Enter searches; it must not close the dialog

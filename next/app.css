@@ -379,6 +379,8 @@ dialog.lib .dbody { height: 60vh; } /* the same size whichever tab is open */
 dialog .dbody .kitfield { display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bar); color: var(--muted); }
 dialog .dbody .kitfield:focus-within { border-color: var(--accent); }
 dialog .dbody .kitfield input { flex: 1; min-width: 0; width: auto; padding: 7px 0; border: 0; background: none; color: var(--fg); font: inherit; outline: none; }
+dialog .dbody .kitfield input.kitname { flex: none; width: 4.5em; color: var(--muted); }
+dialog .dbody .kitfield input.kitname:focus { color: var(--fg); }
 dialog .dbody .kitcol { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .kitcol > span:first-child { color: var(--muted); }
 .kitpick { display: flex; align-items: center; gap: 4px; }
