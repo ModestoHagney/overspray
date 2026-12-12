@@ -16,6 +16,6 @@
   ],
   "words": [
     { "name": "Jim's", "text": "Jim's", "colour": "words", "size": 135, "right": 318, "top": 223 },
-    { "name": "Service", "text": "Mowing", "service": true, "colour": "words", "size": 135, "left": 142, "top": 373 }
+    { "name": "Service", "text": "", "service": true, "colour": "words", "size": 135, "left": 142, "top": 373 }
   ]
 }
