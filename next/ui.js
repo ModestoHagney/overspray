@@ -1163,7 +1163,7 @@ export function initUI(app, actions, version) {
         k.parts.map((p) => `<div class="kitpart" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px;-webkit-mask-image:url('logos/${esc(k.id)}/${esc(p.file)}');mask-image:url('logos/${esc(k.id)}/${esc(p.file)}');background:var(--k-${esc(p.colour)})"></div>`).join('') +
         k.words.map(word).join('') + '</div></div></div>' +
         `<div class="kitside">${k.words.some((t) => t.service) ? `<label class="kitfield"><span>${esc(k.words.find((t) => !t.service)?.text || '')}</span><input id="kit-service" type="text" value="${esc(st.service)}" spellcheck="false" autocomplete="off" aria-label="Service"></label>` : ''}` +
-        k.colours.map((c) => `<label class="kitcol">${esc(c.name)}<input type="color" data-kitcol="${esc(c.key)}" value="${st.colours[c.key]}" aria-label="${esc(c.name)} colour"></label>`).join('') +
+        k.colours.map((c) => `<div class="kitcol"><span>${esc(c.name)}</span><span class="kitpick"><button type="button" class="eye" data-kitundo="${esc(c.key)}" title="Back to ${c.hex}" aria-label="Reset ${esc(c.name)} colour">${svg('reset')}</button><input type="color" data-kitcol="${esc(c.key)}" value="${st.colours[c.key]}" aria-label="${esc(c.name)} colour"></span></div>`).join('') +
         '<button type="button" class="btn" data-kitreset style="align-self:flex-start">Reset colours</button>' +
         '<button type="button" class="btn main" data-kitadd style="margin-top:auto">Add to livery</button></div></div>';
     };
@@ -1220,6 +1220,7 @@ export function initUI(app, actions, version) {
       const t = e.target.closest('button');
       if (!t) return;
       if (t.dataset.libtab) { tab = t.dataset.libtab; draw(); return; }
+      if (t.dataset.kitundo) { const k = kitOf(); kitNow(k).colours[t.dataset.kitundo] = kitColours(k)[t.dataset.kitundo]; draw(); return; }
       if (t.dataset.kitreset !== undefined) { kitNow(kitOf()).colours = kitColours(kitOf()); draw(); return; }
       if (t.dataset.kitadd !== undefined) { const k = kitOf(); picked = { kind: 'kit', item: k, ...kitNow(k) }; dlg.close('ok'); return; }
       if (t.dataset.only !== undefined) { only = t.dataset.only; found = null; shown = 0; if (hits) { state = 'busy'; show(); page(); } else show(); return; } // the same finds, narrowed: nothing is searched again
