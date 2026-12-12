@@ -15,7 +15,7 @@
     { "name": "Jim skin", "file": "skin.png", "colour": "skin", "x": 291, "y": 0, "w": 387, "h": 401 }
   ],
   "words": [
-    { "name": "Jim's", "text": "Jim's", "colour": "words", "size": 135, "right": 330, "top": 247 },
+    { "name": "Jim's", "text": "Jim's", "colour": "words", "size": 135, "right": 318, "top": 235 },
     { "name": "Service", "text": "Mowing", "service": true, "colour": "words", "size": 135, "left": 142, "top": 373 }
   ]
 }
