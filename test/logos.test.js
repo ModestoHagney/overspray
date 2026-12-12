@@ -21,7 +21,7 @@ test('a kit with a part in an unknown colour is refused', () => {
 
 test("Jim's: two pictures and two words, centred on the middle given", () => {
   const kit = jim(), mid = { x: 1024, y: 1024 };
-  const ls = kitLayers(kit, { service: 'Mowing' }, mid, measure);
+  const ls = kitLayers(kit, { texts: ["Jim's", 'Mowing'] }, mid, measure);
   assert.deepEqual(ls.map((l) => l.kind), ['part', 'part', 'word', 'word']);
   assert.equal(ls[0].colour, '#007736');
   assert.equal(ls[1].colour, '#fdddb7');
@@ -36,8 +36,16 @@ test("Jim's: two pictures and two words, centred on the middle given", () => {
 
 test('colours picked replace the starting ones; no service leaves just the name', () => {
   const kit = jim();
-  const ls = kitLayers(kit, { service: '  ', colours: { ...kitColours(kit), skin: '#c08050', words: 'nope' } }, { x: 0, y: 0 }, measure);
+  const ls = kitLayers(kit, { texts: ["Jim's", '  '], colours: { ...kitColours(kit), skin: '#c08050', words: 'nope' } }, { x: 0, y: 0 }, measure);
   assert.equal(ls.length, 3);
   assert.equal(ls[1].colour, '#c08050');
   assert.equal(ls[2].colour, '#007736'); // not a colour: the kit's own
+});
+
+test('a name typed in place of the kit\'s still ends where the kit says', () => {
+  const kit = jim(), ox = -kit.w / 2;
+  const ls = kitLayers(kit, { texts: ["Bob's", 'Fencing'] }, { x: 0, y: 0 }, measure);
+  assert.equal(ls[2].text, "Bob's");
+  assert.equal(ls[2].x + measure("Bob's", 135) / 2, ox + 318);
+  assert.equal(ls[3].text, 'Fencing');
 });

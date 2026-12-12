@@ -2663,14 +2663,14 @@ const actions = {
     app.sel = made[made.length - 1].id; app.sels = made.length > 1 ? made.map(l => l.id) : [];
     change({ now: true });
   },
-  // a logo kit, in the colours and with the service picked: one layer per part and word, as a group in the middle of the view
-  async addKit({ item: k, service, colours }) {
+  // a logo kit, in the colours and with the words picked: one layer per part and word, as a group in the middle of the view
+  async addKit({ item: k, texts, colours }) {
     if (!await loadWebFont(k.font, k.weight || null, !!k.italic)) ui.say(`${k.font} could not be loaded, so the words may sit a little off. Check your connection.`, true);
     const g = document.createElement('canvas').getContext('2d');
     const measure = (text, size) => { g.font = textFont({ font: k.font, fontWeight: k.weight, italic: k.italic }, size); return g.measureText(text).width; };
     let made;
     try {
-      made = await Promise.all(kitLayers(k, { service, colours }, screenToDoc(cv.clientWidth / 2, cv.clientHeight / 2), measure).map(async (s) => {
+      made = await Promise.all(kitLayers(k, { texts, colours }, screenToDoc(cv.clientWidth / 2, cv.clientHeight / 2), measure).map(async (s) => {
         if (s.kind === 'word') {
           const l = Object.assign(createTextLayer(), { name: s.name, text: s.text, font: k.font, fontWeight: k.weight || null, italic: !!k.italic, fontSize: s.size, textColor: s.colour, x: s.x, y: s.y });
           regenerateText(l);
