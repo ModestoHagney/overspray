@@ -1,0 +1,43 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { readKit, kitColours, kitLayers } from '../js/logos.js';
+
+const jim = () => readKit(JSON.parse(readFileSync(new URL('../logos/jim/logo.json', import.meta.url))), 'jim');
+const measure = (text, size) => text.length * size / 2; // any fixed width will do
+
+test('every kit in the list can be read, and its pictures are there', () => {
+  for (const id of JSON.parse(readFileSync(new URL('../logos/index.json', import.meta.url)))) {
+    const kit = readKit(JSON.parse(readFileSync(new URL(`../logos/${id}/logo.json`, import.meta.url))), id);
+    for (const p of kit.parts) assert.ok(readFileSync(new URL(`../logos/${id}/${p.file}`, import.meta.url)).length);
+  }
+});
+
+test('a kit with a part in an unknown colour is refused', () => {
+  const data = JSON.parse(readFileSync(new URL('../logos/jim/logo.json', import.meta.url)));
+  data.parts[0].colour = 'hat';
+  assert.throws(() => readKit(data, 'jim'), /part/);
+});
+
+test("Jim's: two pictures and two words, centred on the middle given", () => {
+  const kit = jim(), mid = { x: 1024, y: 1024 };
+  const ls = kitLayers(kit, { service: 'Mowing' }, mid, measure);
+  assert.deepEqual(ls.map((l) => l.kind), ['part', 'part', 'word', 'word']);
+  assert.equal(ls[0].colour, '#007736');
+  assert.equal(ls[1].colour, '#fdddb7');
+  const ox = 1024 - kit.w / 2, oy = 1024 - kit.h / 2;
+  assert.equal(ls[0].x, ox + 291 + 387 / 2);
+  // "Jim's" ends where the kit says, whatever its width; the service starts where it says
+  assert.equal(ls[2].x + measure("Jim's", 135) / 2, ox + 330);
+  assert.equal(ls[3].x - measure('Mowing', 135) / 2, ox + 142);
+  assert.equal(ls[3].y, oy + 373 + 135 / 2);
+  assert.equal(ls[3].name, 'Mowing');
+});
+
+test('colours picked replace the starting ones; no service leaves just the name', () => {
+  const kit = jim();
+  const ls = kitLayers(kit, { service: '  ', colours: { ...kitColours(kit), skin: '#c08050', words: 'nope' } }, { x: 0, y: 0 }, measure);
+  assert.equal(ls.length, 3);
+  assert.equal(ls[1].colour, '#c08050');
+  assert.equal(ls[2].colour, '#007736'); // not a colour: the kit's own
+});
