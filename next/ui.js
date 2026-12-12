@@ -1162,7 +1162,7 @@ export function initUI(app, actions, version) {
       return `<div class="kit"><div class="kitview" role="img" aria-label="${esc(k.name)} logo as it will be added"><div style="width:${k.w * s}px;height:${k.h * s}px"><div class="kitart" id="kit-art" style="width:${k.w}px;height:${k.h}px;transform:scale(${s});${vars}">` +
         k.parts.map((p) => `<div class="kitpart" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px;-webkit-mask-image:url('logos/${esc(k.id)}/${esc(p.file)}');mask-image:url('logos/${esc(k.id)}/${esc(p.file)}');background:var(--k-${esc(p.colour)})"></div>`).join('') +
         k.words.map(word).join('') + '</div></div></div>' +
-        `<div class="kitside">${k.words.some((t) => t.service) ? `<label class="kitfield">Service<input id="kit-service" type="text" value="${esc(st.service)}" spellcheck="false" autocomplete="off"></label><div class="note small">Mowing, Cleaning, Fencing… or anything.</div>` : ''}` +
+        `<div class="kitside">${k.words.some((t) => t.service) ? `<label class="kitfield"><span>${esc(k.words.find((t) => !t.service)?.text || '')}</span><input id="kit-service" type="text" value="${esc(st.service)}" spellcheck="false" autocomplete="off" aria-label="Service"></label>` : ''}` +
         k.colours.map((c) => `<label class="kitcol">${esc(c.name)}<input type="color" data-kitcol="${esc(c.key)}" value="${st.colours[c.key]}" aria-label="${esc(c.name)} colour"></label>`).join('') +
         '<button type="button" class="btn" data-kitreset style="align-self:flex-start">Reset colours</button>' +
         '<button type="button" class="btn main" data-kitadd style="margin-top:auto">Add to livery</button></div></div>';

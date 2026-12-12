@@ -376,9 +376,10 @@ dialog.lib .dbody { height: 60vh; } /* the same size whichever tab is open */
 .kitpart { -webkit-mask-size: 100% 100%; mask-size: 100% 100%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; } /* the mask's address is on the element: a url() in a CSS variable would be read from this file's folder */
 .kitword { line-height: 1; white-space: nowrap; }
 .kitside { width: 200px; display: flex; flex-direction: column; gap: 8px; }
-.kitfield { display: flex; flex-direction: column; gap: 4px; }
-.kitfield input { padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bar); color: var(--fg); font: inherit; }
-.kitcol { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+dialog .dbody .kitfield { display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bar); color: var(--muted); }
+dialog .dbody .kitfield:focus-within { border-color: var(--accent); }
+dialog .dbody .kitfield input { flex: 1; min-width: 0; width: auto; padding: 7px 0; border: 0; background: none; color: var(--fg); font: inherit; outline: none; }
+dialog .dbody .kitcol { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .tile { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 6px 6px; border: 1px solid var(--line); border-radius: 9px; background: var(--bar); }
 .tile:hover { border-color: var(--accent); }
 /* art sits on a mid grey so black, white and coloured graphics all show */
