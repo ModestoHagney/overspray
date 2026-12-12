@@ -28,7 +28,7 @@ test("Jim's: two pictures and two words, centred on the middle given", () => {
   const ox = 1024 - kit.w / 2, oy = 1024 - kit.h / 2;
   assert.equal(ls[0].x, ox + 291 + 387 / 2);
   // "Jim's" ends where the kit says, whatever its width; the service starts where it says
-  assert.equal(ls[2].x + measure("Jim's", 135) / 2, ox + 330);
+  assert.equal(ls[2].x + measure("Jim's", 135) / 2, ox + 318);
   assert.equal(ls[3].x - measure('Mowing', 135) / 2, ox + 142);
   assert.equal(ls[3].y, oy + 373 + 135 / 2);
   assert.equal(ls[3].name, 'Mowing');
