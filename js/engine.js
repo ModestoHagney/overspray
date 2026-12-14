@@ -1412,6 +1412,7 @@ export async function deserializeDoc(data) {
   // the livery's own fonts go live first, so its text is drawn in them
   doc.fontWarnings = []; // fonts that would not load: their text is drawn in a stand-in
   doc.missingPictures = []; // names of picture layers that would not load: kept blank, see below
+  doc.webPictures = [];     // …and of those at a web address, which are never loaded
   for (const f of data.customFonts || []) {
     if (!f?.name || !f.data) continue;
     doc.customFonts.push({ name: f.name, data: f.data }); // kept even if it fails, so saving again does not lose it
@@ -1467,7 +1468,7 @@ export async function deserializeDoc(data) {
         // only a picture stored in the file is loaded: an address elsewhere (put in by
         // hand; the app never saves one) would have the livery fetch from that site
         const img = await (inFile(l.src) ? loadImage(l.src) : Promise.reject()).catch(() => {
-          doc.missingPictures.push(l.name || 'image');
+          (inFile(l.src) ? doc.missingPictures : doc.webPictures).push(l.name || 'image');
           return Object.assign(document.createElement('canvas'), { width: 1, height: 1 });
         });
         doc.layers.push({ ...common(l, 'image', 'image'), fx: normalizeFx(l.fx), img, src: l.src, ...placing(l) });

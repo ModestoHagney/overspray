@@ -204,7 +204,7 @@ test('a picture or template at a web address is never fetched: the picture is ke
       { type: 'image', id: 'ok', name: 'Number', src: 'data:not-loaded-before' }, // not one an earlier test loaded: those come from the cache
     ] });
     assert.deepEqual(asked, ['data:not-loaded-before']);
-    assert.deepEqual(doc.missingPictures, ['Logo']);
+    assert.deepEqual([doc.webPictures, doc.missingPictures], [['Logo'], []]);
     assert.equal(doc.template, null);
     assert.deepEqual(doc.layers.map(l => l.id), ['web', 'ok']);
   } finally { globalThis.Image = Real; }
