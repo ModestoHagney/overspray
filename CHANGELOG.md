@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.2 (14 Dec 2026)
+
+### Fixed
+- A livery whose pictures point to a website no longer fetches them: those pictures stay blank, and a message says to bring them in again from a file.
+- Error messages stay until you close them with their ×, and several can show at once, one under the other. Messages are narrower and wrap onto more lines.
+- Opening Overspray no longer loads the page a second time about ten seconds later.
+
 ## v0.4.0 (12 Dec 2026)
 
 ### New
