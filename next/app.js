@@ -859,9 +859,10 @@ async function setDoc(doc, projectId) {
 function missingNote(doc) {
   const names = (m) => `${m.length} picture${m.length > 1 ? 's' : ''} (${m.slice(0, 3).join(', ')}${m.length > 3 ? ', …' : ''})`;
   const m = doc.missingPictures || [], w = doc.webPictures || [];
+  const one = m.length === 1, oneWeb = w.length === 1;
   return [
-    m.length ? `${names(m)} could not be loaded: they are kept but blank. Open the livery again once they can be reached.` : '',
-    w.length ? `${names(w)} point to a website instead of being stored in the livery, so they are not loaded and stay blank. Bring the picture in again from a file.` : '',
+    m.length ? `${names(m)} could not be loaded: ${one ? 'it is' : 'they are'} kept but blank. Open the livery again once ${one ? 'it' : 'they'} can be reached.` : '',
+    w.length ? `${names(w)} ${oneWeb ? 'points' : 'point'} to a website instead of being stored in the livery, so ${oneWeb ? "it isn't" : "they aren't"} loaded and ${oneWeb ? 'stays' : 'stay'} blank. Bring ${oneWeb ? 'it' : 'them'} in again from a file.` : '',
   ].filter(Boolean).join(' ');
 }
 // lands any pending edit in its own project before the doc is swapped
