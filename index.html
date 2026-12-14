@@ -61,7 +61,7 @@ setTimeout(() => {
     <div class="pos" id="pos" hidden title="Where the selection's top-left corner is on the sheet, in pixels. Type a number to move it there."><label>X<input id="pos-x" type="number" step="1"></label><label>Y<input id="pos-y" type="number" step="1"></label></div>
     <div class="hint" id="hint"></div></div>
     <div class="shapebox" id="shapebox" hidden><header><b>Draw a shape</b><span>Everything drawn here becomes one shape</span><span class="gap"></span><button class="btn" id="sb-wrap" data-act="wrap" title="One shape pulled tight round the selected ones, like a rubber band: two circles become a slot" disabled>Wrap</button><button class="btn" id="sb-split" data-act="split" title="One shape for each piece again" disabled>Split</button><button class="btn" id="sb-fillIn" data-act="fillIn" title="Make it solid: its holes are filled" disabled>Fill in</button><i class="sep"></i><button class="btn" data-act="cancelShape" title="Throw this drawing away and go back to the livery">Cancel</button><button class="btn main" data-act="saveDrawnShape" title="Join everything drawn into one shape and keep it in Your shapes (Ctrl+S)">Save to library</button></header></div>
-    <div class="toast" id="toast" role="status" hidden></div>
+    <div class="toasts" id="toasts" role="status"></div>
     <div class="toolopts" id="toolopts" hidden></div>
     <aside class="dock" id="dock"></aside>
   </main>

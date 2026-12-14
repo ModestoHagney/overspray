@@ -979,15 +979,30 @@ export function initUI(app, actions, version) {
     if (e.target.id === 'f-name' && layer && e.target.value.trim()) { layer.name = e.target.value.trim(); actions.change(); }
   });
 
-  // ---------- toast ----------
-  let toastTimer = null;
+  // ---------- messages ----------
+  // One column at the top of the sheet, newest at the bottom. A problem (bad)
+  // stays until it is closed, so it cannot be missed; the same one twice shows
+  // once. An ordinary message is one at a time and fades by itself.
+  let plain = null, plainTimer = null;
   function say(msg, bad = false) {
-    const t = $('toast');
+    const box = $('toasts');
+    if (bad) {
+      if ([...box.querySelectorAll('.toast.bad > span')].some((s) => s.textContent === msg)) return;
+      const t = document.createElement('div');
+      t.className = 'toast bad';
+      t.innerHTML = `<span></span><button type="button" class="toastx" title="Close" aria-label="Close this message">${svg('close')}</button>`;
+      t.firstChild.textContent = msg;
+      t.lastChild.onclick = () => t.remove();
+      box.append(t);
+      return;
+    }
+    if (plain) plain.remove();
+    clearTimeout(plainTimer);
+    const t = plain = document.createElement('div');
+    t.className = 'toast';
     t.textContent = msg;
-    t.classList.toggle('bad', bad);
-    t.hidden = false;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { t.hidden = true; }, bad ? 6500 : 3200);
+    box.append(t);
+    plainTimer = setTimeout(() => { t.remove(); if (plain === t) plain = null; }, 3200);
   }
 
   // ---------- dialogs ----------
