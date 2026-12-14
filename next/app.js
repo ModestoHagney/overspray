@@ -3323,10 +3323,10 @@ function applyStoredTheme(theme) {
 boot().catch(() => splashFail('Overspray did not finish loading. Reload the page to try again'));
 
 // The site's service worker holds its update until a page asks for it. This
-// page asks straight away. A page nobody has touched yet reloads once onto
-// the new version, so opening the site always gives the newest one; a page
-// someone is working in shows "Update now" in the bar instead, and
-// never reloads by itself.
+// page asks straight away. A page behind the new version that nobody has
+// touched yet reloads once onto it, so opening the site always gives the
+// newest one; a page someone is working in shows "Update now" in the bar
+// instead, and never reloads by itself.
 if ('serviceWorker' in navigator) {
   let reloaded = false, working = false;
   for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { working = true; }, { capture: true, once: true });
@@ -3337,7 +3337,13 @@ if ('serviceWorker' in navigator) {
   };
   const updateBtn = document.getElementById('btn-update');
   updateBtn.addEventListener('click', reload);
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
+  // A page opened online already runs the newest files (the worker fetches
+  // network first), so a worker taking over at that build changes nothing: no
+  // reload, no button. Only a page opened from the offline copy is behind.
+  const newest = () => fetch(new URL('../version.js', import.meta.url), { cache: 'no-store' })
+    .then((r) => r.text()).then((t) => Number((t.match(/BUILD\s*=\s*(\d+)/) || [])[1])).catch(() => NaN);
+  navigator.serviceWorker.addEventListener('controllerchange', async () => {
+    if (await newest() === self.BUILD) return;
     if (working) updateBtn.hidden = false;
     else reload();
   });
