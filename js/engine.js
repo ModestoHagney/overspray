@@ -1341,6 +1341,9 @@ function shapePts(pts) {
 // deleted logo) is let go, and decoded again from its saved copy if an undo
 // brings it back.
 const imageCache = new Map(); // src → promise while it decodes, then a WeakRef to the image
+// a picture stored in the livery itself, not fetched from an address
+const inFile = (src) => /^data:/i.test(src);
+
 export function loadImage(src) {
   for (const [k, v] of imageCache) if (v instanceof WeakRef && !v.deref()) imageCache.delete(k);
   const had = imageCache.get(src);
@@ -1383,7 +1386,7 @@ export async function deserializeDoc(data) {
     baseMatParams: data.baseMatParams || null,
   });
   // decoded only when its lines are drawn, and let go again after (app.js templateLines)
-  if (typeof data.template === 'string' && data.template) doc.template = { img: null, src: data.template };
+  if (typeof data.template === 'string' && inFile(data.template)) doc.template = { img: null, src: data.template };
   // the kit's decals and boxes: pictures (PNG data URLs) and where they sit; a broken one is left out
   const kitPic = (p) => (p && typeof p.src === 'string' && p.src.startsWith('data:image/png') && [p.x, p.y, p.w, p.h].every(v => Number.isFinite(v))
     ? { src: p.src, x: p.x, y: p.y, w: p.w, h: p.h } : null);
@@ -1461,7 +1464,9 @@ export async function deserializeDoc(data) {
       } else if (l.type === 'image' && typeof l.src === 'string' && l.src) { // (any other kind, such as one from the original screen, is left out)
         // a picture that will not load (offline, or its site took it down) keeps its
         // place and its src, drawn as nothing, so the next autosave cannot delete it
-        const img = await loadImage(l.src).catch(() => {
+        // only a picture stored in the file is loaded: an address elsewhere (put in by
+        // hand; the app never saves one) would have the livery fetch from that site
+        const img = await (inFile(l.src) ? loadImage(l.src) : Promise.reject()).catch(() => {
           doc.missingPictures.push(l.name || 'image');
           return Object.assign(document.createElement('canvas'), { width: 1, height: 1 });
         });

@@ -194,3 +194,18 @@ test('a credit link from a file is kept only when it is a web address', async ()
   assert.equal(ok.url, 'https://game-icons.net');
   assert.equal(bad.url, '');
 });
+
+test('a picture or template at a web address is never fetched: the picture is kept blank and named', async () => {
+  const asked = [], Real = globalThis.Image;
+  globalThis.Image = class extends Real { set src(s) { asked.push(s); super.src = s; } };
+  try {
+    const doc = await deserializeDoc({ template: 'https://example.com/t.png', layers: [
+      { type: 'image', id: 'web', name: 'Logo', src: 'https://example.com/logo.png' },
+      { type: 'image', id: 'ok', name: 'Number', src: 'data:not-loaded-before' }, // not one an earlier test loaded: those come from the cache
+    ] });
+    assert.deepEqual(asked, ['data:not-loaded-before']);
+    assert.deepEqual(doc.missingPictures, ['Logo']);
+    assert.equal(doc.template, null);
+    assert.deepEqual(doc.layers.map(l => l.id), ['web', 'ok']);
+  } finally { globalThis.Image = Real; }
+});
