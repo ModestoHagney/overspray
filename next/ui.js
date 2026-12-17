@@ -1008,6 +1008,11 @@ export function initUI(app, actions, version) {
   // ---------- dialogs ----------
   const dlg = $('dlg');
   $('dlg-cancel').addEventListener('click', () => dlg.close('cancel'));
+  // the bottom bar's left side: buttons a dialog adds of its own, across from OK and Close
+  const acts = document.createElement('span');
+  acts.id = 'dlg-acts';
+  acts.style.cssText = 'display:flex;gap:8px;margin-right:auto';
+  dlg.querySelector('footer').prepend(acts);
   // A click outside closes only a dialog that holds nothing to lose (light). Both the press
   // and the release must be outside, so a drag that strays out of the box keeps it open.
   let light = false, pressOut = false;
@@ -1017,6 +1022,7 @@ export function initUI(app, actions, version) {
   // body: trusted markup built here (callers escape anything a user typed)
   function ask({ title, body = '', ok = 'OK', cancel = 'Cancel', lightClose = false }) {
     light = lightClose;
+    acts.innerHTML = ''; acts.onclick = null;
     return new Promise((resolve) => {
       $('dlg-title').textContent = title;
       $('dlg-body').innerHTML = body && !body.includes('<') ? `<div class="note">${body}</div>` : body;
@@ -1059,7 +1065,7 @@ export function initUI(app, actions, version) {
     const body = items.length
       ? `<div class="plist">${items.map((p) => `<button type="button" data-id="${esc(p.id)}">${p.thumb ? `<img alt="" src="${esc(p.thumb)}">` : ''}<span><b>${esc(p.name)}</b><small>${esc(p.note || '')}</small></span></button>`).join('')}</div>`
       : `<div class="note">${esc(empty)}</div>`;
-    const p = ask({ title, body, ok: null });
+    const p = ask({ title, body, ok: null, lightClose: true });
     $('dlg-body').onclick = (e) => {
       const b = e.target.closest('button[data-id]');
       if (b) { picked = b.dataset.id; dlg.close('ok'); }
@@ -1193,13 +1199,13 @@ export function initUI(app, actions, version) {
     const draw = () => {
       const sets = shapesOnly ? [] : lib.sets || []; // several layers saved as one: not something a shape can be drawn from
       const tabs = [['logos', `Your pictures${lib.logos.length ? ' · ' + lib.logos.length : ''}`], ['shapes', `Your shapes${lib.shapes.length + sets.length ? ' · ' + (lib.shapes.length + sets.length) : ''}`], ['search', 'Search icons'], ...(shapesOnly ? [] : kits.map((k) => ['kit:' + k.id, esc(k.name)]))].filter(([k]) => !shapesOnly || k !== 'logos');
-      const side = tab === 'logos' ? '<button type="button" class="btn" data-lib="file:" style="margin-left:auto">Picture from a file…</button>'
-        : tab === 'shapes' ? (shapesOnly ? '' : '<button type="button" class="btn main" data-lib="draw:" style="margin-left:auto" title="A blank page and the drawing tools: what you draw is saved here as one shape">Draw a shape</button>') +
-          `<button type="button" class="btn" data-lib="shapefile:"${shapesOnly ? ' style="margin-left:auto"' : ''} title="What the file fills becomes a shape: it takes a colour and works as a stamp or a repeat's shape">Shape from an SVG file…</button>` : '';
+      const side = tab === 'logos' ? '<button type="button" class="btn" data-lib="file:">Picture from a file…</button>'
+        : tab === 'shapes' ? (shapesOnly ? '' : '<button type="button" class="btn main" data-lib="draw:" title="A blank page and the drawing tools: what you draw is saved here as one shape">Draw a shape</button>') +
+          `<button type="button" class="btn" data-lib="shapefile:" title="What the file fills becomes a shape: it takes a colour and works as a stamp or a repeat's shape">Shape from an SVG file…</button>` : '';
       const grid = tab === 'logos' ? lib.logos.map((it) => tile('logos', it, `<img alt="" src="${esc(it.thumb || it.src || '')}">`, true)).join('')
         : sets.map((it) => tile('sets', it, `<img alt="" src="${esc(it.thumb)}">`, true)).join('') + lib.shapes.map((it) => tile('shapes', it, shapeSvg(it), true)).join('');
       const empty = tab === 'logos' ? 'Pictures you bring in are kept here.' : 'Shapes you save, search for or bring in from a file are kept here. Select several layers and use Edit › Save to library to keep them as one.';
-      $('dlg-body').innerHTML = `<div class="tabs">${tabs.map(([k, name]) => `<button type="button" data-libtab="${k}" aria-pressed="${k === tab}">${name}</button>`).join('')}${side}</div>` +
+      $('dlg-body').innerHTML = `<div class="tabs">${tabs.map(([k, name]) => `<button type="button" data-libtab="${k}" aria-pressed="${k === tab}">${name}</button>`).join('')}</div>` +
         (kitOf() ? kitBody(kitOf())
           : tab === 'search'
           ? `<input id="lib-q" type="text" placeholder="Search icons" value="${esc(query)}" spellcheck="false" autocomplete="off" aria-label="Search icons">` +
@@ -1207,6 +1213,7 @@ export function initUI(app, actions, version) {
             '<div class="note small">They come in as shapes. From Game Icons (credit kept with the livery), Material Symbols, Material Design Icons, Bootstrap Icons and Simple Icons (brand logos).</div>' +
             '<div class="note small">More logos, old versions too: <a href="https://www.brandsoftheworld.com" target="_blank" rel="noopener">Brands of the World</a>, <a href="https://commons.wikimedia.org/wiki/Category:Logos" target="_blank" rel="noopener">Wikimedia Commons</a> and <a href="https://logos.fandom.com" target="_blank" rel="noopener">Logopedia</a>. Bring a download in with Shape from an SVG file or Picture from a file.</div>'
           : grid ? `<div class="tiles">${grid}</div>` : `<div class="note">${empty}</div>`);
+      acts.innerHTML = side; // this tab's own buttons sit in the bottom bar, so the tabs keep one row
       if (tab === 'search') $('lib-q').focus();
       if (kitOf()) kitFont(kitOf());
     };
@@ -1238,7 +1245,7 @@ export function initUI(app, actions, version) {
       if (t.dataset.kitcol) { kitNow(k).colours[t.dataset.kitcol] = t.value; $('kit-art').style.setProperty('--k-' + t.dataset.kitcol, t.value); }
     };
     $('dlg-body').onkeydown = (e) => { if (e.key === 'Enter' && e.target.id === 'lib-q') { e.preventDefault(); run(); } }; // Enter searches; it must not close the dialog
-    $('dlg-body').onclick = async (e) => {
+    $('dlg-body').onclick = acts.onclick = async (e) => {
       const t = e.target.closest('button');
       if (!t) return;
       if (t.dataset.libtab) { tab = t.dataset.libtab; draw(); return; }
@@ -1261,7 +1268,8 @@ export function initUI(app, actions, version) {
       dlg.close('ok');
     };
     await p;
-    $('dlg-body').onclick = $('dlg-body').onkeydown = $('dlg-body').oninput = null;
+    $('dlg-body').onclick = $('dlg-body').onkeydown = $('dlg-body').oninput = acts.onclick = null;
+    acts.innerHTML = '';
     dlg.classList.remove('wide', 'lib');
     return picked && (picked.kind === 'file' || picked.kind === 'shapefile' || picked.kind === 'draw' || picked.item) ? picked : null;
   }
@@ -1328,7 +1336,7 @@ export function initUI(app, actions, version) {
       `<div class="key"><span>${action}</span><span class="caps">${ways.map((w) => w.map(keycap).join('<i>+</i>')).join('<i class="or">or</i>')}</span></div>`).join('')}</section>`;
     // two columns, each a run of whole groups
     const cols = [[KEYS[0], KEYS[1], KEYS[2], KEYS[6]], [KEYS[3], KEYS[4], KEYS[5]]]; // Tools, View, Selection, File | Edit, Arrange, Drawing
-    const p = ask({ title: 'Keyboard shortcuts', ok: 'Close', cancel: null, body: `<div class="keys">${cols.map((c) => `<div>${c.map(group).join('')}</div>`).join('')}</div>` });
+    const p = ask({ title: 'Keyboard shortcuts', ok: 'Close', cancel: null, lightClose: true, body: `<div class="keys">${cols.map((c) => `<div>${c.map(group).join('')}</div>`).join('')}</div>` });
     dlg.classList.add('wide');
     return p.then(() => dlg.classList.remove('wide'));
   };
@@ -1338,7 +1346,7 @@ export function initUI(app, actions, version) {
     return !list.length ? '' : '<div class="sub">Icons in this livery</div>' + list.map((c) =>
       `<div class="note">${esc(c.name)}: ${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.set)}</a>` : esc(c.set)}${c.author ? ' by ' + esc(c.author) : ''}${c.licence ? ', ' + esc(c.licence) : ''}</div>`).join('');
   };
-  const about = () => ask({ title: 'About', ok: 'Close', cancel: null, body: `<div class="brandname">Overspray</div><div class="note">${esc(version)}</div><div class="note">Originally based on <a href="https://github.com/OblivionsPeak/clearcoat" target="_blank" rel="noopener">Clearcoat by OblivionsPeak</a></div><div class="note">Licence: <a href="https://github.com/ModestoHagney/overspray/blob/main/LICENSE" target="_blank" rel="noopener">AGPL-3.0</a></div>` + credits() });
+  const about = () => ask({ title: 'About', ok: 'Close', cancel: null, lightClose: true, body: `<div class="brandname">Overspray</div><div class="note">${esc(version)}</div><div class="note">Originally based on <a href="https://github.com/OblivionsPeak/clearcoat" target="_blank" rel="noopener">Clearcoat by OblivionsPeak</a></div><div class="note">Licence: <a href="https://github.com/ModestoHagney/overspray/blob/main/LICENSE" target="_blank" rel="noopener">AGPL-3.0</a></div>` + credits() });
 
   // the change notes (CHANGELOG.md, served with the app): ## version, ### New/Fixed, - item
   const GH_NOTES = 'https://github.com/ModestoHagney/overspray/blob/main/CHANGELOG.md';
@@ -1355,7 +1363,7 @@ export function initUI(app, actions, version) {
     }
     end();
     if (!body) body = `<div class="note">The change notes didn't load. <a href="${GH_NOTES}" target="_blank" rel="noopener">Read them on GitHub</a></div>`;
-    const p = ask({ title: "What's new", ok: 'Close', cancel: null, body: `<div class="notes">${body}</div>` });
+    const p = ask({ title: "What's new", ok: 'Close', cancel: null, lightClose: true, body: `<div class="notes">${body}</div>` });
     dlg.classList.add('notes-dlg');
     return p.then(() => dlg.classList.remove('notes-dlg'));
   };
