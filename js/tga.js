@@ -3,30 +3,29 @@
 // iRacing asks for 24-bit spec maps, 32-bit only for one with an alpha mask
 // (alpha scales the finish), and Overspray makes no mask.
 
-// Top-left-origin RGBA bytes → an uncompressed truecolour TGA (type 2), with
-// alpha (32-bit) or without (24-bit).
-export function encodeTGA(rgba, w, h, { alpha = false } = {}) {
-  const size = alpha ? 4 : 3;
+// Top-left-origin RGBA bytes → an uncompressed 24-bit truecolour TGA (type 2).
+// Its alpha is dropped: neither file iRacing reads from Overspray uses one.
+export function encodeTGA(rgba, w, h) {
+  const size = 3;
   // the header and the pixels share one buffer: a 2048 paint is 12 MB, a spec
   // map 16 MB, so they are not copied again
   const out = new Uint8Array(18 + w * h * size);
   out.set([2], 2);                            // image type: truecolour, no RLE
   // bottom-left origin, the bottom row stored first: the layout Photoshop and GIMP write
-  out.set([w & 255, w >> 8, h & 255, h >> 8, size * 8, alpha ? 0x08 : 0x00], 12); // size, bits, origin (+ 8 alpha bits)
+  out.set([w & 255, w >> 8, h & 255, h >> 8, 24, 0x00], 12); // size, bits, origin
   for (let y = h - 1, o = 18; y >= 0; y--) for (let i = y * w * 4, end = i + w * 4; i < end; i += 4) {
     out[o++] = rgba[i + 2];                   // stored blue, green, red
     out[o++] = rgba[i + 1];
     out[o++] = rgba[i];
-    if (alpha) out[o++] = 255;
   }
   return out;
 }
 
 // a canvas as a TGA file
-export function canvasToTGA(canvas, { alpha = false } = {}) {
+export function canvasToTGA(canvas) {
   const { width, height } = canvas;
   const { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
-  return new Blob([encodeTGA(data, width, height, { alpha })], { type: 'image/x-tga' });
+  return new Blob([encodeTGA(data, width, height)], { type: 'image/x-tga' });
 }
 
 // Read a TGA (a paint from the iRacing folder or Trading Paints) into
