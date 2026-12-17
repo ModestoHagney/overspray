@@ -1191,7 +1191,7 @@ export function initUI(app, actions, version) {
         k.parts.map((p) => `<div class="kitpart" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px;-webkit-mask-image:url('logos/${esc(k.id)}/${esc(p.file)}');mask-image:url('logos/${esc(k.id)}/${esc(p.file)}');background:var(--k-${esc(p.colour)})"></div>`).join('') +
         k.words.map(word).join('') + '</div></div></div>' +
         `<div class="kitside">${k.words.map((t, i) => `<label class="kitfield"><input type="text" data-kitword="${i}" value="${esc(st.texts[i])}" spellcheck="false" autocomplete="off" aria-label="${t.service ? 'Service' : 'Name'}"></label>`).join('')}` +
-        k.colours.map((c) => `<div class="kitcol"><span>${esc(c.name)}</span><span class="kitpick"><button type="button" class="eye" data-kitundo="${esc(c.key)}" title="Back to ${c.hex}" aria-label="Reset ${esc(c.name)} colour">${svg('reset')}</button><input type="color" data-kitcol="${esc(c.key)}" value="${st.colours[c.key]}" aria-label="${esc(c.name)} colour"></span></div>`).join('') +
+        k.colours.map((c) => `<div class="kitcol"><span>${esc(c.name)}</span><span class="kitpick"><button type="button" class="eye" data-kitundo="${esc(c.key)}" title="Back to ${c.hex}" aria-label="Reset ${esc(c.name)} colour">${svg('reset')}</button><input type="color" id="kit-c-${esc(c.key)}" data-kitcol="${esc(c.key)}" value="${st.colours[c.key]}" aria-label="${esc(c.name)} colour"></span></div>`).join('') +
         '<button type="button" class="btn" data-kitreset style="align-self:flex-start">Reset colours</button>' +
         '<button type="button" class="btn main" data-kitadd style="margin-top:auto">Add to livery</button></div></div>';
     };
