@@ -188,6 +188,7 @@ export function initUI(app, actions, version) {
         ['Saved livery…', '', 'open', { tip: 'A livery you saved in this browser' }],
         ['Overspray livery file…', '', 'pickLivery', { tip: 'An .overspray file: a livery exported from Overspray on this or another computer' }],
         ['Paint file…', '', 'pickPaint', { tip: 'A paint you already have (TGA, PNG, PSD or XCF), to change it here' }],
+        ['Library file…', '', 'pickLibraryFile', { tip: 'A library file exported from Overspray: what is not in your library yet is added to it' }],
       ] }],
       ['Save', 'Ctrl+S', 'save', { tip: 'Every change is kept in this browser by itself, under the name at the top. This saves it right now' }], 0,
       ['Template', '', '', { sub: [
@@ -206,6 +207,7 @@ export function initUI(app, actions, version) {
         ['TGA', '', 'exportTga', { tip: 'Download the paint as a TGA file, to copy into iRacing yourself' }],
         ['PNG', '', 'exportPng', { tip: 'Download the paint as a picture' }],
         ['Overspray livery', '', 'exportLivery', { tip: 'Download this livery as one .overspray file, every layer and spec area in it, to keep or open elsewhere' }],
+        ['Library', '', 'exportLibrary', { tip: 'Download every picture, shape, set and palette in your library as one file, to keep or to bring into another browser' }],
       ] }],
     ],
     Edit: [
