@@ -2,6 +2,8 @@
 // and the library in IndexedDB, plus the iRacing paints folder the user picked
 // (File System Access).
 
+import { itemKey, sameItems } from './library.js';
+
 // The test copy (/_lab/overspray) shares the live site's origin, so it keeps
 // its own database, or testing would overwrite the live autosave.
 export const DB_NAME = globalThis.location?.pathname.includes('/_lab/') ? 'overspray-lab' : 'overspray';
@@ -49,6 +51,41 @@ export const loadSetting = (key) => kvGet('setting:' + key);
 
 export const saveBlob = (key, value) => kvSet('blob:' + key, value);
 export const loadBlob = (key) => kvGet('blob:' + key);
+
+// ---------- the library ----------
+// A light list under one key (names, previews, shapes, palettes) and each
+// picture or set of layers under its own key (see library.js). A full copy is
+// always written before the list names it, so a tab closed in between leaves
+// at worst a copy nobody lists, never a listed item with nothing behind it.
+
+const LIB_INDEX = 'library:index', OLD_LIB = 'blob:next-library';
+
+export const loadLibraryIndex = () => kvGet(LIB_INDEX);
+export const saveLibraryIndex = (index) => kvSet(LIB_INDEX, index);
+export const loadLibraryItem = (id) => kvGet(itemKey(id));
+export const saveLibraryItem = (id, body) => kvSet(itemKey(id), body);
+export const dropLibraryItem = (id) => inStore('readwrite', (s) => s.delete(itemKey(id))).then(() => {});
+export const loadOldLibrary = () => kvGet(OLD_LIB);
+
+// The old one-record library into the new layout, in one transaction, so it
+// is all done or not at all. merge(list now) → { index, bodies } (moveIn).
+// The old record is then kept as next-library-old, unless a tab still on the
+// old version saved a different one meanwhile: that one stays, for the next start.
+export const moveOldLibrary = (merge, seen) => inStore('readwrite', (s) => {
+  const got = s.get(LIB_INDEX);
+  got.onsuccess = () => {
+    const { index, bodies } = merge(got.result);
+    for (const [id, body] of Object.entries(bodies)) s.put(body, itemKey(id));
+    s.put(index, LIB_INDEX);
+    const old = s.get(OLD_LIB);
+    old.onsuccess = () => {
+      if (!old.result || !sameItems(old.result, seen)) return;
+      s.put(old.result, OLD_LIB + '-old');
+      s.delete(OLD_LIB);
+    };
+  };
+  return got;
+}).then(() => {});
 
 // ---------- projects ----------
 // Each project is stored under its own key; a list of {id, name, updatedAt,

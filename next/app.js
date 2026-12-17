@@ -17,6 +17,7 @@ import { canvasToTGA, decodeTGA } from '../js/tga.js';
 import * as persist from '../js/persist.js';
 import { pack, unpack, tidy } from '../js/history.js';
 import { readKit, kitLayers } from '../js/logos.js';
+import { moveIn, textSum } from '../js/library.js';
 import { loadTemplate } from '../js/template.js';
 import { psdToLayers, xcfToLayers } from '../js/psd.js';
 import { saveToIracing, nextLivePart, paintFilenames, validCustid, exportPaintCanvas, paintsDir, carFolders, isPaintsFolder, matchCar } from '../js/iracing.js';
@@ -943,13 +944,48 @@ const toolChanged = () => {
 // the open hand: Space is held, or the Hand tool is armed (never in the draw-a-shape window, whose view is held still)
 const handCursor = () => cv.classList.toggle('pan', (spaceHeld || app.tool === 'hand') && !app.workshop);
 
+// The library's list: pictures and sets as { id, name, thumb, … } without
+// their data, which is read from storage only when one is used (libBody);
+// shapes and palettes, which are small, in full. See js/library.js.
 let library = { logos: [], shapes: [], sets: [], palettes: [] }; // sets: several layers kept as one thing (a badge in three colours, a logo with its lettering)
 // The library is shared by every tab: a tab that saves it tells the others, which read it again,
 // so one tab never writes back an old copy over what another just added.
 const libTalk = 'BroadcastChannel' in self ? new BroadcastChannel(persist.DB_NAME + ':library') : null;
 const readLibrary = (lib) => ({ logos: Array.isArray(lib?.logos) ? lib.logos : [], shapes: Array.isArray(lib?.shapes) ? lib.shapes : [], sets: Array.isArray(lib?.sets) ? lib.sets : [], palettes: readPalettes(lib?.palettes) });
-const saveLibrary = () => persist.saveBlob('next-library', library).then(() => libTalk && libTalk.postMessage('saved')).catch(() => { /* quota: it still works this session */ });
-if (libTalk) libTalk.onmessage = async () => { try { library = readLibrary(await persist.loadBlob('next-library')); if (ui) ui.refresh(); } catch { /* keeps the copy it has */ } };
+let libStuck = false; // the old library could not be moved: nothing is saved this visit, so the move can be tried again
+const libFull = () => ui.say("Could not save to the library: the browser's storage may be full", true);
+const saveLibrary = () => (libStuck ? Promise.resolve() : persist.saveLibraryIndex(library).then(() => libTalk && libTalk.postMessage('saved')).catch(libFull));
+if (libTalk) libTalk.onmessage = async () => { try { library = readLibrary(await persist.loadLibraryIndex()); if (ui) ui.refresh(); } catch { /* keeps the copy it has */ } };
+// a picture or set into the library: its data first, then the list that names it
+async function keepInLibrary(kind, entry, body) {
+  if (libStuck) return;
+  try { await persist.saveLibraryItem(entry.id, body); } catch { libFull(); return; }
+  library[kind].unshift(entry);
+  await saveLibrary();
+}
+// a listed picture's or set's data: { src } or { layers }, or null if it is gone
+const libBody = (item) => (item.src || item.layers ? Promise.resolve(item) : persist.loadLibraryItem(item.id).catch(() => null));
+// a small picture of a library picture, for the Library window
+async function thumbOf(src) {
+  try {
+    const img = await loadImage(src), k = Math.min(1, 160 / Math.max(img.width, img.height, 1));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+    const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/webp', 0.85); // keeps see-through parts; PNG where WebP can't be made
+  } catch { return ''; }
+}
+// The library as it was until build 316, one record, into the new layout. It
+// runs at every start: it does nothing once the old record is gone, and picks
+// up anything a tab still on the old version has saved since.
+async function moveOldLibrary() {
+  const old = await persist.loadOldLibrary();
+  if (!old) return;
+  const have = new Set((await persist.loadLibraryIndex())?.logos?.map((x) => x.id) || []);
+  const made = {};
+  for (const p of readLibrary(old).logos) if (p.id && typeof p.src === 'string' && !have.has(p.id)) made[p.id] = { thumb: await thumbOf(p.src), sum: textSum(p.src) };
+  await persist.moveOldLibrary((now) => moveIn(old, readLibrary(now), made), old);
+}
 // A shape brought in from outside (an icon, an SVG file) is kept in the
 // library, so it is there for Repeat and stamps too. One already kept (the
 // same icon again) is not kept twice. → the library's copy
@@ -2449,11 +2485,8 @@ const actions = {
     } catch { /* one that cannot be read back (from another site) is kept as it is */ }
     const l = createImageLayer(img, src, name || 'Picture');
     if (app.zonesAsk && img.width === SIZE && img.height === SIZE) l.scale = 1; // a sheet (someone's exclusion zones): over the whole sheet, to trace or make a zone from
-    if (keep && !library.logos.some(x => x.src === src)) {
-      library.logos.unshift({ id: 'g' + newId(), name: name || 'Picture', src });
-      library.logos.length = Math.min(library.logos.length, 80); // ponytail: the oldest fall off; add folders if 80 is ever tight
-      saveLibrary();
-    }
+    const sum = keep && textSum(src);
+    if (keep && !library.logos.some(x => x.sum === sum)) keepInLibrary('logos', { id: 'g' + newId(), name: name || 'Picture', thumb: await thumbOf(src), sum }, { src });
     const mid = at || screenToDoc(cv.clientWidth / 2, cv.clientHeight / 2);
     l.x = Math.round(Math.max(0, Math.min(SIZE, mid.x)));
     l.y = Math.round(Math.max(0, Math.min(SIZE, mid.y)));
@@ -2601,7 +2634,10 @@ const actions = {
     const pick = await ui.library(library, {
       kits: await logoKits(),
       kitFont: (k) => loadWebFont(k.font, k.weight || null, !!k.italic),
-      remove(kind, id) { library[kind] = library[kind].filter(x => x.id !== id); saveLibrary(); },
+      remove(kind, id) {
+        library[kind] = library[kind].filter(x => x.id !== id);
+        saveLibrary().then(() => { if (kind !== 'shapes') persist.dropLibraryItem(id).catch(() => {}); }); // the list first: never listed with nothing behind it
+      },
       search: searchIcons, fetchIcon: iconShape,
       shapesOnly: !!app.workshop, // drawing a shape: only shapes can become part of it
     });
@@ -2609,7 +2645,11 @@ const actions = {
     if (pick.kind === 'draw') return startShape();
     if (pick.kind === 'file') return actions.pickImage();
     if (pick.kind === 'shapefile') return $('file-shape').click();
-    if (pick.kind === 'logos') return actions.addImage(pick.item.src, pick.item.name);
+    if (pick.kind === 'logos') {
+      const body = await libBody(pick.item);
+      if (!body?.src) { ui.say('That picture is missing from the library', true); return; }
+      return actions.addImage(body.src, pick.item.name, undefined, false);
+    }
     if (pick.kind === 'shapes') return actions.addShape(pick.item);
     if (pick.kind === 'sets') return actions.addSet(pick.item);
     if (pick.kind === 'kit') return actions.addKit(pick);
@@ -2648,14 +2688,13 @@ const actions = {
     const k = 160 / Math.max(w, h), t = document.createElement('canvas');
     t.width = Math.max(1, Math.round(w * k)); t.height = Math.max(1, Math.round(h * k));
     const tg = t.getContext('2d'); tg.imageSmoothingQuality = 'high'; tg.drawImage(sheet, x, y, w, h, 0, 0, t.width, t.height);
-    library.sets.unshift({ id: 't' + newId(), name, x, y, w, h, layers, thumb: t.toDataURL('image/png') });
-    saveLibrary();
+    await keepInLibrary('sets', { id: 't' + newId(), name, x, y, w, h, thumb: t.toDataURL('image/png') }, { layers });
     ui.say(`${name} saved to the library, under Your shapes`);
   },
   // …and put on the sheet again: in the middle of the view, as a group of its own
   async addSet(item) {
     let made;
-    try { made = (await deserializeDoc({ format: 'overspray/1', layers: item.layers })).layers; } catch { made = []; }
+    try { made = (await deserializeDoc({ format: 'overspray/1', layers: (await libBody(item))?.layers || [] })).layers; } catch { made = []; }
     if (!made.length) { ui.say('That library item could not be read', true); return; }
     const mid = screenToDoc(cv.clientWidth / 2, cv.clientHeight / 2), dx = Math.round(mid.x - (item.x + item.w / 2)), dy = Math.round(mid.y - (item.y + item.h / 2));
     const gid = 'g' + newId();
@@ -3225,8 +3264,13 @@ async function boot() {
   // started with, while the saved one was still loading: draw it again
   dirty = true;
   splashSay('Loading your library…');
-  try {
-    const lib = await within(persist.loadBlob('next-library'));
+  // no time limit on the move: a big library is copied once, and that can take a while
+  try { await moveOldLibrary(); } catch {
+    libStuck = true; // keep the old record as it is and use it this visit; the move is tried again next time
+    try { library = readLibrary(await within(persist.loadOldLibrary())); } catch { /* an empty library */ }
+  }
+  if (!libStuck) try {
+    const lib = await within(persist.loadLibraryIndex());
     if (lib) library = readLibrary(lib);
   } catch { /* an empty library */ }
   if (stuck) return splashFail('Could not load your saved work. Reload the page to try again');
@@ -3236,6 +3280,7 @@ async function boot() {
   takeBools(app.mapShow, saved.mapShow);
   Object.assign(guideParts, { colours: app.mapShow.carColours, links: app.mapShow.carLinks, centres: app.mapShow.carCentres });
   ui = initUI(app, actions, VERSION);
+  if (libStuck) ui.say("Your library could not be moved to its new layout, so changes to it are not saved this time. Reload to try again. If this keeps happening, the browser's storage may be full", true);
   if (busy) ui.say('Your last livery is open in another tab, so this tab starts a new one', true);
   else if (missingNote(app.doc)) ui.say(missingNote(app.doc), true);
   else if ((await within(backupState.now()).catch(() => null))?.paused) ui.say('Backup folder paused: File › Car setup… › Allow starts it again', true);
