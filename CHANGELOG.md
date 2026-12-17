@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.5.0 (17 Dec 2026)
+
+### New
+- File › Export › Library downloads your whole library (pictures, shapes, sets and palettes) as one file, and File › Open › Library file… brings one in, so you can keep a copy or move your library to another browser. Only what isn't in your library yet is added.
+- The library is saved a new way: each picture is kept on its own, so there's no longer an 80-picture limit and Overspray starts faster. Your library moves over by itself the first time you open this version.
+
+### Fixed
+- A click outside the Library, Palettes, About, What's new or Keyboard shortcuts closes it.
+- The Library's tabs fit on one row: Draw a shape, Shape from an SVG file and Picture from a file are now at the bottom, across from Close.
+
 ## v0.4.2 (14 Dec 2026)
 
 ### Fixed

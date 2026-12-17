@@ -5,5 +5,5 @@
 // fixes only, middle number for new features (last goes back to 0), first
 // number when Overspray is out of beta.
 // Help › About shows the version, and the build too on the test copy (_lab).
-self.VERSION = 'v0.4.2';
-self.BUILD = 321;
+self.VERSION = 'v0.5.0';
+self.BUILD = 322;
