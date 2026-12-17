@@ -6,4 +6,4 @@
 // number when Overspray is out of beta.
 // Help › About shows the version, and the build too on the test copy (_lab).
 self.VERSION = 'v0.4.2';
-self.BUILD = 317;
+self.BUILD = 318;
