@@ -17,7 +17,7 @@ import { canvasToTGA, decodeTGA } from '../js/tga.js';
 import * as persist from '../js/persist.js';
 import { pack, unpack, tidy } from '../js/history.js';
 import { readKit, kitLayers } from '../js/logos.js';
-import { moveIn, textSum } from '../js/library.js';
+import { moveIn, textSum, libraryFile, readLibraryFile } from '../js/library.js';
 import { loadTemplate } from '../js/template.js';
 import { psdToLayers, xcfToLayers } from '../js/psd.js';
 import { saveToIracing, nextLivePart, paintFilenames, validCustid, exportPaintCanvas, paintsDir, carFolders, isPaintsFolder, matchCar } from '../js/iracing.js';
@@ -2504,6 +2504,37 @@ const actions = {
     ui.say(`Downloaded ${safeName()}.overspray`);
   },
   pickLivery: () => $('file-livery').click(),
+  // The whole library as one file: every picture, shape, set and palette, to
+  // keep somewhere safe or bring into another browser (File › Open › Library file)
+  async exportLibrary() {
+    const bodies = {};
+    for (const it of [...library.logos, ...library.sets]) bodies[it.id] = await libBody(it);
+    const file = libraryFile(library, bodies), d = new Date();
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    download(new Blob([JSON.stringify(file)], { type: 'application/json' }), `overspray-library-${day}.json`);
+    const lost = library.logos.length + library.sets.length - file.logos.length - file.sets.length;
+    ui.say(`Downloaded overspray-library-${day}.json` + (lost ? `. ${lost === 1 ? 'One item was' : lost + ' items were'} left out: ${lost === 1 ? 'its' : 'their'} picture could not be read` : ''), !!lost);
+  },
+  pickLibraryFile: () => $('file-library').click(),
+  // A library file into this browser's library: only what is not here yet is added
+  async loadLibraryFile(file) {
+    if (libStuck) { ui.say('The library cannot be added to this visit. Reload to try again', true); return; }
+    let got = null;
+    try { got = readLibraryFile(JSON.parse(await file.text()), SHAPES); } catch { /* not JSON */ }
+    if (!got) { ui.say('That is not an Overspray library file', true); return; }
+    got.palettes = readPalettes(got.palettes);
+    for (const sh of got.shapes) if (sh.credits) sh.credits = cleanCredits(sh.credits);
+    const made = {};
+    for (const p of got.logos) made[p.id] = { thumb: await thumbOf(p.src), sum: textSum(p.src) };
+    const was = { logos: library.logos.length, shapes: library.shapes.length + library.sets.length, palettes: library.palettes.length };
+    try { await persist.addToLibrary((now) => moveIn(got, readLibrary(now), made)); } catch { libFull(); return; }
+    library = readLibrary(await persist.loadLibraryIndex());
+    if (libTalk) libTalk.postMessage('saved');
+    ui.refresh();
+    const n = (k, one, many) => (k ? [`${k} ${k === 1 ? one : many}`] : []);
+    const added = [...n(library.logos.length - was.logos, 'picture', 'pictures'), ...n(library.shapes.length + library.sets.length - was.shapes, 'shape', 'shapes'), ...n(library.palettes.length - was.palettes, 'palette', 'palettes')];
+    ui.say(added.length ? `Added ${added.length > 1 ? added.slice(0, -1).join(', ') + ' and ' + added.at(-1) : added[0]} to the library` : 'Everything in that file is already in the library');
+  },
   async openLiveryFile(file) {
     let data;
     try {
@@ -3148,7 +3179,7 @@ $('stage').addEventListener('drop', (e) => {
   else if (/\.tga$/i.test(f.name)) actions.importPaint(f); // a TGA is a paint (the browser cannot show one as a logo anyway)
   else if (app.mode === 'paint') actions.addImageFile(f, screenToDoc(...Object.values(local(e))));
 });
-for (const [id, fn] of [['file-image', (f) => actions.addImageFile(f)], ['file-paint', (f) => actions.importPaint(f)], ['file-livery', (f) => actions.openLiveryFile(f)], ['file-shape', (f) => actions.addShapeFile(f)], ['file-font', (f) => actions.uploadFont(f)]]) {
+for (const [id, fn] of [['file-library', (f) => actions.loadLibraryFile(f)], ['file-image', (f) => actions.addImageFile(f)], ['file-paint', (f) => actions.importPaint(f)], ['file-livery', (f) => actions.openLiveryFile(f)], ['file-shape', (f) => actions.addShapeFile(f)], ['file-font', (f) => actions.uploadFont(f)]]) {
   $(id).addEventListener('change', (e) => {
     const f = e.target.files[0];
     e.target.value = '';

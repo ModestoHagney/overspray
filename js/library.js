@@ -29,7 +29,11 @@ export function moveIn(old, have, made = {}) {
   const ids = new Set([...list(have.logos), ...list(have.sets), ...list(have.shapes)].map((x) => x.id));
   const fresh = (kind) => list(old[kind]).filter((x) => x.id && !ids.has(x.id));
   const bodies = {};
-  const logos = fresh('logos').filter((x) => typeof x.src === 'string').map(({ src, ...rest }) => {
+  const sums = new Set(list(have.logos).map((x) => x.sum)); // the same picture under another id is kept once
+  const logos = fresh('logos').filter((x) => typeof x.src === 'string').filter((x) => {
+    const sum = made[x.id]?.sum || textSum(x.src);
+    return !sums.has(sum) && sums.add(sum);
+  }).map(({ src, ...rest }) => {
     bodies[rest.id] = { src };
     return { ...rest, thumb: made[rest.id]?.thumb || '', sum: made[rest.id]?.sum || textSum(src) };
   });
@@ -55,3 +59,50 @@ export const sameItems = (a, b) => {
   const ids = (r) => JSON.stringify(['logos', 'shapes', 'sets', 'palettes'].map((k) => list(r?.[k]).map((x) => x.id || x.name)));
   return ids(a) === ids(b);
 };
+
+// ---------- the library as a file ----------
+// One JSON file holding every picture, shape, set and palette, to keep or to
+// move to another browser. It is laid out as the old one-record library was,
+// so moveIn brings it in and skips what is already there.
+
+// list → the file's contents; bodies: { [id]: { src } | { layers } }. An item
+// whose data is gone (null) is left out.
+export function libraryFile(lib, bodies) {
+  const strip = ({ thumb, sum, ...rest }) => rest; // made again on import
+  return {
+    overspray: 'library', version: 1,
+    logos: list(lib.logos).filter((x) => bodies[x.id]?.src).map((x) => ({ ...strip(x), src: bodies[x.id].src })),
+    shapes: list(lib.shapes),
+    sets: list(lib.sets).filter((x) => Array.isArray(bodies[x.id]?.layers)).map((x) => ({ ...x, layers: bodies[x.id].layers })),
+    palettes: list(lib.palettes),
+  };
+}
+
+// A file someone sent is checked item by item: anything malformed is dropped,
+// and only what the app itself would have saved is kept (pictures stored in
+// the file, never fetched from an address; ids that cannot name another key).
+// Palettes and credits are cleaned by the caller (readPalettes, cleanCredits).
+// → { logos, shapes, sets, palettes } as moveIn reads it, or null if it is not a library file
+const okId = (v) => typeof v === 'string' && /^[gst][\w-]{1,60}$/.test(v);
+const name = (v, or) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 60) : or);
+const num = (v) => Number.isFinite(v);
+const picture = (v) => typeof v === 'string' && /^data:image\//i.test(v);
+function cleanPts(pts) {
+  if (!Array.isArray(pts)) return null;
+  const ok = (q) => q && num(q.x) && num(q.y);
+  const out = pts.filter(ok).map((q) => { const o = { x: q.x, y: q.y }; if (ok(q.c)) o.c = { x: q.c.x, y: q.c.y }; if (q.m) o.m = true; return o; });
+  if (out.length) delete out[0].m;
+  return out.length >= 3 ? out : null;
+}
+export function readLibraryFile(data, shapeKinds = {}) {
+  if (!data || typeof data !== 'object' || data.overspray !== 'library') return null;
+  const logos = list(data.logos).filter((x) => okId(x.id) && picture(x.src)).map((x) => ({ id: x.id, name: name(x.name, 'Picture'), src: x.src }));
+  const shapes = list(data.shapes).filter((x) => okId(x.id) && num(x.w) && num(x.h) && x.w > 0 && x.h > 0).map((x) => {
+    const pts = cleanPts(x.pts);
+    const shape = pts ? 'path' : Object.hasOwn(shapeKinds, x.shape) ? x.shape : 'rect';
+    return { id: x.id, name: name(x.name, 'Shape'), shape, w: x.w, h: x.h, ...(pts ? { pts } : {}), ...(Array.isArray(x.credits) ? { credits: x.credits } : {}) };
+  });
+  const sets = list(data.sets).filter((x) => okId(x.id) && Array.isArray(x.layers) && [x.x, x.y, x.w, x.h].every(num))
+    .map((x) => ({ id: x.id, name: name(x.name, 'Set'), x: x.x, y: x.y, w: x.w, h: x.h, thumb: picture(x.thumb) ? x.thumb : '', layers: x.layers }));
+  return { logos, shapes, sets, palettes: list(data.palettes) };
+}

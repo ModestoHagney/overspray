@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { moveIn, sameItems, textSum, itemKey } from '../js/library.js';
+import { moveIn, sameItems, textSum, itemKey, libraryFile, readLibraryFile } from '../js/library.js';
 
 const OLD = {
   logos: [{ id: 'g1', name: 'Sponsor', src: 'data:image/png;base64,AAAA' }, { id: 'g2', name: 'Number', src: 'data:image/png;base64,BBBB' }],
@@ -44,4 +44,46 @@ test('textSum: the same data gives the same sum, other data another', () => {
   assert.equal(textSum('data:abc'), textSum('data:abc'));
   assert.notEqual(textSum('data:abc'), textSum('data:abd'));
   assert.equal(itemKey('g1'), 'library:g1');
+});
+
+test('a library file holds every item with its data, and reads back into the same library elsewhere', () => {
+  const { index, bodies } = moveIn(OLD, EMPTY);
+  const file = JSON.parse(JSON.stringify(libraryFile(index, bodies)));
+  assert.equal(file.overspray, 'library');
+  assert.deepEqual(file.logos, [{ id: 'g1', name: 'Sponsor', src: OLD.logos[0].src }, { id: 'g2', name: 'Number', src: OLD.logos[1].src }]);
+  assert.deepEqual(file.sets[0].layers, OLD.sets[0].layers);
+  const there = moveIn(readLibraryFile(file), EMPTY);
+  assert.deepEqual(there.index.logos.map((x) => x.id), ['g1', 'g2']);
+  assert.deepEqual(Object.keys(there.bodies).sort(), ['g1', 'g2', 't1']);
+});
+
+test('an item whose data is gone is left out of the file', () => {
+  const { index } = moveIn(OLD, EMPTY);
+  const file = libraryFile(index, { g2: { src: 'data:image/png;base64,BBBB' } });
+  assert.deepEqual(file.logos.map((x) => x.id), ['g2']);
+  assert.deepEqual(file.sets, []);
+});
+
+test('bringing a file in twice, or a picture already kept under another id, adds nothing twice', () => {
+  const have = moveIn(OLD, EMPTY).index;
+  const again = moveIn(readLibraryFile(libraryFile(have, { g1: { src: OLD.logos[0].src }, g2: { src: OLD.logos[1].src }, t1: { layers: [] } })), have);
+  assert.deepEqual(Object.keys(again.bodies), []);
+  const copy = moveIn({ logos: [{ id: 'g9', name: 'Same', src: OLD.logos[0].src }] }, have);
+  assert.deepEqual(Object.keys(copy.bodies), []);
+});
+
+test('a file is checked item by item: web pictures, odd ids and broken shapes are dropped', () => {
+  assert.equal(readLibraryFile({ overspray: 'palette' }), null);
+  assert.equal(readLibraryFile(null), null);
+  const got = readLibraryFile({
+    overspray: 'library',
+    logos: [{ id: 'g1', name: 'Ok', src: 'data:image/png;base64,AA' }, { id: 'g2', src: 'https://example.com/a.png' }, { id: 'index', src: 'data:image/png;base64,AA' }, { id: 'g3', src: 'data:text/html,<b>' }],
+    shapes: [{ id: 's1', name: 'Box', shape: 'ellipse', w: 10, h: 5 }, { id: 's2', w: '"><script>', h: 5 }, { id: 's3', shape: '"><x', w: 1, h: 1 },
+      { id: 's4', w: 9, h: 9, pts: [{ x: 0, y: 0 }, { x: 1, y: 0, c: { x: 'a' } }, { x: 1, y: 1 }, { x: 'bad' }] }],
+    sets: [{ id: 't1', name: 'Set', x: 0, y: 0, w: 1, h: 1, thumb: 'https://example.com/t.png', layers: [] }, { id: 't2', x: 0, y: 0, w: 1, layers: [] }],
+  }, { ellipse: 'Ellipse' });
+  assert.deepEqual(got.logos.map((x) => x.id), ['g1']);
+  assert.deepEqual(got.shapes.map((x) => [x.id, x.shape]), [['s1', 'ellipse'], ['s3', 'rect'], ['s4', 'path']]);
+  assert.deepEqual(got.shapes[2].pts, [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }]);
+  assert.deepEqual(got.sets.map((x) => [x.id, x.thumb]), [['t1', '']]);
 });

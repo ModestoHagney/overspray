@@ -87,6 +87,18 @@ export const moveOldLibrary = (merge, seen) => inStore('readwrite', (s) => {
   return got;
 }).then(() => {});
 
+// A library file brought in, the same way: every new item's data and the list
+// that names them in one transaction. merge(list now) → { index, bodies } (moveIn).
+export const addToLibrary = (merge) => inStore('readwrite', (s) => {
+  const got = s.get(LIB_INDEX);
+  got.onsuccess = () => {
+    const { index, bodies } = merge(got.result);
+    for (const [id, body] of Object.entries(bodies)) s.put(body, itemKey(id));
+    s.put(index, LIB_INDEX);
+  };
+  return got;
+}).then(() => {});
+
 // ---------- projects ----------
 // Each project is stored under its own key; a list of {id, name, updatedAt,
 // thumb} sits beside them so the projects window can show every project, with
