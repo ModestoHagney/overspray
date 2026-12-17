@@ -1008,8 +1008,15 @@ export function initUI(app, actions, version) {
   // ---------- dialogs ----------
   const dlg = $('dlg');
   $('dlg-cancel').addEventListener('click', () => dlg.close('cancel'));
+  // A click outside closes only a dialog that holds nothing to lose (light). Both the press
+  // and the release must be outside, so a drag that strays out of the box keeps it open.
+  let light = false, pressOut = false;
+  const outside = (e) => { const r = dlg.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
+  dlg.addEventListener('pointerdown', (e) => { pressOut = light && e.target === dlg && outside(e); });
+  dlg.addEventListener('pointerup', (e) => { if (pressOut && e.target === dlg && outside(e)) dlg.close('cancel'); pressOut = false; });
   // body: trusted markup built here (callers escape anything a user typed)
-  function ask({ title, body = '', ok = 'OK', cancel = 'Cancel' }) {
+  function ask({ title, body = '', ok = 'OK', cancel = 'Cancel', lightClose = false }) {
+    light = lightClose;
     return new Promise((resolve) => {
       $('dlg-title').textContent = title;
       $('dlg-body').innerHTML = body && !body.includes('<') ? `<div class="note">${body}</div>` : body;
@@ -1220,7 +1227,7 @@ export function initUI(app, actions, version) {
       catch { if (t === ticket) { state = offline; show(); } return; }
       await page();
     };
-    const p = ask({ title: 'Library', ok: null, cancel: 'Close' });
+    const p = ask({ title: 'Library', ok: null, cancel: 'Close', lightClose: true });
     dlg.classList.add('wide', 'lib');
     draw();
     // typing and colour picking change the preview in place: a redraw would take the focus away
