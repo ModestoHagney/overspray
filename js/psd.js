@@ -61,17 +61,25 @@ const wireCanvas = (psd, wires) => stack(wires.map(e => e.layer), psd.width, psd
 // Outlines of the sheet's pieces, read from the wireframe layers and scaled to
 // 2048-sheet space (see detectPieces). Empty when the wireframe does not split
 // into separate pieces, e.g. linework flattened onto an opaque background.
-function wirePieces(psd, wires) {
-  const c = wireCanvas(psd, wires); // full strength, whatever the layer's opacity: only the line shapes matter
+function wirePieces(c, cut = LINE_CUT) { // c: wireCanvas, full strength whatever the layer's opacity: only the line shapes matter
   const px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
   const mask = new Uint8Array(c.width * c.height);
-  for (let i = 0; i < mask.length; i++) mask[i] = px[i * 4 + 3] > 127 ? 1 : 0;
+  for (let i = 0; i < mask.length; i++) mask[i] = px[i * 4 + 3] > cut ? 1 : 0;
   const pieces = detectPieces(mask, c.width, c.height);
   if (pieces.length < 2) return [];
   const kx = SIZE / c.width, ky = SIZE / c.height;
   return pieces.map(pts => pts.map(q => ({ x: q.x * kx, y: q.y * ky })));
 }
 
+// Faint linework: the Camry (Gen 6) draws its wireframe in white and green at
+// about a third strength, so almost none of it is over half strength, the cut
+// its lines and pieces are read at. Such a wireframe is read at a lower cut.
+export const LINE_CUT = 127, FAINT_CUT = 32;
+function isFaint(px) {
+  let any = 0, strong = 0;
+  for (let i = 3; i < px.length; i += 4) if (px[i]) { any++; if (px[i] > 127) strong++; }
+  return any > 0 && strong < any * 0.05;
+}
 // ---------- template intelligence (zones / decals) ----------
 // Kits also carry turned-off helper layers. "Sponsor Blocks" and "Number
 // Blocks" (or "Sponsor", "Numbers") are filled boxes where decals officially
@@ -220,8 +228,10 @@ function templateOf(psd) {
   } catch { /* extras only: the template opens without them */ }
   const png = () => sheet.toDataURL('image/png');
   if (wires.length) {
+    const wire = wireCanvas(psd, wires);
     paint(g, wires);
-    return { src: png(), usedWireframe: true, pieces: wirePieces(psd, wires), wire: wireCanvas(psd, wires), ...extras };
+    const cut = isFaint(wire.getContext('2d').getImageData(0, 0, wire.width, wire.height).data) ? FAINT_CUT : LINE_CUT;
+    return { src: png(), usedWireframe: true, pieces: wirePieces(wire, cut), wire, cut, ...extras };
   }
   // nothing named as wireframe: the whole picture, as it shows
   if (psd.canvas) g.drawImage(psd.canvas, 0, 0);

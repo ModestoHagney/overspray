@@ -1306,6 +1306,30 @@ export function cleanPalette(palette) {
 // fonts: { google: [names], custom: [{ name, data (base64) }] }, left out when none.
 // → the palettes in it that have a colour or a font, each colour a 6-digit hex.
 // `fallback`: the name for one that has none, such as the file's name.
+// Car extras whose square is the odd one out on its template layer: the
+// rest share one size and this one is another. The Chevrolet SS's Hoodpin Tape
+// is four 6 x 22 strips by the bonnet pins and one 39 x 26 block, and the
+// Camry's Tape the same; what that block colours has not been found on the car.
+// Squares within 2 px count as one size. Areas (pitboard, name plate) are left out.
+// → a Set of indexes into swatches
+export function strayExtras(swatches) {
+  const out = new Set(), layers = new Map();
+  (Array.isArray(swatches) ? swatches : []).forEach((s, i) => {
+    if (!s || s.points || !Number.isFinite(s.w) || !Number.isFinite(s.h)) return;
+    const key = String(s.name).replace(/\s+\d+$/, '');
+    if (!layers.has(key)) layers.set(key, []);
+    layers.get(key).push({ i, w: s.w, h: s.h });
+  });
+  const same = (a, b) => Math.abs(a.w - b.w) <= 2 && Math.abs(a.h - b.h) <= 2;
+  for (const list of layers.values()) {
+    if (list.length < 3) continue;
+    const odd = list.filter((a) => list.filter((b) => same(a, b)).length === 1);
+    const rest = list.filter((a) => !odd.includes(a));
+    if (odd.length === 1 && rest.every((a) => same(a, rest[0]))) out.add(odd[0].i);
+  }
+  return out;
+}
+
 export function readPalettes(data, fallback = 'Palette') {
   const hex = (v) => (typeof v === 'string' && /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v.trim()) ? '#' + v.trim().replace('#', '').replace(/^(.)(.)(.)$/, '$1$1$2$2$3$3').toLowerCase() : null);
   const colours = (list) => (Array.isArray(list) ? list : [])

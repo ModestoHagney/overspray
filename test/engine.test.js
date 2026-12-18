@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => null }) };
 globalThis.Image = class { set src(s) { queueMicrotask(() => (s.includes('gone') ? this.onerror?.() : this.onload?.())); } };
 
-const { createDoc, createFillLayer, serializeDoc, deserializeDoc, fadeStops, carStops, resolveParams, defaultParams, readPalettes, MATERIALS } = await import('../js/engine.js');
+const { createDoc, createFillLayer, serializeDoc, deserializeDoc, fadeStops, carStops, resolveParams, defaultParams, readPalettes, MATERIALS, strayExtras } = await import('../js/engine.js');
 
 // a text layer made by hand (createTextLayer needs a real canvas to draw on)
 const handText = (extra = {}) => ({
@@ -208,4 +208,16 @@ test('a picture or template at a web address is never fetched: the picture is ke
     assert.equal(doc.template, null);
     assert.deepEqual(doc.layers.map(l => l.id), ['web', 'ok']);
   } finally { globalThis.Image = Real; }
+});
+
+test('strayExtras: the one square on a layer that is not the size of the rest', () => {
+  const sq = (name, w, h) => ({ name, x: 0, y: 0, w, h });
+  const ss = [sq('Pit box 1', 11, 8), sq('Pit box 2', 11, 8), sq('Rollbar', 16, 16),
+    sq('Hoodpin Tape 1', 6, 22), sq('Hoodpin Tape 2', 6, 22), sq('Hoodpin Tape 3', 7, 22), sq('Hoodpin Tape 4', 39, 26), sq('Hoodpin Tape 5', 6, 22),
+    { name: 'Pitboard', x: 0, y: 0, w: 197, h: 178, points: [] }];
+  assert.deepEqual([...strayExtras(ss)], [6]);
+  assert.equal(strayExtras([sq('Alt Blocks 1', 26, 24), sq('Alt Blocks 2', 26, 24), sq('Alt Blocks 3', 26, 24)]).size, 0); // all one size
+  assert.equal(strayExtras([sq('Wrap 1', 30, 30), sq('Wrap 2', 60, 10)]).size, 0); // two: no telling which is odd
+  assert.equal(strayExtras([sq('Mix 1', 30, 30), sq('Mix 2', 60, 10), sq('Mix 3', 5, 5)]).size, 0); // no size shared
+  assert.equal(strayExtras(null).size, 0);
 });
