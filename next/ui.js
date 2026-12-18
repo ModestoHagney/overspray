@@ -4,7 +4,7 @@
 
 import { pieces, hue, pairList, PAIR_COLOURS } from './map.js';
 import { SHAPES, PLAIN_SHAPES, roundedOf, plainOf, hollowOf, hollowed, softened, boxOutline, aspect, hasInner } from '../js/shapes.js';
-import { TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops } from '../js/engine.js';
+import { TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops, strayExtras } from '../js/engine.js';
 import { FINISHES, finishName, finishLabel, finishList, layerColour, isArea, readFinish, presetOf } from '../js/finish.js';
 import { MIRROR_NAMES } from '../js/regions.js';
 import { renderTile } from './preview.js';
@@ -454,12 +454,14 @@ export function initUI(app, actions, version) {
     if (app.sel === 'base') return colourHead('<span class="pname">Base coat</span>');
     if (actions.swatchAt(app.sel)) { // Car extras: the pit box, colour squares, pitboard and name plate, one at a time
       const all = app.doc.swatches, board = !!actions.swatchAt(app.sel).points;
-      return colourHead(`<span class="pname">${esc(actions.swatchAt(app.sel).name)}</span>`) +
-        (all.length < 2 ? '' : all.length <= 4 ? `<div class="seg">${all.map((p, i) => `<button data-swpick="sw${i}" aria-pressed="${app.sel === 'sw' + i}">${esc(p.name)}</button>`).join('')}</div>`
-          : `<div class="chips">${all.map((p, i) => `<button class="chip${app.sel === 'sw' + i ? ' on' : ''}" data-swpick="sw${i}" aria-pressed="${app.sel === 'sw' + i}"><i style="background:${esc(p.color)}"></i><span>${esc(p.name)}</span></button>`).join('')}</div>`) +
+      const stray = strayExtras(all), named = (i) => esc(all[i].name) + (stray.has(i) ? ' *' : '');
+      return colourHead(`<span class="pname">${named(+app.sel.slice(2))}</span>`) +
+        (all.length < 2 ? '' : all.length <= 4 ? `<div class="seg">${all.map((p, i) => `<button data-swpick="sw${i}" aria-pressed="${app.sel === 'sw' + i}">${named(i)}</button>`).join('')}</div>`
+          : `<div class="chips">${all.map((p, i) => `<button class="chip${app.sel === 'sw' + i ? ' on' : ''}" data-swpick="sw${i}" aria-pressed="${app.sel === 'sw' + i}"><i style="background:${esc(p.color)}"></i><span>${named(i)}</span></button>`).join('')}</div>`) +
         (board ? `<label class="switch" title="Paint no colour here, so what is under it shows (the pitboard under a name plate, or the livery). Text added here still shows">Transparent background<input id="f-swclear" type="checkbox"${actions.swatchAt(app.sel).clear ? ' checked' : ''}></label>` +
-          '<div class="note">Its background. Anything you add now (a logo, text, a shape) stays inside it.</div>'
-          : '<div class="note">iRacing colours these parts from small squares on the sheet. Flat colours only: a fade there just blends or makes patterns.</div>');
+          `<div class="note">The ${/name\s*plate/i.test(actions.swatchAt(app.sel).name) ? 'name plate' : 'pitboard'}'s colour is its background. Logos, text and shapes you add while it's selected stay inside the ${/name\s*plate/i.test(actions.swatchAt(app.sel).name) ? 'name plate' : 'pitboard'}.</div>`
+          : '<div class="note">iRacing colours these parts from small squares on the sheet. Flat colours only: a fade there just blends or makes patterns.</div>') +
+        (stray.size ? '<div class="note small">* Not found on the car. This square may set a colour that only shows in a session, or may not be used.</div>' : '');
     }
     const many = actions.selectedLayers();
     if (many.length > 1) { // several: what can be done to them together
@@ -1430,7 +1432,11 @@ export function initUI(app, actions, version) {
       if (l) { l.visible = !l.visible; actions.change(); }
       return;
     }
-    if (t.dataset.swpick) return actions.select(t.dataset.swpick);
+    if (t.dataset.swpick) { // a colour square's name opens its colour at once; the pitboard and name plate hold more, so they are only picked
+      actions.select(t.dataset.swpick);
+      if (!actions.swatchAt(t.dataset.swpick)?.points) $('c-pick')?.click();
+      return;
+    }
     if (t.dataset.layer) { // Shift: the whole run from the row clicked last to this one; Ctrl: add or take out this one
       if (e.shiftKey && t.dataset.layer !== 'base' && panels.layers.contains(t)) return actions.selectRange(t.dataset.layer);
       // a layer's own row is that layer alone, even in a group; the group's row is the group

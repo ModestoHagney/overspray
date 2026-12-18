@@ -61,11 +61,12 @@ function ensurePsdReader() {
 // panel edge the kit did not colour) in grey. Read back as "how far from
 // white", that gives strong borders and a fainter mesh from a single picture.
 export const MESH_GREY = 168;
-function linesPicture(wire) {
+// cut: the strength a line must pass to count (lower for a faint wireframe, see psd.js)
+function linesPicture(wire, cut = 127) {
   const ctx = wire.getContext('2d', { willReadFrequently: true });
   const img = ctx.getImageData(0, 0, wire.width, wire.height), px = img.data;
   for (let i = 0; i < px.length; i += 4) {
-    const v = px[i + 3] < 128 ? 255 : Math.min(px[i], px[i + 1], px[i + 2]) > 200 ? MESH_GREY : 0;
+    const v = px[i + 3] <= cut ? 255 : Math.min(px[i], px[i + 1], px[i + 2]) > 200 ? MESH_GREY : 0;
     px[i] = px[i + 1] = px[i + 2] = v;
     px[i + 3] = 255;
   }
@@ -127,7 +128,7 @@ export async function loadTemplate(file, map = null) {
   }
   const fit = mapFit(map, piecesRegionMap(carName, res.pieces));
   const merged = templateRegions(map, { pieces: res.pieces, zones: res.zones, decalData }, carName);
-  const src = res.wire ? linesPicture(res.wire) : res.src;
+  const src = res.wire ? linesPicture(res.wire, res.cut) : res.src;
   return {
     template: { img: await loadImage(src), src },
     regionMap: merged.map, pieces: merged.pieces, zones: merged.zones, carName, fit, swatches: res.swatches || [], kit: kitOf(res.kit),
