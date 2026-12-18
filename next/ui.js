@@ -455,7 +455,11 @@ export function initUI(app, actions, version) {
     if (actions.swatchAt(app.sel)) { // Car extras: the pit box, colour squares, pitboard and name plate, one at a time
       const all = app.doc.swatches, board = !!actions.swatchAt(app.sel).points;
       const stray = strayExtras(all), named = (i) => esc(all[i].name) + (stray.has(i) ? ' *' : '');
-      return colourHead(`<span class="pname">${named(+app.sel.slice(2))}</span>`) +
+      // a colour square: just its name. Its colour is changed in the pop-up its name opens, which holds the
+      // used and saved colours too; the colour box it reports to is out of sight, moved under the name clicked
+      const head = board ? colourHead(`<span class="pname">${named(+app.sel.slice(2))}</span>`)
+        : `<div class="phead"><input data-colour="pick" id="c-pick" type="color" value="${esc(actions.currentColour())}" tabindex="-1" aria-hidden="true" style="position:fixed;opacity:0;pointer-events:none;width:1px;height:1px;left:0;top:0"><span class="pnames"><span class="pname">${named(+app.sel.slice(2))}</span></span></div>`;
+      return head +
         (all.length < 2 ? '' : all.length <= 4 ? `<div class="seg">${all.map((p, i) => `<button data-swpick="sw${i}" aria-pressed="${app.sel === 'sw' + i}">${named(i)}</button>`).join('')}</div>`
           : `<div class="chips">${all.map((p, i) => `<button class="chip${app.sel === 'sw' + i ? ' on' : ''}" data-swpick="sw${i}" aria-pressed="${app.sel === 'sw' + i}"><i style="background:${esc(p.color)}"></i><span>${named(i)}</span></button>`).join('')}</div>`) +
         (board ? `<label class="switch" title="Paint no colour here, so what is under it shows (the pitboard under a name plate, or the livery). Text added here still shows">Transparent background<input id="f-swclear" type="checkbox"${actions.swatchAt(app.sel).clear ? ' checked' : ''}></label>` +
@@ -1433,8 +1437,13 @@ export function initUI(app, actions, version) {
       return;
     }
     if (t.dataset.swpick) { // a colour square's name opens its colour at once; the pitboard and name plate hold more, so they are only picked
-      actions.select(t.dataset.swpick);
-      if (!actions.swatchAt(t.dataset.swpick)?.points) $('c-pick')?.click();
+      const id = t.dataset.swpick;
+      actions.select(id);
+      const pick = $('c-pick'), name = document.querySelector(`[data-swpick="${id}"]`); // the panel is new: find the name again
+      if (actions.swatchAt(id)?.points || !pick || !name) return;
+      const r = name.getBoundingClientRect(); // the pop-up opens under the colour box: put it where the name is
+      Object.assign(pick.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+      pick.click();
       return;
     }
     if (t.dataset.layer) { // Shift: the whole run from the row clicked last to this one; Ctrl: add or take out this one
