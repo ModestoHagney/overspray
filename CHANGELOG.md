@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.6.0 (18 Dec 2026)
+
+### New
+- Car extras: click a colour's name to open the colour picker right under it. The colour box beside the name is gone. The pitboard and name plate keep theirs, as their colour is the background for what you add on them.
+- Car extras marks a square that isn't found on the car with a *, and a note says it may only show in a session or may not be used.
+
+### Fixed
+- Templates drawn with very faint lines now show their panel lines.
+- The start screen always opens centred, instead of off to one side.
+
 ## v0.5.0 (17 Dec 2026)
 
 ### New
