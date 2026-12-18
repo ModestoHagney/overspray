@@ -3223,13 +3223,16 @@ new ResizeObserver(() => (app.workshop ? fit() : requestDraw())).observe($('stag
 // ---------- view choices ----------
 // What is shown, where the sheet sits and where the cards are: kept in this
 // browser over a reload. Nothing here is the livery, which the autosave keeps.
+// _lab shares the live site's origin, so it keeps its own view as it keeps its own database:
+// otherwise a tab of one moved where the other came back after a reload
+const VIEW_KEY = persist.DB_NAME === 'overspray' ? 'next-view' : 'next-view-lab';
 function saveView() {
   if (!ui) return;
   const view = aside ? aside.view : app.view; // drawing a shape: the livery's view, not the shape window's
-  try { localStorage.setItem('next-view', JSON.stringify({ show: app.show, mapShow: app.mapShow, view, panels: ui.layout() })); } catch { /* not kept this time */ }
+  try { localStorage.setItem(VIEW_KEY, JSON.stringify({ show: app.show, mapShow: app.mapShow, view, panels: ui.layout() })); } catch { /* not kept this time */ }
 }
 function loadView() {
-  try { return JSON.parse(localStorage.getItem('next-view')) || {}; } catch { return {}; }
+  try { return JSON.parse(localStorage.getItem(VIEW_KEY)) || {}; } catch { return {}; }
 }
 // only the choices this version has, so one taken out does not come back
 const takeBools = (into, from) => { for (const k in into) if (typeof (from || {})[k] === 'boolean') into[k] = from[k]; };
