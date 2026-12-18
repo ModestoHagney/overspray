@@ -3385,7 +3385,10 @@ async function boot() {
   ensureDocFonts();
   fit();
   const v = saved.view || {};
-  if (Number.isFinite(v.x) && Number.isFinite(v.y) && v.zoom >= 0.05 && v.zoom <= 8) Object.assign(app.view, { x: v.x, y: v.y, zoom: v.zoom }); // F fits it again
+  // the last view comes back with a livery open (F fits it again); the empty start screen is always
+  // centred, as its words are: a view kept from another window size put the sheet off to one side
+  const empty = !app.doc.template && !app.doc.layers.length;
+  if (!empty && Number.isFinite(v.x) && Number.isFinite(v.y) && v.zoom >= 0.05 && v.zoom <= 8) Object.assign(app.view, { x: v.x, y: v.y, zoom: v.zoom });
   resetHistory();
   ui.refresh();
   requestDraw();
