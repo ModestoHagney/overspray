@@ -198,3 +198,13 @@ test('the livery has one sparkle: every sparkly finish takes the first one, each
   assert.deepEqual(readFinish(d.finishRules[0].material, d.finishRules[0].params).sparkle, want);
   assert.equal(readFinish(c.material, c.matParams).sparkle, null); // no sparkle stays none
 });
+
+test('a Gloss base coat with its sliders moved passes its numbers on, with no layer changed', () => {
+  const d = createDoc();
+  d.layers = [];
+  setRule(d, d.baseColor, 'gloss', { met: 0, rough: 20, clear: 255 });
+  const shown = withFinishes(d);
+  assert.equal(shown.baseMaterial, 'gloss');
+  assert.deepEqual(shown.baseMatParams, { met: 0, rough: 20, clear: 255 });
+  assert.equal(d.baseMatParams, null, 'the doc itself is left as it is');
+});

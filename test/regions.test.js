@@ -768,3 +768,10 @@ test('swapping a link\'s ends keeps both stretches and turns one round', () => {
   swapLinkEnds(map, h);
   assert.ok(at(h.b.from, 1410, 0) && at(h.b.to, 1000, 0) && Math.abs(linkPoints(map, h, 'b', 0, 1, 1).length - 411) <= 1);
 });
+
+test('renameRegion repoints a layer set to Continue across edges from that panel', () => {
+  const map = parseRegionMap(rawMap());
+  const layers = [{ id: 'a', continues: 'door_l' }, { id: 'b', continues: 'door_r' }, { id: 'c' }];
+  renameRegion(map, regionById(map, 'door_l'), 'Driver Door', layers);
+  assert.deepEqual(layers.map(l => l.continues), ['driver_door', 'door_r', undefined]);
+});
