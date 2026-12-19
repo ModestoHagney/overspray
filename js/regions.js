@@ -302,8 +302,9 @@ export function uniqueRegionId(name, map) {
 }
 
 // Rename a region. Its id follows the new name (see uniqueRegionId), and a
-// mirror partner pointing at the old id is repointed.
-export function renameRegion(map, region, name) {
+// mirror partner pointing at the old id is repointed, as is a layer set to
+// Continue across edges from it (its `continues` holds the panel's id).
+export function renameRegion(map, region, name, layers = []) {
   if (!region.kind) name = cleanName(name) || region.name;
   const others = map.regions.filter(r => r !== region);
   const id = uniqueRegionId(name, { regions: others });
@@ -311,6 +312,7 @@ export function renameRegion(map, region, name) {
   for (const l of map.links || []) for (const side of ['a', 'b']) if (l[side].region === region.id) l[side].region = id;
   for (const pl of map.places || []) for (const k of ['piece', 'at']) if (pl[k].region === region.id) pl[k].region = id;
   for (const cl of map.carLines || []) cl.regions = cl.regions.map(r => (r === region.id ? id : r));
+  for (const l of layers) if (l.continues === region.id) l.continues = id;
   region.id = id;
   region.name = name;
   return region;

@@ -127,7 +127,8 @@ export function withFinishes(doc) {
     return copies ? { ...l, material: f.material, matParams: f.params, copyFinishes: copies } : { ...l, material: f.material, matParams: f.params };
   });
   const base = baseSpec(doc), ownBase = doc.baseMaterial && doc.baseMaterial !== 'gloss';
-  if (!changed && (ownBase || base.material === 'gloss')) return doc;
+  // a Gloss base with its sliders moved still has numbers to pass on: only a plain one leaves the doc as it is
+  if (!changed && (ownBase || (base.material === 'gloss' && !base.params))) return doc;
   return ownBase ? { ...doc, layers } : { ...doc, layers, baseMaterial: base.material, baseMatParams: base.params };
 }
 

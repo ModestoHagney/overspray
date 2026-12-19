@@ -1428,7 +1428,7 @@ const actions = {
   mapRename(name) {
     const r = regionById(app.doc.regionMap, app.piece);
     if (!r || !name || name === r.name) return;
-    renameRegion(app.doc.regionMap, r, name);
+    renameRegion(app.doc.regionMap, r, name, app.doc.layers);
     app.piece = r.id; // the id follows the name
     actions.mapChanged();
   },
@@ -1521,7 +1521,7 @@ const actions = {
   pairRename(id, name) {
     const m = app.doc.regionMap, r = regionById(m, id);
     if (!r || !name || name === r.name) return;
-    renameRegion(m, r, name);
+    renameRegion(m, r, name, app.doc.layers);
     if (r.id !== id) { // the id follows the name
       const swap = (x) => (x === id ? r.id : x);
       if (app.pairOpen) app.pairOpen = { key: app.pairOpen.key.split('|').map(swap).join('|'), ids: app.pairOpen.ids.map(swap) };

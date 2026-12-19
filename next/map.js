@@ -18,10 +18,10 @@ export const hue = (i, alpha = 1) => `hsl(${(i * 137.5) % 360} 62% ${i % 2 ? 64 
 // where each panel's name goes; worked out once per outline, not per frame
 const labelCache = new WeakMap();
 function labelOf(r, later) {
-  const c = labelCache.get(r);
-  if (c && c.n === r.points.length && c.x0 === r.points[0].x && c.y0 === r.points[0].y) return c.p;
+  const pts = regionOutline(r), c = labelCache.get(r); // regionOutline: a panel kept as a box has no points of its own
+  if (c && c.n === pts.length && c.x0 === pts[0].x && c.y0 === pts[0].y) return c.p;
   const p = labelPoint(r, later);
-  labelCache.set(r, { n: r.points.length, x0: r.points[0].x, y0: r.points[0].y, p });
+  labelCache.set(r, { n: pts.length, x0: pts[0].x, y0: pts[0].y, p });
   return p;
 }
 
