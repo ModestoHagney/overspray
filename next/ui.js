@@ -454,6 +454,7 @@ export function initUI(app, actions, version) {
     if (app.sel === 'base') return colourHead('<span class="pname">Base coat</span>');
     if (actions.swatchAt(app.sel)) { // Car extras: the pit box, colour squares, pitboard and name plate, one at a time
       const all = app.doc.swatches, board = !!actions.swatchAt(app.sel).points;
+      const plate = board && /name\s*plate/i.test(actions.swatchAt(app.sel).name) ? actions.swatchAt(app.sel) : null;
       const stray = strayExtras(all), named = (i) => esc(all[i].name) + (stray.has(i) ? ' *' : '');
       // a colour square: just its name. Its colour is changed in the pop-up its name opens, which holds the
       // used and saved colours too; the colour box it reports to is out of sight, moved under the name clicked
@@ -461,9 +462,11 @@ export function initUI(app, actions, version) {
         : `<div class="phead"><input data-colour="pick" id="c-pick" type="color" value="${esc(actions.currentColour())}" tabindex="-1" aria-hidden="true" style="position:fixed;opacity:0;pointer-events:none;width:1px;height:1px;left:0;top:0"><span class="pnames"><span class="pname">${named(+app.sel.slice(2))}</span></span></div>`;
       return head +
         `<div class="chips">${all.map((p, i) => `<button class="chip${app.sel === 'sw' + i ? ' on' : ''}" data-swpick="sw${i}" aria-pressed="${app.sel === 'sw' + i}"><i style="background:${esc(p.color)}"></i><span>${named(i)}</span></button>`).join('')}</div>` +
-        (board ? `<label class="switch" title="Paint no colour here, so what is under it shows (the pitboard under a name plate, or the livery). Text added here still shows">Transparent background<input id="f-swclear" type="checkbox"${actions.swatchAt(app.sel).clear ? ' checked' : ''}></label>` +
-          (/name\s*plate/i.test(actions.swatchAt(app.sel).name) ? `<label class="switch" title="A trial: the paint file is see-through here, under anything you add to the plate. It does not show on this sheet, only in the file">See-through (test)<input id="f-swhole" type="checkbox"${actions.swatchAt(app.sel).hole ? ' checked' : ''}></label>` : '') +
-          `<div class="note">The ${/name\s*plate/i.test(actions.swatchAt(app.sel).name) ? 'name plate' : 'pitboard'}'s colour is its background. Logos, text and shapes you add while it's selected stay inside the ${/name\s*plate/i.test(actions.swatchAt(app.sel).name) ? 'name plate' : 'pitboard'}.</div>`
+        (plate ? `<div class="sub">Background</div><div class="seg">${[['colour', 'Colour', 'The plate is painted its colour'], ['livery', 'Livery', 'What is under the plate shows: your livery, or the pitboard'], ['clear', 'See-through', 'Clear glass on the car. Anything you add to the plate still shows']]
+          .map(([k, n, tip]) => `<button data-plate="${k}" title="${tip}" aria-pressed="${k === (plate.hole ? 'clear' : plate.clear ? 'livery' : 'colour')}">${n}</button>`).join('')}</div>` +
+          '<div class="note">Logos, text and shapes you add while it\'s selected stay inside the name plate.</div>'
+          : board ? `<label class="switch" title="Paint no colour here, so your livery under it shows. Text added here still shows">Transparent background<input id="f-swclear" type="checkbox"${actions.swatchAt(app.sel).clear ? ' checked' : ''}></label>` +
+          '<div class="note">The pitboard\'s colour is its background. Logos, text and shapes you add while it\'s selected stay inside the pitboard.</div>'
           : '<div class="note">iRacing colours these parts from small squares on the sheet. Flat colours only: a fade there just blends or makes patterns.</div>') +
         (stray.size ? '<div class="note small">* Not found on the car. This square may set a colour that only shows in a session, or may not be used.</div>' : '');
     }
@@ -960,7 +963,6 @@ export function initUI(app, actions, version) {
     if (id === 'f-mirrored') return actions.mirror();
     if (id === 'f-continues') return actions.continues();
     if (id === 'f-swclear') return actions.clearBackground(e.target.checked);
-    if (id === 'f-swhole') return actions.seeThrough(e.target.checked);
     if (id === 'f-font') return actions.setFont(e.target.value);
     if (id === 'f-fontWeight') { actions.setProp('fontWeight', +e.target.value === 400 ? null : +e.target.value); return; }
     if (id === 'f-align') { actions.setProp('align', e.target.value === 'center' ? null : e.target.value); return; }
@@ -1409,6 +1411,7 @@ export function initUI(app, actions, version) {
     if (t.dataset.fin) { const [kind, key] = t.dataset.fin.split(/:(.*)/); return actions.finishSelect(kind, key, e.shiftKey ? 'range' : (e.ctrlKey || e.metaKey) && 'add'); }
     if (t.dataset.finish) return actions.setFinish(t.dataset.finish);
     if (t.dataset.scope) return actions.finishScope(t.dataset.scope);
+    if (t.dataset.plate) return actions.plateBackground(t.dataset.plate);
     if (t.dataset.fade) return actions.setFade('style', t.dataset.fade);
     if (t.dataset.repsdrop !== undefined) return actions.dropRepeatShape(+t.dataset.repsdrop);
     if (t.dataset.repcdrop !== undefined) return actions.dropRepeatColour(+t.dataset.repcdrop);

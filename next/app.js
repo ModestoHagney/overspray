@@ -8,7 +8,7 @@
 // finishes by colour, by layer, or by a drawn area.
 
 import {
-  SIZE, GOOGLE_FONTS, createDoc, renderPaint, renderSpec, seeThroughMask, buildDragCache, renderPaintWithDrag,
+  SIZE, GOOGLE_FONTS, createDoc, renderPaint, renderSpec, seeThroughMask, seeThroughView, buildDragCache, renderPaintWithDrag,
   serializeDoc, deserializeDoc, regenerateText, textFont, TEXT_FONTS, layerCorners, layerMatrix, newId,
   createTextLayer, createImageLayer, createFillLayer, loadImage, registerCustomFont, paintLayers,
   MATERIALS, fadeStyleOf, cleanCredits, cleanRepeat, readPalettes,
@@ -264,6 +264,7 @@ const layerSig = (l) => JSON.stringify(l, (k, v) => (k === 'src' ? undefined : k
 const baseSig = (doc) => `${doc.baseColor}|${doc.baseMaterial || ''}|${JSON.stringify(doc.baseMatParams || null)}`;
 let seen = null; // { sigs, base } of the last picture made in full
 let kept = null; // { cache, sigs, base }: the parts kept round what is moving
+let clearView = null; // the checkerboard over see-through name plates, made with `composite`
 let accurate = false; // whether `composite` was made the accurate way
 let sansGuide = false; // whether `composite` was made without the guide layer
 // on the Map tab the sheet draws the map itself, so the guide (a picture of it, for the car) stays off the sheet
@@ -273,6 +274,7 @@ function picture(wantAccurate) {
   sansGuide = wantSansGuide();
   if (sansGuide) { const g = guideLayer(doc); doc = { ...doc, layers: doc.layers.filter(l => l !== g) }; }
   dirty = false;
+  clearView = seeThroughView(doc);
   accurate = wantAccurate;
   if (wantAccurate) {
     kept = null;
@@ -318,6 +320,7 @@ function draw() {
   ctx.restore();
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(composite, 0, 0);
+  if (clearView) ctx.drawImage(clearView, 0, 0); // over it, not in it: `composite` is also what Live sends
   if (doc.template) { // (called with both off too: that lets their pictures go)
     const L = templateLines(doc);
     if (app.show.mesh && L.mesh) { ctx.globalAlpha = 0.3; ctx.drawImage(L.mesh, 0, 0, SIZE, SIZE); }
@@ -1882,18 +1885,21 @@ const actions = {
   },
   // Continues: what hangs over a linked edge of the layer's panel is painted
   // on the panel that edge meets, and follows every edit
-  // Car extras: the picked pitboard or name plate paints nothing, so what is under it shows
+  // Car extras: the picked pitboard paints nothing, so what is under it shows
   clearBackground(on) {
     const p = swatchAt(app.sel);
     if (!p || !p.points) return;
     if (on) p.clear = true; else delete p.clear;
     change({ now: true });
   },
-  // the picked name plate is see-through in the paint file, but for what was added to it (see seeThroughMask)
-  seeThrough(on) {
+  // the picked name plate's background: its 'colour', the 'livery' under it, or
+  // 'clear': see-through in the paint file, but for what was added to it (see seeThroughMask)
+  plateBackground(kind) {
     const p = swatchAt(app.sel);
     if (!p || !p.points) return;
-    if (on) p.hole = true; else delete p.hole;
+    delete p.clear; delete p.hole;
+    if (kind === 'livery') p.clear = true;
+    if (kind === 'clear') p.hole = true;
     change({ now: true });
   },
   continues() {
