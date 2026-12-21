@@ -254,6 +254,15 @@ input[type="color"] { width: 38px; height: 26px; padding: 0; border: 1px solid v
 .chip.on { border-color: var(--accent); background: var(--accent-soft); }
 .chip i, .dot { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line); flex: none; }
 .chip.add { padding: 3px 9px; color: var(--muted); }
+/* Car extras: a swatch with its name under it, three across */
+.extiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 4px 6px; }
+.extile { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; padding: 4px; font-size: 11px; }
+.extile:hover { background: var(--hover); }
+.extile.on { border-color: var(--accent); background: var(--accent-soft); }
+.tsw { height: 28px; flex: none; border: 1px solid var(--line); border-radius: 5px; }
+.tsw.glass { background: repeating-conic-gradient(#c4c8cf 0 25%, #fff 0 50%) 0 0 / 10px 10px; }
+.tsw.none { background: linear-gradient(135deg, transparent 47%, var(--bad) 47% 53%, transparent 53%), #fff; }
+.tname { flex: 1; margin: 0 -3px; padding: 4px 0 2px; line-height: 1.15; overflow-wrap: anywhere; display: flex; justify-content: center; }
 .icon.on { background: var(--accent); color: var(--accent-fg); }
 .seg button { padding: 6px 4px; font-size: 12px; color: var(--muted); }
 .seg button + button { border-left: 1px solid var(--line); }

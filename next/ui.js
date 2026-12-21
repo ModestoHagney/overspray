@@ -427,7 +427,7 @@ export function initUI(app, actions, version) {
   // is changed. `name`: the markup that goes beside the colour.
   function colourHead(name) {
     const d = app.doc, sel = actions.selected(), open = openFolds.has('f-saved');
-    const pit = actions.swatchAt(app.sel), linked = app.sel === 'base' ? d.baseRef : pit ? pit.ref : sel ? sel.colorRef : null;
+    const linked = app.sel === 'base' ? d.baseRef : sel ? sel.colorRef : null;
     const saved = d.palette.map((c) => `<span class="chipwrap"><button class="chip${c.id === linked ? ' on' : ''}" data-pal="${esc(c.id)}" title="${esc(c.name)} · ${esc(c.color.toUpperCase())}. Set to it, and it follows when this colour is changed. Right-click to rename or change."><i style="background:${esc(c.color)}"></i><span>${esc(c.name)}</span></button><button class="chipedit" data-edit="${esc(c.id)}" title="Rename or change" aria-label="Edit ${esc(c.name)}">${svg('edit')}</button></span>`).join('');
     // the colour's name under the selection's: its saved colour's, or the next "Colour n"
     const cur = actions.currentColour(), named = d.palette.find((c) => c.id === linked) || d.palette.find((c) => c.color === cur);
@@ -457,12 +457,10 @@ export function initUI(app, actions, version) {
       const plate = board && /name\s*plate/i.test(actions.swatchAt(app.sel).name) ? actions.swatchAt(app.sel) : null;
       const part = /^headlight/i.test(actions.swatchAt(app.sel).name) ? 'headlight tape' : 'pitboard';
       const stray = strayExtras(all), named = (i) => esc(all[i].name) + (stray.has(i) ? ' *' : '');
-      // a colour square: just its name. Its colour is changed in the pop-up its name opens, which holds the
-      // used and saved colours too; the colour box it reports to is out of sight, moved under the name clicked
-      const head = board ? colourHead(`<span class="pname">${named(+app.sel.slice(2))}</span>`)
-        : `<div class="phead"><input data-colour="pick" id="c-pick" type="color" value="${esc(actions.currentColour())}" tabindex="-1" aria-hidden="true" style="position:fixed;opacity:0;pointer-events:none;width:1px;height:1px;left:0;top:0"><span class="pnames"><span class="pname">${named(+app.sel.slice(2))}</span></span></div>`;
-      return head +
-        `<div class="chips">${all.map((p, i) => `<button class="chip${app.sel === 'sw' + i ? ' on' : ''}" data-swpick="sw${i}" aria-pressed="${app.sel === 'sw' + i}"><i style="background:${esc(p.color)}"></i><span>${named(i)}</span></button>`).join('')}</div>` +
+      // just its name: the colour is changed in the pop-up its swatch opens, which holds the used and
+      // saved colours too; the colour box it reports to is out of sight, moved under the swatch clicked
+      return `<div class="phead"><input data-colour="pick" id="c-pick" type="color" value="${esc(actions.currentColour())}" tabindex="-1" aria-hidden="true" style="position:fixed;opacity:0;pointer-events:none;width:1px;height:1px;left:0;top:0"><span class="pnames"><span class="pname">${named(+app.sel.slice(2))}</span></span></div>` +
+        `<div class="extiles">${all.map((p, i) => `<div class="extile${app.sel === 'sw' + i ? ' on' : ''}"><button class="tsw${p.hole ? ' glass' : p.clear ? ' none' : ''}" data-swcolour="sw${i}" title="${p.hole ? 'See-through' : p.clear ? 'No colour' : esc(p.color.toUpperCase())}. Click to choose a colour" aria-label="Colour of ${named(i)}"${p.hole || p.clear ? '' : ` style="background:${esc(p.color)}"`}></button><button class="tname" data-swpick="sw${i}" aria-pressed="${app.sel === 'sw' + i}">${named(i)}</button></div>`).join('')}</div>` +
         (plate ? `<div class="sub">Background</div><div class="seg">${[['colour', 'Colour', 'The plate is painted its colour'], ['livery', 'Livery', 'What is under the plate shows: your livery, or the pitboard'], ['clear', 'See-through', 'Clear glass on the car. Any layer over the plate still shows']]
           .map(([k, n, tip]) => `<button data-plate="${k}" title="${tip}" aria-pressed="${k === (plate.hole ? 'clear' : plate.clear ? 'livery' : 'colour')}">${n}</button>`).join('')}</div>` +
           '<div class="note">Logos, text and shapes you add while it\'s selected stay inside the name plate.</div>'
@@ -1441,12 +1439,12 @@ export function initUI(app, actions, version) {
       if (l) { l.visible = !l.visible; actions.change(); }
       return;
     }
-    if (t.dataset.swpick) { // a colour square's name opens its colour at once; the pitboard and name plate hold more, so they are only picked
-      const id = t.dataset.swpick;
+    if (t.dataset.swpick || t.dataset.swcolour) { // a swatch opens its colour, and so does a colour square's name; the name of a pitboard, name plate or headlight only picks it, to add things to
+      const id = t.dataset.swpick || t.dataset.swcolour;
       actions.select(id);
-      const pick = $('c-pick'), name = document.querySelector(`[data-swpick="${id}"]`); // the panel is new: find the name again
-      if (actions.swatchAt(id)?.points || !pick || !name) return;
-      const r = name.getBoundingClientRect(); // the pop-up opens under the colour box: put it where the name is
+      const pick = $('c-pick'), swatch = document.querySelector(`[data-swcolour="${id}"]`); // the panel is new: find the swatch again
+      if ((t.dataset.swpick && actions.swatchAt(id)?.points) || !pick || !swatch) return;
+      const r = swatch.getBoundingClientRect(); // the pop-up opens under the colour box: put it where the swatch is
       Object.assign(pick.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
       pick.click();
       return;
