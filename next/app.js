@@ -1169,7 +1169,7 @@ const actions = {
       app.kitSet = 0;
       // the template's extra colours; ones already set keep their colours
       app.board = null;
-      d.swatches = t.swatches.map((p) => { const had = (d.swatches || []).find(o => o.name === p.name); return had ? { ...p, color: had.color, ref: had.ref, ...(had.clear && p.points ? { clear: true } : {}), ...(had.hole && p.points ? { hole: true } : {}) } : { ...p, ref: null }; });
+      d.swatches = t.swatches.map((p) => { const had = (d.swatches || []).find(o => o.name === p.name); if (!had) return { ...p, ref: null }; const { clear, ...rest } = p; return { ...rest, color: had.color, ref: had.ref, ...(had.clear && p.points ? { clear: true } : {}), ...(had.hole && p.points ? { hole: true } : {}) }; });
       if (!fixedSel() && !d.layers.some(l => l.id === app.sel)) app.sel = 'base';
       if (!d.name || /^untitled livery( \d+)?$/i.test(d.name)) d.name = await freeName(t.carName || 'Untitled livery'); // named after the car
       fit();

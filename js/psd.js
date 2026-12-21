@@ -123,11 +123,14 @@ const PITBOX_RE = /pit\s*box/i;
 // to where name is stamped". Not the WRX's plain "Name": those are marks on
 // panels that are painted anyway
 export const NAME_PLATE_RE = /\bname\s*(plate|locations?|blocks?)\b|\bname is stamped\b/i;
+// the crosses of tape on the headlights (the 992.2's "X tape")
+export const HEADLIGHT_RE = /^\s*x\s*tape\b/i;
 const NOT_SQUARES_RE = /pit\s*board|mandatory|licen[cs]e/i;
 // areas iRacing shows in, by outline, under the livery: the pitboard (where the
 // board's picture goes; the Mustang's is four blocks round the windscreen) and
-// the name plates. One per block; colour null: the kit's.
-const AREA_KINDS = [[/pit\s*board/i, 'Pitboard', '#ffffff'], [NAME_PLATE_RE, 'Name plate', null]];
+// the name plates, and the headlight tape, which starts with no colour of its
+// own (the kit's is bright pink). One per block; colour null: the kit's.
+const AREA_KINDS = [[/pit\s*board/i, 'Pitboard', '#ffffff'], [NAME_PLATE_RE, 'Name plate', null], [HEADLIGHT_RE, 'Headlight', '#ffffff', true]];
 // "Rollbar Color" → "Rollbar", "Wheel Rings (Garage Option)" → "Wheel Rings"
 const partName = (name) => name.replace(/\(.*?\)|\bcolou?rs?\b/ig, '').replace(/[_\s]+/g, ' ').trim() || 'Colour';
 const hex = (d, i) => '#' + [d[i], d[i + 1], d[i + 2]].map(v => v.toString(16).padStart(2, '0')).join('');
@@ -146,12 +149,12 @@ function extractSwatches(entries, w, h) {
   }
   for (const e of entries) {
     const name = e.layer.name || '', c = e.layer.canvas;
-    if (e.hidden || e.kit || e.wire || !c.width || !c.height || PITBOX_RE.test(name) || NOT_SQUARES_RE.test(name) || NAME_PLATE_RE.test(name) || zoneKind(name) || DECAL_RE.test(name)) continue;
+    if (e.hidden || e.kit || e.wire || !c.width || !c.height || PITBOX_RE.test(name) || NOT_SQUARES_RE.test(name) || NAME_PLATE_RE.test(name) || HEADLIGHT_RE.test(name) || zoneKind(name) || DECAL_RE.test(name)) continue;
     const img = c.getContext('2d').getImageData(0, 0, c.width, c.height);
     const found = alphaComponents(img, 4, 127);
     if (found.length && found.every(r => Math.max(r.w * kx, r.h * ky) <= SQUARE_MAX && r.area >= 0.8 * r.w * r.h)) add(img, found, partName(name), e.layer.left || 0, e.layer.top || 0);
   }
-  for (const [re, name, color] of AREA_KINDS) {
+  for (const [re, name, color, clear] of AREA_KINDS) {
     const layers = entries.filter(e => re.test(e.layer.name || '')).map(e => e.layer);
     if (!layers.length) continue;
     const px = stack(layers, w, h).getContext('2d').getImageData(0, 0, w, h).data;
@@ -163,7 +166,7 @@ function extractSwatches(entries, w, h) {
       const mid = (Math.round((Math.min(...ys) + Math.max(...ys)) / 2) * w + Math.round((Math.min(...xs) + Math.max(...xs)) / 2)) * 4;
       const points = pts.map(q => ({ x: Math.round(q.x * kx), y: Math.round(q.y * ky) }));
       const x = Math.round(Math.min(...xs) * kx), y = Math.round(Math.min(...ys) * ky);
-      out.push({ name: found.length > 1 ? `${name} ${k + 1}` : name, x, y, w: Math.round(Math.max(...xs) * kx) - x, h: Math.round(Math.max(...ys) * ky) - y, points, color: color || hex(px, mid) });
+      out.push({ name: found.length > 1 ? `${name} ${k + 1}` : name, x, y, w: Math.round(Math.max(...xs) * kx) - x, h: Math.round(Math.max(...ys) * ky) - y, points, color: color || hex(px, mid), ...(clear ? { clear } : {}) });
     });
   }
   return out;
@@ -210,7 +213,7 @@ export async function psdToTemplate(arrayBuffer) {
 export async function xcfToTemplate(buf) {
   const wire = hasWire((await readXcf(buf, { keep: () => false })).children);
   // a layer small enough to hold only colour squares is read too (see extractSwatches)
-  const used = (x) => WIRE_RE.test(x.name) || zoneKind(x.name) || /pit\s*box|pit\s*board/i.test(x.name) || NAME_PLATE_RE.test(x.name) || DECAL_RE.test(x.name) || SET_RE.test(x.name) || (!x.hidden && x.w * x.h <= 512 * 512);
+  const used = (x) => WIRE_RE.test(x.name) || zoneKind(x.name) || /pit\s*box|pit\s*board/i.test(x.name) || NAME_PLATE_RE.test(x.name) || HEADLIGHT_RE.test(x.name) || DECAL_RE.test(x.name) || SET_RE.test(x.name) || (!x.hidden && x.w * x.h <= 512 * 512);
   return templateOf(withCanvases(await readXcf(buf, { keep: (n, up) => {
     const all = [n, ...up];
     return !all.some(x => PATTERN_RE.test(x.name)) && (wire ? all.some(used) : !all.some(x => x.hidden));
