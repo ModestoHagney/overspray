@@ -56,6 +56,9 @@ test('extra colour squares keep their name, place and colour through save and lo
   // "Transparent background" stays on through a load, on an area only
   const clear = await deserializeDoc({ swatches: [{ name: 'Name plate', x: 0, y: 0, w: 10, h: 10, color: '#000000', clear: true, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }] }, { name: 'Rollbar', x: 0, y: 0, w: 9, h: 9, color: '#000000', clear: true }] });
   assert.deepEqual(clear.swatches.map(p => !!p.clear), [true, false]);
+  // see-through is kept through a save, and only an area can have it
+  const hole = await deserializeDoc({ swatches: [{ name: 'Name plate', x: 0, y: 0, w: 10, h: 10, color: '#000000', hole: true, points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }] }, { name: 'Rollbar', x: 0, y: 0, w: 9, h: 9, color: '#000000', hole: true }] });
+  assert.deepEqual(serializeDoc(hole).swatches.map(p => !!p.hole), [true, false]);
   const old = await deserializeDoc({ pitbox: [{ x: 1, y: 2, w: 3, h: 4, color: '#ff0000' }, { x: 5, y: 2, w: 3, h: 4, color: '#00ff00' }] });
   assert.deepEqual(old.swatches.map(p => p.name), ['Pit box 1', 'Pit box 2']);
 });

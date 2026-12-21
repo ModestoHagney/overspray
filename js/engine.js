@@ -886,12 +886,15 @@ function paintSwatches(ctx, doc, boards = false) {
 // The alpha of the paint file when a name plate is see-through: nothing inside
 // its outline but what was added to the plate, solid everywhere else. null: no
 // such plate. The layers of a plate are known by being trimmed to its outline.
-// ponytail: a trial, to see whether iRacing uses a paint's alpha on glass; the
-// screen does not show it
+// (Seen to work on the 992.2's windscreen: clear glass, with the driver's name on it.)
+// The one canvas is used again each time: read it before asking for another.
+let maskSheet = null, viewSheet = null;
 export function seeThroughMask(doc) {
   const plates = (doc.swatches || []).filter(p => p.hole && p.points);
   if (!plates.length) return null;
-  const c = sheet(), ctx = c.getContext('2d', { willReadFrequently: true });
+  const c = (maskSheet ??= sheet()), ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.clearRect(0, 0, SIZE, SIZE);
   const outlines = new Set(plates.map(p => JSON.stringify(p.points.map(q => [q.x, q.y]))));
   for (const l of doc.layers) {
     if (inPaintMap(l) && l.clip && l.clip.length === 1 && outlines.has(JSON.stringify(l.clip[0].map(q => [q.x, q.y])))) paintLayerInto(ctx, l);
@@ -902,6 +905,23 @@ export function seeThroughMask(doc) {
   ctx.rect(0, 0, SIZE, SIZE);
   for (const p of plates) { p.points.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath(); }
   ctx.fill('evenodd');
+  return c;
+}
+// The same for the screen: a grey checkerboard where the paint file is clear,
+// to lay over the paint. null: nothing is.
+export function seeThroughView(doc) {
+  const mask = seeThroughMask(doc);
+  if (!mask) return null;
+  const c = (viewSheet ??= sheet()), ctx = c.getContext('2d');
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.clearRect(0, 0, SIZE, SIZE);
+  const tile = Object.assign(document.createElement('canvas'), { width: 32, height: 32 }), t = tile.getContext('2d');
+  t.fillStyle = '#ffffff'; t.fillRect(0, 0, 32, 32);
+  t.fillStyle = '#c4c8cf'; t.fillRect(0, 0, 16, 16); t.fillRect(16, 16, 16, 16);
+  ctx.fillStyle = ctx.createPattern(tile, 'repeat');
+  for (const p of doc.swatches) if (p.hole && p.points) ctx.fillRect(p.x, p.y, p.w, p.h);
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.drawImage(mask, 0, 0);
   return c;
 }
 
