@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.7.0 (22 Dec 2026)
+
+### New
+- Car extras has name plates for more cars: the Porsche 992.2 Cup, Chevrolet SS and Renault Clio. To add them to a livery you've already made, open that livery, then use File › Open blank template… and pick the same car's template file. Your layers and colours stay as they are.
+- A name plate's Background can be Colour, Livery or See-through. See-through is clear glass on the car, with the driver's name and anything you put on the plate still showing. The sheet shows a checkerboard there.
+- Car extras has the headlight tape on the Porsche 992.2 Cup. Added to an existing livery the same way.
+- Car extras are tiles, with bigger swatches that line up. Click a swatch to choose its colour. Click the name of a pitboard, name plate or headlight to select it and add things to it.
+
+### Fixed
+- A Gloss base coat with its finish sliders moved now looks the same on the car as in the Finish panel.
+- Renaming a panel no longer breaks Continue across edges for the layers on it.
+- Map mode no longer stops with an error on a panel that has no outline.
+
 ## v0.6.0 (18 Dec 2026)
 
 ### New
