@@ -6,7 +6,7 @@ globalThis.document = {
   createElement: () => ({ width: 0, height: 0, getContext: () => null }),
 };
 const { templateRegions } = await import('../js/template.js');
-const { NAME_PLATE_RE } = await import('../js/psd.js');
+const { NAME_PLATE_RE, HEADLIGHT_RE } = await import('../js/psd.js');
 
 const square = (x, y, s = 100) => [{ x, y }, { x: x + s, y }, { x: x + s, y: y + s }, { x, y: y + s }];
 const zone = (kind, x, y) => ({ kind, x, y, w: 120, h: 60 });
@@ -46,4 +46,9 @@ test('templateRegions: nothing to add leaves the map as it was', () => {
 test('name plates: the names kits give them, and not the names near them', () => {
   for (const name of ['Windshield Name Plate ', 'Windshield Name Locations', 'Name Blocks', 'Windshield to where name is stamped']) assert.ok(NAME_PLATE_RE.test(name), name);
   for (const name of ['Name', 'Banner', 'Windshield Banner', 'Windshield', 'Number Blocks', 'Number Block Locations', 'Sponsor Stamp Locations']) assert.ok(!NAME_PLATE_RE.test(name), name);
+});
+
+test('headlight tape: only the crosses, not the tape other kits have on the body', () => {
+  assert.ok(HEADLIGHT_RE.test('X tape'));
+  for (const name of ['Tape', 'Tape Color', 'Hoodpin Tape', 'Spoiler Tape', 'Headlight Blackout']) assert.ok(!HEADLIGHT_RE.test(name), name);
 });

@@ -883,9 +883,10 @@ function paintSwatches(ctx, doc, boards = false) {
   }
 }
 
-// The alpha of the paint file when a name plate is see-through: nothing inside
-// its outline but what was added to the plate, solid everywhere else. null: no
-// such plate. The layers of a plate are known by being trimmed to its outline.
+// The alpha of the paint file when a name plate is see-through: inside its
+// outline only the layers over it are solid, as on a pitboard, and its colour
+// and the base coat go. A car gradient goes too: it covers the whole sheet, so
+// it would fill the glass. Solid everywhere else. null: no such plate.
 // (Seen to work on the 992.2's windscreen: clear glass, with the driver's name on it.)
 // The one canvas is used again each time: read it before asking for another.
 let maskSheet = null, viewSheet = null;
@@ -895,9 +896,10 @@ export function seeThroughMask(doc) {
   const c = (maskSheet ??= sheet()), ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.globalCompositeOperation = 'source-over';
   ctx.clearRect(0, 0, SIZE, SIZE);
-  const outlines = new Set(plates.map(p => JSON.stringify(p.points.map(q => [q.x, q.y]))));
   for (const l of doc.layers) {
-    if (inPaintMap(l) && l.clip && l.clip.length === 1 && outlines.has(JSON.stringify(l.clip[0].map(q => [q.x, q.y])))) paintLayerInto(ctx, l);
+    if (!inPaintMap(l) || l.car) continue;
+    const box = paintBox(l); // most layers are nowhere near a plate, and this runs for every frame of a drag
+    if (plates.some(p => box.x < p.x + p.w && box.x + box.w > p.x && box.y < p.y + p.h && box.y + box.h > p.y)) paintLayerInto(ctx, l);
   }
   ctx.globalCompositeOperation = 'destination-over';
   ctx.fillStyle = '#fff';
