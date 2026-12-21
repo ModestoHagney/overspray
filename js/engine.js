@@ -883,6 +883,28 @@ function paintSwatches(ctx, doc, boards = false) {
   }
 }
 
+// The alpha of the paint file when a name plate is see-through: nothing inside
+// its outline but what was added to the plate, solid everywhere else. null: no
+// such plate. The layers of a plate are known by being trimmed to its outline.
+// ponytail: a trial, to see whether iRacing uses a paint's alpha on glass; the
+// screen does not show it
+export function seeThroughMask(doc) {
+  const plates = (doc.swatches || []).filter(p => p.hole && p.points);
+  if (!plates.length) return null;
+  const c = sheet(), ctx = c.getContext('2d', { willReadFrequently: true });
+  const outlines = new Set(plates.map(p => JSON.stringify(p.points.map(q => [q.x, q.y]))));
+  for (const l of doc.layers) {
+    if (inPaintMap(l) && l.clip && l.clip.length === 1 && outlines.has(JSON.stringify(l.clip[0].map(q => [q.x, q.y])))) paintLayerInto(ctx, l);
+  }
+  ctx.globalCompositeOperation = 'destination-over';
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.rect(0, 0, SIZE, SIZE);
+  for (const p of plates) { p.points.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath(); }
+  ctx.fill('evenodd');
+  return c;
+}
+
 function paintBase(ctx, doc) {
   ctx.fillStyle = doc.baseColor;
   ctx.fillRect(0, 0, SIZE, SIZE);
@@ -1432,7 +1454,7 @@ export async function deserializeDoc(data) {
   doc.swatches = (Array.isArray(sw) ? sw : []).slice(0, 24)
     .filter(p => p && /^#[0-9a-f]{6}$/i.test(p.color))
     .map((p, i, all) => ({ name: typeof p.name === 'string' && p.name ? p.name.slice(0, 40) : all.length > 1 ? `Pit box ${i + 1}` : 'Pit box', x: n(p.x), y: n(p.y), w: n(p.w), h: n(p.h), color: p.color, ref: doc.palette.some(c => c.id === p.ref) ? p.ref : null,
-      ...(Array.isArray(p.points) && p.points.length >= 3 ? { points: p.points.slice(0, 2000).map(q => ({ x: n(q && q.x), y: n(q && q.y) })), ...(p.clear ? { clear: true } : {}) } : {}) }));
+      ...(Array.isArray(p.points) && p.points.length >= 3 ? { points: p.points.slice(0, 2000).map(q => ({ x: n(q && q.x), y: n(q && q.y) })), ...(p.clear ? { clear: true } : {}), ...(p.hole ? { hole: true } : {}) } : {}) }));
   // the livery's own fonts go live first, so its text is drawn in them
   doc.fontWarnings = []; // fonts that would not load: their text is drawn in a stand-in
   doc.missingPictures = []; // names of picture layers that would not load: kept blank, see below

@@ -17,6 +17,13 @@ test('encodeTGA 24-bit: plain header, pixels stored blue-green-red from the bott
   assert.deepEqual([...out.slice(18)], [255, 0, 0, 255, 255, 255, 0, 0, 255, 0, 255, 0]);
 });
 
+test('encodeTGA with a mask: 32-bit, the colours kept and the mask as alpha', () => {
+  const mask = new Uint8ClampedArray([0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 128, 0, 0, 0, 255]);
+  const out = encodeTGA(RGBA_2x2, 2, 2, mask);
+  assert.deepEqual([...out.slice(0, 18)], [...header({ w: 2, h: 2, bpp: 32, descriptor: 0x08 })]);
+  assert.deepEqual([...decodeTGA(out.buffer).rgba], [255, 0, 0, 255, 0, 255, 0, 0, 0, 0, 255, 128, 255, 255, 255, 255]);
+});
+
 test('decodeTGA reads what encodeTGA writes', () => {
   const { w, h, rgba } = decodeTGA(encodeTGA(RGBA_2x2, 2, 2).buffer);
   assert.equal(w, 2); assert.equal(h, 2);

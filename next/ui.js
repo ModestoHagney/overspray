@@ -460,9 +460,9 @@ export function initUI(app, actions, version) {
       const head = board ? colourHead(`<span class="pname">${named(+app.sel.slice(2))}</span>`)
         : `<div class="phead"><input data-colour="pick" id="c-pick" type="color" value="${esc(actions.currentColour())}" tabindex="-1" aria-hidden="true" style="position:fixed;opacity:0;pointer-events:none;width:1px;height:1px;left:0;top:0"><span class="pnames"><span class="pname">${named(+app.sel.slice(2))}</span></span></div>`;
       return head +
-        (all.length < 2 ? '' : all.length <= 4 ? `<div class="seg">${all.map((p, i) => `<button data-swpick="sw${i}" aria-pressed="${app.sel === 'sw' + i}">${named(i)}</button>`).join('')}</div>`
-          : `<div class="chips">${all.map((p, i) => `<button class="chip${app.sel === 'sw' + i ? ' on' : ''}" data-swpick="sw${i}" aria-pressed="${app.sel === 'sw' + i}"><i style="background:${esc(p.color)}"></i><span>${named(i)}</span></button>`).join('')}</div>`) +
+        `<div class="chips">${all.map((p, i) => `<button class="chip${app.sel === 'sw' + i ? ' on' : ''}" data-swpick="sw${i}" aria-pressed="${app.sel === 'sw' + i}"><i style="background:${esc(p.color)}"></i><span>${named(i)}</span></button>`).join('')}</div>` +
         (board ? `<label class="switch" title="Paint no colour here, so what is under it shows (the pitboard under a name plate, or the livery). Text added here still shows">Transparent background<input id="f-swclear" type="checkbox"${actions.swatchAt(app.sel).clear ? ' checked' : ''}></label>` +
+          (/name\s*plate/i.test(actions.swatchAt(app.sel).name) ? `<label class="switch" title="A trial: the paint file is see-through here, under anything you add to the plate. It does not show on this sheet, only in the file">See-through (test)<input id="f-swhole" type="checkbox"${actions.swatchAt(app.sel).hole ? ' checked' : ''}></label>` : '') +
           `<div class="note">The ${/name\s*plate/i.test(actions.swatchAt(app.sel).name) ? 'name plate' : 'pitboard'}'s colour is its background. Logos, text and shapes you add while it's selected stay inside the ${/name\s*plate/i.test(actions.swatchAt(app.sel).name) ? 'name plate' : 'pitboard'}.</div>`
           : '<div class="note">iRacing colours these parts from small squares on the sheet. Flat colours only: a fade there just blends or makes patterns.</div>') +
         (stray.size ? '<div class="note small">* Not found on the car. This square may set a colour that only shows in a session, or may not be used.</div>' : '');
@@ -960,6 +960,7 @@ export function initUI(app, actions, version) {
     if (id === 'f-mirrored') return actions.mirror();
     if (id === 'f-continues') return actions.continues();
     if (id === 'f-swclear') return actions.clearBackground(e.target.checked);
+    if (id === 'f-swhole') return actions.seeThrough(e.target.checked);
     if (id === 'f-font') return actions.setFont(e.target.value);
     if (id === 'f-fontWeight') { actions.setProp('fontWeight', +e.target.value === 400 ? null : +e.target.value); return; }
     if (id === 'f-align') { actions.setProp('align', e.target.value === 'center' ? null : e.target.value); return; }
