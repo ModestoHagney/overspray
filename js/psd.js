@@ -118,11 +118,16 @@ function extractZones(entries, w, h) {
 // in 2048-sheet space, named for its layer.
 const SQUARE_MAX = 72; // longest side, in sheet px: pit box strips run to 66 x 24; the Mustang's 108 x 561 "Cockpit Banner" is a panel
 const PITBOX_RE = /pit\s*box/i;
-const NOT_SQUARES_RE = /pit\s*board|name\s*plate|mandatory|licen[cs]e/i;
+// where the sim writes the driver's name: "Windshield Name Plate", the 992.2's
+// "Windshield Name Locations", the Clio's "Name Blocks", the SS's "Windshield
+// to where name is stamped". Not the WRX's plain "Name": those are marks on
+// panels that are painted anyway
+export const NAME_PLATE_RE = /\bname\s*(plate|locations?|blocks?)\b|\bname is stamped\b/i;
+const NOT_SQUARES_RE = /pit\s*board|mandatory|licen[cs]e/i;
 // areas iRacing shows in, by outline, under the livery: the pitboard (where the
 // board's picture goes; the Mustang's is four blocks round the windscreen) and
-// the Mustang's windscreen name plate. One per block; colour null: the kit's.
-const AREA_KINDS = [[/pit\s*board/i, 'Pitboard', '#ffffff'], [/name\s*plate/i, 'Name plate', null]];
+// the name plates. One per block; colour null: the kit's.
+const AREA_KINDS = [[/pit\s*board/i, 'Pitboard', '#ffffff'], [NAME_PLATE_RE, 'Name plate', null]];
 // "Rollbar Color" → "Rollbar", "Wheel Rings (Garage Option)" → "Wheel Rings"
 const partName = (name) => name.replace(/\(.*?\)|\bcolou?rs?\b/ig, '').replace(/[_\s]+/g, ' ').trim() || 'Colour';
 const hex = (d, i) => '#' + [d[i], d[i + 1], d[i + 2]].map(v => v.toString(16).padStart(2, '0')).join('');
@@ -141,7 +146,7 @@ function extractSwatches(entries, w, h) {
   }
   for (const e of entries) {
     const name = e.layer.name || '', c = e.layer.canvas;
-    if (e.hidden || e.kit || e.wire || !c.width || !c.height || PITBOX_RE.test(name) || NOT_SQUARES_RE.test(name) || zoneKind(name) || DECAL_RE.test(name)) continue;
+    if (e.hidden || e.kit || e.wire || !c.width || !c.height || PITBOX_RE.test(name) || NOT_SQUARES_RE.test(name) || NAME_PLATE_RE.test(name) || zoneKind(name) || DECAL_RE.test(name)) continue;
     const img = c.getContext('2d').getImageData(0, 0, c.width, c.height);
     const found = alphaComponents(img, 4, 127);
     if (found.length && found.every(r => Math.max(r.w * kx, r.h * ky) <= SQUARE_MAX && r.area >= 0.8 * r.w * r.h)) add(img, found, partName(name), e.layer.left || 0, e.layer.top || 0);
@@ -205,7 +210,7 @@ export async function psdToTemplate(arrayBuffer) {
 export async function xcfToTemplate(buf) {
   const wire = hasWire((await readXcf(buf, { keep: () => false })).children);
   // a layer small enough to hold only colour squares is read too (see extractSwatches)
-  const used = (x) => WIRE_RE.test(x.name) || zoneKind(x.name) || /pit\s*box|pit\s*board|name\s*plate/i.test(x.name) || DECAL_RE.test(x.name) || SET_RE.test(x.name) || (!x.hidden && x.w * x.h <= 512 * 512);
+  const used = (x) => WIRE_RE.test(x.name) || zoneKind(x.name) || /pit\s*box|pit\s*board/i.test(x.name) || NAME_PLATE_RE.test(x.name) || DECAL_RE.test(x.name) || SET_RE.test(x.name) || (!x.hidden && x.w * x.h <= 512 * 512);
   return templateOf(withCanvases(await readXcf(buf, { keep: (n, up) => {
     const all = [n, ...up];
     return !all.some(x => PATTERN_RE.test(x.name)) && (wire ? all.some(used) : !all.some(x => x.hidden));

@@ -4,7 +4,7 @@
 // (It began as a copy of that part of the original screen's main.js, which
 // this fork no longer carries.)
 
-import { renderPaint, renderSpec } from './engine.js';
+import { renderPaint, renderSpec, seeThroughMask } from './engine.js';
 import { canvasToTGA } from './tga.js';
 import * as persist from './persist.js';
 
@@ -147,7 +147,7 @@ async function writeLivery(doc, custid, { quiet = false, paint: made = null, spe
     if (only !== 'spec') {
       const paint = exportPaintCanvas(doc, (made && made()) || renderPaint(doc, { linearEdges: true }));
       assertExportable(paint);
-      await put(paintName, canvasToTGA(paint));
+      await put(paintName, canvasToTGA(paint, seeThroughMask(doc)));
     }
     if (specName && only !== 'paint') {
       const spec = renderSpec(specDoc);

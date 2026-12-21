@@ -8,7 +8,7 @@
 // finishes by colour, by layer, or by a drawn area.
 
 import {
-  SIZE, GOOGLE_FONTS, createDoc, renderPaint, renderSpec, buildDragCache, renderPaintWithDrag,
+  SIZE, GOOGLE_FONTS, createDoc, renderPaint, renderSpec, seeThroughMask, buildDragCache, renderPaintWithDrag,
   serializeDoc, deserializeDoc, regenerateText, textFont, TEXT_FONTS, layerCorners, layerMatrix, newId,
   createTextLayer, createImageLayer, createFillLayer, loadImage, registerCustomFont, paintLayers,
   MATERIALS, fadeStyleOf, cleanCredits, cleanRepeat, readPalettes,
@@ -1166,7 +1166,7 @@ const actions = {
       app.kitSet = 0;
       // the template's extra colours; ones already set keep their colours
       app.board = null;
-      d.swatches = t.swatches.map((p) => { const had = (d.swatches || []).find(o => o.name === p.name); return had ? { ...p, color: had.color, ref: had.ref, ...(had.clear && p.points ? { clear: true } : {}) } : { ...p, ref: null }; });
+      d.swatches = t.swatches.map((p) => { const had = (d.swatches || []).find(o => o.name === p.name); return had ? { ...p, color: had.color, ref: had.ref, ...(had.clear && p.points ? { clear: true } : {}), ...(had.hole && p.points ? { hole: true } : {}) } : { ...p, ref: null }; });
       if (!fixedSel() && !d.layers.some(l => l.id === app.sel)) app.sel = 'base';
       if (!d.name || /^untitled livery( \d+)?$/i.test(d.name)) d.name = await freeName(t.carName || 'Untitled livery'); // named after the car
       fit();
@@ -1264,7 +1264,7 @@ const actions = {
 
   exportTga() {
     const [paintName, specName] = paintFilenames(app.doc, validCustid(app.custid) ? app.custid : safeName());
-    download(canvasToTGA(exportPaintCanvas(app.doc, realPaint())), paintName); // a helmet at 1024, as Save to iRacing writes it
+    download(canvasToTGA(exportPaintCanvas(app.doc, realPaint()), seeThroughMask(realShown())), paintName); // a helmet at 1024, as Save to iRacing writes it
     if (specName) download(canvasToTGA(renderSpec(realShown())), specName);
     ui.say(specName ? `${paintName} is the paint; ${specName} is the spec map` : `Exported ${paintName}`);
   },
@@ -1887,6 +1887,13 @@ const actions = {
     const p = swatchAt(app.sel);
     if (!p || !p.points) return;
     if (on) p.clear = true; else delete p.clear;
+    change({ now: true });
+  },
+  // the picked name plate is see-through in the paint file, but for what was added to it (see seeThroughMask)
+  seeThrough(on) {
+    const p = swatchAt(app.sel);
+    if (!p || !p.points) return;
+    if (on) p.hole = true; else delete p.hole;
     change({ now: true });
   },
   continues() {
@@ -2810,7 +2817,7 @@ const actions = {
     if (!swatchAt(app.sel)) app.colour = hex; // an extra's colour is not the next shape's: a logo on the pitboard would vanish into it
     let painted = 0;
     if (app.sel === 'base') { app.doc.baseColor = hex; app.doc.baseRef = ref; painted = 1; }
-    else if (swatchAt(app.sel)) { Object.assign(swatchAt(app.sel), { color: hex, ref }); delete swatchAt(app.sel).clear; painted = 1; } // a colour picked: the background is back
+    else if (swatchAt(app.sel)) { Object.assign(swatchAt(app.sel), { color: hex, ref }); delete swatchAt(app.sel).clear; delete swatchAt(app.sel).hole; painted = 1; } // a colour picked: the background is back
     else for (const l of selectedLayers()) { // every selected shape and text takes it
       if (l.type === 'fill') { l.color = hex; l.colorRef = ref; keepFadeOut(l); painted++; }
       else if (l.type === 'text') { l.textColor = hex; l.colorRef = ref; regenerateText(l); painted++; }
