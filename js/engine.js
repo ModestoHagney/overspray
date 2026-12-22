@@ -1294,6 +1294,9 @@ export function serializeDoc(doc) {
       finishOwn: l.finishOwn ? true : undefined,
       credits: Array.isArray(l.credits) && l.credits.length ? l.credits : undefined, // see cleanCredits
       repeat: l.repeat || undefined, // copies in a line or a grid, see repeatOffsets
+      // a picture with parts turned off: the whole one, and a pixel inside each
+      // part that is off, so they can be turned on again (see parts.js)
+      whole: l.whole || undefined, off: l.whole ? l.off : undefined,
       linearMix: l.linearMix ? true : undefined, // a merged picture whose soft pixels mix as its parts' did
       pts: Array.isArray(l.pts) ? l.pts.map((q) => { const o = { x: q.x, y: q.y }; if (q.c) o.c = { x: q.c.x, y: q.c.y }; if (q.m) o.m = true; return o; }) : undefined,
       turn: l.type === 'fill' && l.turn ? l.turn : undefined, // the angle a shape's frame stands at, in degrees
@@ -1557,6 +1560,7 @@ export async function deserializeDoc(data) {
     if (l.fadeStyle === 'radial' || l.fadeStyle === 'linear') loaded.get(l.id).fadeStyle = l.fadeStyle;
     if (typeof l.colorRef === 'string' && l.type !== 'fill') loaded.get(l.id).colorRef = l.colorRef; // text follows a saved colour too
     if (l.type === 'image' && /^#[0-9a-f]{6}$/i.test(l.color || '')) loaded.get(l.id).color = l.color; // a picture painted in one colour
+    if (l.type === 'image' && typeof l.whole === 'string' && inFile(l.whole) && Array.isArray(l.off)) Object.assign(loaded.get(l.id), { whole: l.whole, off: l.off.filter(Number.isInteger) }); // parts turned off
     const credits = cleanCredits(l.credits);
     if (credits.length) loaded.get(l.id).credits = credits;
     const repeat = cleanRepeat(l.repeat);
