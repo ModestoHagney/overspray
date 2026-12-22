@@ -181,6 +181,35 @@ export function initTools(app, env) {
     if (drag.many) manyTurn.t = drag.t0 + ang;
     if (drag.group) drag.group.turn = Math.round(((manyTurn.t * 180 / Math.PI) % 360 + 540) % 360 - 180);
   }
+  // Several resized as one, from corner i of the box b round them: the corner
+  // opposite stays put. Always in proportion, as a layer that stands at another
+  // angle than the box would have to be skewed.
+  function growFrom(ls, p, b, i) {
+    const cs = boxCorners(b), c0 = cs[i];
+    const sizes = ls.flatMap(l => (isPic(l) ? [l.scale, l.scaleY ?? l.scale] : []));
+    return {
+      kind: 'grow', a: cs[(i + 2) % 4], c0, off: { x: p.x - c0.x, y: p.y - c0.y },
+      // no picture may meet its own limit (0.01 to 40), or it would stop while the rest went on
+      min: Math.max(0.02, ...sizes.map(s => 0.01 / s)), max: Math.min(Infinity, ...sizes.map(s => 40 / s)),
+      layers: ls.map(l => ({
+        l, x0: l.x, y0: l.y, s0: l.scale, sy0: l.scaleY ?? null, box0: isBox(l) ? { rx: l.rx, ry: l.ry, rw: l.rw, rh: l.rh } : null,
+        pts0: isShape(l) ? structuredClone(l.pts) : null, fade0: l.fadeFrom && l.fadeTo ? [{ ...l.fadeFrom }, { ...l.fadeTo }] : null,
+      })),
+    };
+  }
+  function growBy(drag, p) {
+    const a = drag.a, vx = drag.c0.x - a.x, vy = drag.c0.y - a.y;
+    const along = ((p.x - drag.off.x - a.x) * vx + (p.y - drag.off.y - a.y) * vy) / (vx * vx + vy * vy || 1); // how far down the diagonal the pointer is
+    const k = Math.min(drag.max, Math.max(drag.min, along));
+    const f = (q) => ({ x: a.x + (q.x - a.x) * k, y: a.y + (q.y - a.y) * k });
+    for (const d of drag.layers) {
+      const l = d.l;
+      if (d.pts0) { reshape(l, d, f); continue; }
+      if (d.box0) { const q = f({ x: d.box0.rx, y: d.box0.ry }); l.rx = q.x; l.ry = q.y; l.rw = d.box0.rw * k; l.rh = d.box0.rh * k; }
+      else { Object.assign(l, f({ x: d.x0, y: d.y0 })); l.scale = d.s0 * k; if (d.sy0 !== null) l.scaleY = d.sy0 * k; }
+      if (d.fade0) { l.fadeFrom = f(d.fade0[0]); l.fadeTo = f(d.fade0[1]); }
+    }
+  }
   // the shape, and the fade line that belongs to it, put through f from how they were when the drag began
   function reshape(l, d, f) {
     setShape(l, mapped(d.pts0, f));
@@ -417,7 +446,12 @@ export function initTools(app, env) {
       for (const end of ['b', 'a']) if (far(onScreen(ends[end]), s) <= GRAB) { drag = { kind: 'repAim', layer: rep, end }; return; }
     }
     const many = selMany();
-    if (many && far(frameFor(manyBox(many)).turn, s) <= GRAB) { drag = spinFrom(many, p, manyBox(many)); return; }
+    if (many) {
+      const b = manyBox(many), fr = frameFor(b);
+      if (far(fr.turn, s) <= GRAB) { drag = spinFrom(many, p, b); return; }
+      const ci = fr.corners.findIndex(q => far(q, s) <= GRAB);
+      if (ci !== -1) { drag = growFrom(many, p, b, ci); return; }
+    }
     const shape = selShape();
     if (shape) {
       const pts = shape.pts, shown = pointsShow(shape);
@@ -541,6 +575,7 @@ export function initTools(app, env) {
       change({ panels: false });
       return;
     }
+    if (drag.kind === 'grow') { growBy(drag, p); change({ panels: false }); return; }
     if (drag.kind === 'spin') {
       let ang = Math.atan2(p.y - drag.c.y, p.x - drag.c.x) - drag.a0;
       const step = Math.PI / 12;
@@ -596,6 +631,7 @@ export function initTools(app, env) {
     if (!d.went && d.kind === 'bend') setShape(d.layer, insertAt(d.layer.pts, d.i, 0.5));       // a click on the dot: a point there
     else if (!d.went && d.kind === 'edge') setShape(d.layer, insertAt(d.layer.pts, d.seg.i, d.seg.t)); // a click on the line
     else if (d.kind === 'move' && !d.went) return;
+    else if (d.kind === 'grow') { for (const { l: x } of d.layers) if (x.type === 'text') regenerateText(x); }
     else if (d.kind === 'scale' && d.layer.type === 'text') regenerateText(d.layer); // its letters drawn again at the new size, so they stay sharp
     change({ now: true });
   }
@@ -652,7 +688,7 @@ export function initTools(app, env) {
     if (app.tool === 'text') return 'Click where the text goes';
     if (app.tool === 'select' && selRepAim() && !selFade()) return 'Drag the two dots: the copies fade or shrink to nothing as far from the ring as the dot is · Shift holds 45°';
     if (app.tool === 'select' && selFade()) return fadeMates().length > 1 ? 'Drag the two dots to aim the fade for all of them · Shift holds 45°' : 'Drag the two dots to aim the fade · Shift holds 45°';
-    if (app.tool === 'select' && env.selectedLayers().length > 1) return `${env.selectedLayers().length} layers · drag to move them · the round handle turns them · ${env.selectedLayers().every(l => l.groupId && l.groupId === env.selectedLayers()[0].groupId) ? 'double-click one to pick it alone' : 'Ctrl+G groups'}`;
+    if (app.tool === 'select' && env.selectedLayers().length > 1) return `${env.selectedLayers().length} layers · drag to move them · white corners resize them · the round handle turns them · ${env.selectedLayers().every(l => l.groupId && l.groupId === env.selectedLayers()[0].groupId) ? 'double-click one to pick it alone' : 'Ctrl+G groups'}`;
     if (app.tool === 'select' && selPic()) return 'Drag a corner to resize · the round handle turns it · Shift turns in steps';
     if (app.tool === 'shape') return 'Drag to draw · Shift keeps it even';
     if (app.tool === 'stamp') return 'Click to place one · Split makes them separate';
@@ -819,7 +855,11 @@ export function initTools(app, env) {
       ctx.globalAlpha = 0.45; ctx.strokeStyle = accent; ctx.lineWidth = 1; ctx.stroke(); ctx.globalAlpha = 1;
       turnKnob(fr);
     };
-    if (selMany()) frameLine(frameFor(manyBox(selMany())));
+    if (selMany()) { // the box round several: a handle off each corner resizes them, the knob turns them
+      const fr = frameFor(manyBox(selMany()));
+      frameLine(fr);
+      fr.corners.forEach((q) => square(q, 5, '#ffffff'));
+    }
     const fadeDots = () => { // where the fade starts (a ring) and where it ends (a dot)
       const faded = app.tool === 'select' ? selFade() : null, rep = app.tool === 'select' ? selRepAim() : null;
       if (rep) dots(repeatAim(rep));
