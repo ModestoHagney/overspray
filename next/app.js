@@ -27,6 +27,7 @@ import { hexToRgb } from './picker.js';
 import { initTools, isShape, isBox, moveLayer, setShape, fadeEnds, hasFade, hasAim } from './tools.js';
 import { moved, joined, boxOutline, placed, pieces, SHAPES, hasInner, outerOnly, wrapped, bounds as shapeBounds, mapped as shapeMapped } from '../js/shapes.js';
 import { searchIcons, iconShape, svgToShape } from './icons.js';
+import { loadFlags, findFlags, flagPicture } from './flags.js';
 import { traceImage, paintColours, specAreas, solidOutlines } from '../js/trace.js';
 import { finishSpec, finishList, withFinishes, setRule, clearRule, ruleFor, layerColour, layerColours, isArea, hasOwnFinish, readFinish, writeFinish, presetOf, FINISHES, SPARKLE, liverySparkle, oneSparkle } from '../js/finish.js';
 import { initMap, syncGuide, guideLayer, guideParts, pairList, setGuidePink, GUIDE } from './map.js';
@@ -2481,7 +2482,7 @@ const actions = {
     }
   },
   // keep: remember it in the library (not for the built-in graphics, which are there already)
-  async addImage(src, name, at, keep = true) {
+  async addImage(src, name, at, keep = true, fit = false) { // fit: brought down to the pitboard or name plate picked, to show whole on it
     let img = await loadImage(src);
     // A picture bigger than the sheet is brought down to it: it is never shown
     // larger on the car, and kept at full size it filled memory, the saved
@@ -2498,6 +2499,7 @@ const actions = {
     } catch { /* one that cannot be read back (from another site) is kept as it is */ }
     const l = createImageLayer(img, src, name || 'Picture');
     if (app.zonesAsk && img.width === SIZE && img.height === SIZE) l.scale = 1; // a sheet (someone's exclusion zones): over the whole sheet, to trace or make a zone from
+    if (fit && app.board) l.scale = Math.min(l.scale, app.board.p.w / img.width, app.board.p.h / img.height);
     const sum = keep && textSum(src);
     if (keep && !library.logos.some(x => x.sum === sum)) keepInLibrary('logos', { id: 'g' + newId(), name: name || 'Picture', thumb: await thumbOf(src), sum }, { src });
     const mid = at || screenToDoc(cv.clientWidth / 2, cv.clientHeight / 2);
@@ -2683,6 +2685,7 @@ const actions = {
         saveLibrary().then(() => { if (kind !== 'shapes') persist.dropLibraryItem(id).catch(() => {}); }); // the list first: never listed with nothing behind it
       },
       search: searchIcons, fetchIcon: iconShape,
+      flags: { list: loadFlags, find: findFlags, picture: flagPicture },
       shapesOnly: !!app.workshop, // drawing a shape: only shapes can become part of it
     });
     if (!pick) return;
@@ -2694,6 +2697,7 @@ const actions = {
       if (!body?.src) { ui.say('That picture is missing from the library', true); return; }
       return actions.addImage(body.src, pick.item.name, undefined, false);
     }
+    if (pick.kind === 'flag') return actions.addImage(pick.item.src, pick.item.name, undefined, false, true); // not kept in Your pictures: it is always in the Flags tab
     if (pick.kind === 'shapes') return actions.addShape(pick.item);
     if (pick.kind === 'sets') return actions.addSet(pick.item);
     if (pick.kind === 'kit') return actions.addKit(pick);

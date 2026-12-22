@@ -1173,7 +1173,7 @@ export function initUI(app, actions, version) {
   // fetchIcon(find) → the shape made from one.
   // shapesOnly: pictures are left out (a shape is being drawn, and only shapes can join it)
   // kits: logo kits (js/logos.js), one tab each; kitFont(kit) puts a kit's font on the page for its preview
-  async function library(lib, { remove, search, fetchIcon, shapesOnly = false, kits = [], kitFont = () => {} }) {
+  async function library(lib, { remove, search, fetchIcon, flags, shapesOnly = false, kits = [], kitFont = () => {} }) {
     let tab = shapesOnly ? (lib.shapes.length ? 'shapes' : 'search') : lib.logos.length ? 'logos' : lib.shapes.length ? 'shapes' : 'search', picked = null;
     let query = '', hits = null, found = null, shown = 0, state = ''; // hits: what the last search matched; found: those drawn so far; state: '' | 'busy' | a message
     let only = '', ticket = 0; // only: the one set shown, or '' for all of them; ticket: which search or page is the latest
@@ -1205,10 +1205,25 @@ export function initUI(app, actions, version) {
         '<button type="button" class="btn" data-kitreset style="align-self:flex-start">Reset colours</button>' +
         '<button type="button" class="btn main" data-kitadd style="margin-top:auto">Add to livery</button></div></div>';
     };
+    // the Flags tab: every flag, narrowed as you type
+    let flagQ = '', flagAll = null, flagState = '';
+    const flagTiles = () => {
+      if (!flagAll) return `<div class="note">${esc(flagState || 'Loading flags…')}</div>`;
+      const some = flags.find(flagAll, flagQ);
+      return some.length ? `<div class="tiles">${some.map((f) => `<span class="tilewrap"><button type="button" class="tile" data-flag="${esc(f.code)}" title="${esc(f.name)}"><img alt="" loading="lazy" src="${esc(f.thumb)}"><span>${esc(f.name)}</span></button></span>`).join('')}</div>`
+        : '<div class="note">No flag by that name.</div>';
+    };
+    const showFlags = () => { if (tab === 'flags' && $('lib-flags')) $('lib-flags').innerHTML = flagTiles(); };
+    const openFlags = async () => {
+      if (flagAll) return;
+      flagState = '';
+      try { flagAll = await flags.list(); } catch { flagState = 'The flags could not be reached. They need an internet connection.'; }
+      showFlags();
+    };
     const show = () => { if (tab === 'search' && $('lib-found')) { $('lib-only').innerHTML = filters(); $('lib-found').innerHTML = results(); } };
     const draw = () => {
       const sets = shapesOnly ? [] : lib.sets || []; // several layers saved as one: not something a shape can be drawn from
-      const tabs = [['logos', `Your pictures${lib.logos.length ? ' · ' + lib.logos.length : ''}`], ['shapes', `Your shapes${lib.shapes.length + sets.length ? ' · ' + (lib.shapes.length + sets.length) : ''}`], ['search', 'Search icons'], ...(shapesOnly ? [] : kits.map((k) => ['kit:' + k.id, esc(k.name)]))].filter(([k]) => !shapesOnly || k !== 'logos');
+      const tabs = [['logos', `Your pictures${lib.logos.length ? ' · ' + lib.logos.length : ''}`], ['shapes', `Your shapes${lib.shapes.length + sets.length ? ' · ' + (lib.shapes.length + sets.length) : ''}`], ['search', 'Search icons'], ...(shapesOnly ? [] : [['flags', 'Flags']]), ...(shapesOnly ? [] : kits.map((k) => ['kit:' + k.id, esc(k.name)]))].filter(([k]) => !shapesOnly || k !== 'logos');
       const side = tab === 'logos' ? '<button type="button" class="btn" data-lib="file:">Picture from a file…</button>'
         : tab === 'shapes' ? (shapesOnly ? '' : '<button type="button" class="btn main" data-lib="draw:" title="A blank page and the drawing tools: what you draw is saved here as one shape">Draw a shape</button>') +
           `<button type="button" class="btn" data-lib="shapefile:" title="What the file fills becomes a shape: it takes a colour and works as a stamp or a repeat's shape">Shape from an SVG file…</button>` : '';
@@ -1217,6 +1232,9 @@ export function initUI(app, actions, version) {
       const empty = tab === 'logos' ? 'Pictures you bring in are kept here.' : 'Shapes you save, search for or bring in from a file are kept here. Select several layers and use Edit › Save to library to keep them as one.';
       $('dlg-body').innerHTML = `<div class="tabs">${tabs.map(([k, name]) => `<button type="button" data-libtab="${k}" aria-pressed="${k === tab}">${name}</button>`).join('')}</div>` +
         (kitOf() ? kitBody(kitOf())
+          : tab === 'flags'
+          ? `<input id="flag-q" type="text" placeholder="Search flags" value="${esc(flagQ)}" spellcheck="false" autocomplete="off" aria-label="Search flags"><div id="lib-flags">${flagTiles()}</div>` +
+            '<div class="note small">Flags from <a href="https://flagpedia.net" target="_blank" rel="noopener">Flagpedia</a>.</div>'
           : tab === 'search'
           ? `<input id="lib-q" type="text" placeholder="Search icons" value="${esc(query)}" spellcheck="false" autocomplete="off" aria-label="Search icons">` +
             `<div class="seg" id="lib-only">${filters()}</div><div id="lib-found">${results()}</div>` +
@@ -1225,6 +1243,7 @@ export function initUI(app, actions, version) {
           : grid ? `<div class="tiles">${grid}</div>` : `<div class="note">${empty}</div>`);
       acts.innerHTML = side; // this tab's own buttons sit in the bottom bar, so the tabs keep one row
       if (tab === 'search') $('lib-q').focus();
+      if (tab === 'flags') { $('flag-q').focus(); openFlags(); }
       if (kitOf()) kitFont(kitOf());
     };
     const offline = 'The search could not be reached. It needs an internet connection.';
@@ -1250,11 +1269,12 @@ export function initUI(app, actions, version) {
     // typing and colour picking change the preview in place: a redraw would take the focus away
     $('dlg-body').oninput = (e) => {
       const k = kitOf(), t = e.target;
+      if (t.id === 'flag-q') { flagQ = t.value; showFlags(); return; }
       if (!k) return;
       if (t.dataset.kitword) { kitNow(k).texts[+t.dataset.kitword] = t.value; $('kit-w' + t.dataset.kitword).textContent = t.value; }
       if (t.dataset.kitcol) { kitNow(k).colours[t.dataset.kitcol] = t.value; $('kit-art').style.setProperty('--k-' + t.dataset.kitcol, t.value); }
     };
-    $('dlg-body').onkeydown = (e) => { if (e.key === 'Enter' && e.target.id === 'lib-q') { e.preventDefault(); run(); } }; // Enter searches; it must not close the dialog
+    $('dlg-body').onkeydown = (e) => { if (e.key === 'Enter' && e.target.id === 'flag-q') e.preventDefault(); if (e.key === 'Enter' && e.target.id === 'lib-q') { e.preventDefault(); run(); } }; // Enter searches; it must not close the dialog
     $('dlg-body').onclick = acts.onclick = async (e) => {
       const t = e.target.closest('button');
       if (!t) return;
@@ -1264,6 +1284,13 @@ export function initUI(app, actions, version) {
       if (t.dataset.kitadd !== undefined) { const k = kitOf(); picked = { kind: 'kit', item: k, ...kitNow(k) }; dlg.close('ok'); return; }
       if (t.dataset.only !== undefined) { only = t.dataset.only; found = null; shown = 0; if (hits) { state = 'busy'; show(); page(); } else show(); return; } // the same finds, narrowed: nothing is searched again
       if (t.dataset.more !== undefined) { t.disabled = true; page(); return; }
+      if (t.dataset.flag) { // fetched before the dialog closes, like an icon
+        const f = flagAll.find((x) => x.code === t.dataset.flag);
+        t.disabled = true;
+        try { picked = { kind: 'flag', item: { name: f.name, src: await flags.picture(f) } }; dlg.close('ok'); }
+        catch { t.disabled = false; say('That flag could not be reached. It needs an internet connection.', true); }
+        return;
+      }
       if (t.dataset.icon !== undefined) { // a find: fetched and made into a shape before the dialog closes
         const it = found[+t.dataset.icon];
         t.disabled = true;
