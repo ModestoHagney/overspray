@@ -467,7 +467,8 @@ export function initUI(app, actions, version) {
           '<div class="note">Logos, text and shapes you add while it\'s selected stay inside the name plate.</div>'
           : board ? `<label class="switch" title="Paint no colour here, so your livery under it shows. Text added here still shows">Transparent background<input id="f-swclear" type="checkbox"${actions.swatchAt(app.sel).clear ? ' checked' : ''}></label>` +
           `<div class="note">The ${part}'s colour is its background. Logos, text and shapes you add while it's selected stay inside the ${part}.</div>`
-          : '<div class="note">iRacing colours these parts from small squares on the sheet. Flat colours only: a fade there just blends or makes patterns.</div>') +
+          : (app.doc.target === 'suit' && all.some((p) => /glove/i.test(p.name)) ? '<div class="note">The driver\'s gloves are coloured here. The big glove shapes on the sheet are the pit crew\'s.</div>' : '') +
+            '<div class="note">iRacing colours these parts from small squares on the sheet. Flat colours only: a fade there just blends or makes patterns.</div>') +
         (stray.size ? '<div class="note small">* Not found on the car. This square may set a colour that only shows in a session, or may not be used.</div>' : '');
     }
     const many = actions.selectedLayers();
