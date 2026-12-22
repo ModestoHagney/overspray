@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.9.0 (22 Dec 2026)
+
+### New
+- Resize several layers together: select a group, or several layers, and drag any white corner. Everything keeps its proportions and spacing, and the opposite corner stays where it is.
+
 ## v0.8.0 (22 Dec 2026)
 
 ### New
