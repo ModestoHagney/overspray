@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.10.0 (23 Dec 2026)
+
+### New
+- Paint helmets and suits: open iRacing's Helmet or Driver Suit template and Overspray sets itself up for it. Save to iRacing puts the file in the right place, then tells you how to see it in iRacing. iRacing changed its helmet in December 2026, so helmets painted before then need painting again on the new template.
+- With a helmet or suit open, the Spec tab is hidden, and Car setup greys out what's only for cars.
+- With a suit open, Car extras says which gloves are the driver's and which are the pit crew's.
+
+### Fixed
+- The Driver Suit template shows its lines properly, instead of as dots.
+- Suits are saved at 1024 px, the size of iRacing's template.
+
 ## v0.9.0 (22 Dec 2026)
 
 ### New
