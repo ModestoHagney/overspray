@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.8.0 (22 Dec 2026)
+
+### New
+- The Library has a Flags tab with 306 flags. Search for a country and click its flag to add it. With a name plate or pitboard selected, the flag is sized to fit it. The Flags tab needs the internet, but a flag you've added stays with your livery.
+- Turn off parts of a logo, flag or other picture, such as everything but the stars on the New Zealand flag. Select the picture, open Properties › Shape › Turn off parts…, then click a part or drag a box around several. It stays one picture, and you can turn the parts back on later. Works best on pictures with flat colours.
+
 ## v0.7.0 (22 Dec 2026)
 
 ### New
