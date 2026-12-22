@@ -1253,7 +1253,8 @@ const actions = {
     if (!await persist.getPaintsFolder().catch(() => null) && !await actions.linkFolder()) return false;
     if (!await actions.findCar(null, true)) return false;
     const res = await saveToIracing(realShown(), app.custid); // Live sends the "on car" layers; a save never does
-    if (res.ok) ui.say(res.backed ? `Saved ${res.paintName}. Your previous paint is kept in overspray-backup.` : `Saved ${res.paintName}`);
+    // a helmet or suit shows in iRacing's Paint Shop, which reads the file again when its tab is changed
+    if (res.ok) ui.say([`Saved ${res.paintName}`, res.backed && 'Your previous paint is kept in overspray-backup', app.doc.target !== 'car' && 'To see it in iRacing, open the Paint Shop and switch tabs'].filter(Boolean).join('. ') + (res.backed || app.doc.target !== 'car' ? '.' : ''));
     else ui.say(res.error, true);
     return res.ok;
   },
