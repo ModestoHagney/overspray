@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 globalThis.document = {
   createElement: () => ({ width: 0, height: 0, getContext: () => null }),
 };
-const { paintFilenames, validCustid, matchCar, backupOriginals, nextLivePart } = await import('../js/iracing.js');
+const { paintFilenames, validCustid, matchCar, backupOriginals, nextLivePart, templateTarget } = await import('../js/iracing.js');
 
 test('paintFilenames: car paint and its spec map', () => {
   assert.deepEqual(paintFilenames({ target: 'car', customNumber: false }, '123456'), ['car_123456.tga', 'car_spec_123456.tga']);
@@ -19,6 +19,12 @@ test('paintFilenames: a custom-number paint uses the car_num_ prefix, same spec 
 test('paintFilenames: helmets and suits have no spec map', () => {
   assert.deepEqual(paintFilenames({ target: 'helmet' }, '7'), ['helmet_7.tga', null]);
   assert.deepEqual(paintFilenames({ target: 'suit' }, '7'), ['suit_7.tga', null]);
+});
+
+test('templateTarget: a helmet or suit template is told by its name', () => {
+  for (const n of ['Helmet', 'Helmet (1)', 'my_helmet_2026']) assert.equal(templateTarget(n), 'helmet', n);
+  for (const n of ['Driver Suit', 'driver_suit']) assert.equal(templateTarget(n), 'suit', n);
+  for (const n of ['Porsche 992.2', 'template_P9922', 'Pursuit', '']) assert.equal(templateTarget(n), 'car', n);
 });
 
 test('validCustid: digits only', () => {

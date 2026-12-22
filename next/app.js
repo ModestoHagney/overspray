@@ -20,7 +20,7 @@ import { readKit, kitLayers } from '../js/logos.js';
 import { moveIn, textSum, libraryFile, readLibraryFile } from '../js/library.js';
 import { loadTemplate } from '../js/template.js';
 import { psdToLayers, xcfToLayers } from '../js/psd.js';
-import { saveToIracing, nextLivePart, paintFilenames, validCustid, exportPaintCanvas, paintsDir, carFolders, isPaintsFolder, matchCar } from '../js/iracing.js';
+import { saveToIracing, nextLivePart, paintFilenames, validCustid, exportPaintCanvas, paintsDir, carFolders, isPaintsFolder, matchCar, templateTarget } from '../js/iracing.js';
 import { initUI } from './ui.js';
 import * as maplib from './maplib.js';
 import { hexToRgb } from './picker.js';
@@ -437,12 +437,15 @@ function syncUndo() {
   $('btn-undo').disabled = !app.canUndo;
   $('btn-redo').disabled = !app.canRedo;
 }
+// iRacing reads no spec map for a helmet or a suit, so there is no Spec tab to stay on
+const leaveSpec = () => { if (app.doc.target !== 'car' && app.mode === 'finish') actions.setMode('paint'); };
 let snapSeq = 0; // undo steps load their pictures at their own pace; only the last one asked for is shown
 async function applySnap(snap) {
   const seq = ++snapSeq;
   const doc = await deserializeDoc(unpack(snap));
   if (seq !== snapSeq) return;
   app.doc = doc;
+  leaveSpec();
   app.board = null;
   if (!fixedSel() && !app.doc.layers.some(l => l.id === app.sel)) app.sel = 'base';
   syncUndo();
@@ -852,6 +855,7 @@ async function setDoc(doc, projectId) {
   app.trimming = false;
   app.doc = doc;
   if (!doc.template && app.mode === 'map') actions.setMode('paint'); // Map is greyed out with no template
+  leaveSpec();
   oneSparkle(doc); // an older livery could have a different sparkle on each layer: they all take the first one's
   app.projectId = projectId;
   app.sel = 'base';
@@ -1169,6 +1173,9 @@ const actions = {
       d.regionMap = t.regionMap;
       d.kit = t.kit;
       app.kitSet = 0;
+      d.target = templateTarget(t.carName);
+      if (d.target !== 'car') d.car = null; // so a car opened after it finds its own folder, not the last car's
+      leaveSpec();
       // the template's extra colours; ones already set keep their colours
       app.board = null;
       d.swatches = t.swatches.map((p) => { const had = (d.swatches || []).find(o => o.name === p.name); if (!had) return { ...p, ref: null }; const { clear, ...rest } = p; return { ...rest, color: had.color, ref: had.ref, ...(had.clear && p.points ? { clear: true } : {}), ...(had.hole && p.points ? { hole: true } : {}) }; });
@@ -1178,7 +1185,7 @@ const actions = {
       change();
       await actions.findCar(t.carName);
       if (t.fit !== null && t.fit < FIT_OK) ui.say(misfit(t.fit, 'This template'), true);
-      else ui.say((t.pieces ? `${t.pieces} panels found` : 'Template loaded') + (d.target === 'car' && d.car ? ` · Car folder: ${d.car}` : ''));
+      else ui.say((t.pieces ? `${t.pieces} panels found` : 'Template loaded') + (d.target !== 'car' ? ` · Painting a ${d.target}` : d.car ? ` · Car folder: ${d.car}` : ''));
     } catch (err) {
       ui.say('Could not load that template: ' + (err.message || 'unknown error'), true);
     }
@@ -1219,6 +1226,7 @@ const actions = {
     persist.saveSetting('custid', app.custid).catch(() => {});
     if (cars.length) app.doc.car = res.car || null;
     app.doc.target = res.target;
+    leaveSpec();
     app.doc.customNumber = res.customNumber;
     change();
     return validCustid(app.custid);
@@ -1269,7 +1277,7 @@ const actions = {
 
   exportTga() {
     const [paintName, specName] = paintFilenames(app.doc, validCustid(app.custid) ? app.custid : safeName());
-    download(canvasToTGA(exportPaintCanvas(app.doc, realPaint()), seeThroughMask(realShown())), paintName); // a helmet at 1024, as Save to iRacing writes it
+    download(canvasToTGA(exportPaintCanvas(app.doc, realPaint()), seeThroughMask(realShown())), paintName); // a helmet or suit at 1024, as Save to iRacing writes it
     if (specName) download(canvasToTGA(renderSpec(realShown())), specName);
     ui.say(specName ? `${paintName} is the paint; ${specName} is the spec map` : `Exported ${paintName}`);
   },
@@ -1318,7 +1326,7 @@ const actions = {
   },
 
   setMode(mode) {
-    if (mode === app.mode || (mode === 'map' && needTemplate())) return;
+    if (mode === app.mode || (mode === 'finish' && app.doc.target !== 'car') || (mode === 'map' && needTemplate())) return;
     tools.cancel(); mapTools.cancel(); carGrad.close();
     app.mode = mode;
     app.tool = mode === 'map' ? 'mpick' : 'select';

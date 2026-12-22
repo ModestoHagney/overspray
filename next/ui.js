@@ -268,7 +268,7 @@ export function initUI(app, actions, version) {
     nm.hidden = !app.projectId;
     if (document.activeElement !== nm) nm.value = app.doc.name || '';
     const bare = !app.doc.template;
-    $('modes').innerHTML = [['map', 'Map', bare ? NEEDS : 'Map: which panel is which, their twins and where they meet. Mirrored uses it'], ['paint', 'Paint', 'Paint: shapes, text and logos'], ['finish', 'Spec', 'Spec map: Gloss, Matte, Chrome']].map(([id, name, tip]) =>
+    $('modes').innerHTML = [['map', 'Map', bare ? NEEDS : 'Map: which panel is which, their twins and where they meet. Mirrored uses it'], ['paint', 'Paint', 'Paint: shapes, text and logos'], ['finish', 'Spec', 'Spec map: Gloss, Matte, Chrome']].filter(([id]) => id !== 'finish' || app.doc.target === 'car').map(([id, name, tip]) =>
       `<button data-mode="${id}"${tip ? ` title="${tip}"` : ''}${bare && id === 'map' ? ' disabled' : ''} aria-pressed="${app.mode === id}">${name}</button>`).join('');
     // drawing a shape: text is a picture and there are no panels to fill, so those two tools are put away
     const strip = app.workshop ? TOOLS.filter(([id]) => id !== 'text' && id !== 'piece' && id !== 'hand' && id !== 'cargrad' && id !== 'extras') : app.mode === 'map' ? MAP_TOOLS : app.mode === 'finish' ? FINISH_TOOLS : TOOLS;
@@ -1144,18 +1144,37 @@ export function initUI(app, actions, version) {
   }
   const pickProject = (list) => pickList({ title: 'Open a project', empty: 'No saved projects yet.',
     items: list.map((p) => ({ id: p.id, thumb: p.thumb, name: p.name || 'untitled', note: p.updatedAt ? ago(p.updatedAt) : '' })) });
+  const NUM_TIP = 'Your paint has its own numbers, so iRacing does not stamp its own over them';
   async function carSetup(cur) {
     const opt = (v, label, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(label)}</option>`;
     const body =
       `<label title="Your iRacing customer ID: in iRacing, click your name or helmet in the top right; the copy button is beside your ID. It is also in your paint file names (car_123456.tga)"><span>Customer number</span><input id="cs-id" type="text" inputmode="numeric" placeholder="e.g. 123456" value="${esc(cur.custid)}"></label>` +
       `<label><span>Painting a</span><select id="cs-target">${opt('car', 'Car', cur.target === 'car')}${opt('helmet', 'Helmet', cur.target === 'helmet')}${opt('suit', 'Suit', cur.target === 'suit')}</select></label>` +
-      `<label class="check" title="Your paint has its own numbers, so iRacing does not stamp its own over them"><input id="cs-num" type="checkbox"${cur.customNumber ? ' checked' : ''}><span>Custom number paint</span></label>` +
+      `<label class="check"><input id="cs-num" type="checkbox"${cur.customNumber ? ' checked' : ''}><span>Custom number paint</span></label>` +
       (cur.cars.length ? `<label><span>Car folder</span><select id="cs-car">${opt('', 'Choose…', !cur.cars.includes(cur.car))}` +
         (cur.near.length ? `<optgroup label="Closest to this livery's name">${cur.near.map((c) => opt(c, c, false)).join('')}</optgroup><optgroup label="All">` : '') +
         cur.cars.map((c) => opt(c, c, c === cur.car)).join('') + (cur.near.length ? '</optgroup>' : '') + '</select></label>' : '') +
+      '<div class="note" id="cs-nocar">Helmets and suits go in the main paints folder, so there\'s no car folder to choose.</div>' +
       `<div class="note">${!cur.folder ? 'No iRacing paints folder linked yet.' : cur.cars.length ? 'Folder linked: ' + esc(cur.folder) : `No car folders found in ${esc(cur.folder)}. Link the iRacing paints folder itself.`}</div>` +
       `<div class="drow" title="Every saved livery is also kept in this folder as an .overspray file, updated within a minute of a change. Optional"><span>Backup folder</span><span class="pair" id="cs-bk"></span></div>`;
     const p = ask({ title: 'Car setup', body, ok: 'Save' });
+    let picked = ''; // the car folder chosen, kept while this is a helmet or suit
+    // a helmet or suit has no number of its own and no car folder: both greyed out, saying why
+    const carOnly = () => {
+      const car = $('cs-target').value === 'car', num = $('cs-num'), sel = $('cs-car');
+      num.disabled = !car;
+      num.parentNode.classList.toggle('off', !car);
+      num.parentNode.title = car ? NUM_TIP : 'Only for cars';
+      $('cs-nocar').hidden = car;
+      if (!sel) return;
+      sel.disabled = !car;
+      sel.parentNode.classList.toggle('off', !car);
+      const none = sel.querySelector('[data-none]');
+      if (!car && !none) { picked = sel.value; sel.insertAdjacentHTML('afterbegin', '<option data-none value="">Not needed</option>'); sel.selectedIndex = 0; }
+      else if (car && none) { none.remove(); sel.value = picked; }
+    };
+    $('cs-target').onchange = carOnly;
+    carOnly();
     // the backup folder's row: each button works straight away, from its own click (the browser asks for that)
     const bk = $('cs-bk'), b = cur.backup;
     const row = (st) => {
@@ -1167,7 +1186,7 @@ export function initUI(app, actions, version) {
     bk.onclick = async (e) => { const t = e.target.closest('[data-bk]'); if (t) row(await b[t.dataset.bk]()); };
     row(await b.now());
     if (!await p) return null;
-    return { custid: $('cs-id').value, target: $('cs-target').value, customNumber: $('cs-num').checked, car: $('cs-car') ? $('cs-car').value : null };
+    return { custid: $('cs-id').value, target: $('cs-target').value, customNumber: $('cs-num').checked, car: $('cs-car') ? ($('cs-target').value === 'car' ? $('cs-car').value : picked) : null };
   }
   async function editColour(c) {
     let del = false;
