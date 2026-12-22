@@ -78,7 +78,7 @@ export const LINE_CUT = 127, FAINT_CUT = 32;
 function isFaint(px) {
   let any = 0, strong = 0;
   for (let i = 3; i < px.length; i += 4) if (px[i]) { any++; if (px[i] > 127) strong++; }
-  return any > 0 && strong < any * 0.05;
+  return any > 0 && strong < any * 0.15; // the Driver Suit: 10% strong, only where its lines cross
 }
 // ---------- template intelligence (zones / decals) ----------
 // Kits also carry turned-off helper layers. "Sponsor Blocks" and "Number

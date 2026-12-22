@@ -12,6 +12,7 @@ const q = (sel) => document.querySelector(sel);
 const tool = (id) => () => q(`[data-tool="${id}"]`);
 const NEEDS = ' Opens once a template is in.';
 // Paint mode's own strip: the tools steps point at are only there
+const noSpec = () => !q('[data-mode="finish"]'); // a helmet or a suit has no Spec tab
 const toMode = (m) => () => { const b = q(`[data-mode="${m}"]`); if (b && b.getAttribute('aria-pressed') !== 'true') b.click(); };
 const toPaint = toMode('paint');
 const shown = (...els) => els.find(seen) || null; // the first of them on screen
@@ -36,7 +37,7 @@ const TUTORIALS = {
     return [
       { at: () => document.querySelector('[data-mode="map"]'), text: '<b>Map tab.</b> Tell Overspray which panel is which, its twin on the other side and where panels meet. Mirrored and paint that runs across seams use it. It opens once a template is in.' },
       { at: () => document.querySelector('[data-mode="paint"]'), text: '<b>Paint tab.</b> Where you paint: colours, shapes, text and logos.' },
-      { at: () => document.querySelector('[data-mode="finish"]'), text: '<b>Spec tab.</b> The spec map: which parts are gloss, matte or chrome.' },
+      { skip: noSpec, at: () => document.querySelector('[data-mode="finish"]'), text: '<b>Spec tab.</b> The spec map: which parts are gloss, matte or chrome.' },
       { at: () => (seen($('btn-empty-template')) ? $('btn-empty-template') : document.querySelector('#menus button')),
         text: '<b>Open blank template…</b> (File › Template) Pick your car\'s template. No template yet? <a href="https://www.tradingpaints.com/cartemplates" target="_blank" rel="noopener">Download one from Trading Paints</a>, then come back here.',
         done: () => !!app.doc.template, skip: () => !!app.doc.template },
@@ -64,9 +65,9 @@ const TUTORIALS = {
     { at: tool('cargrad'), text: '<b>Car gradient.</b> A fade along the whole car, matching on both sides.' + NEEDS },
     { at: tool('extras'), text: '<b>Car extras.</b> The pit box, colour squares and pitboard. iRacing colours these from small squares on the sheet.' + NEEDS },
     { at: () => $('c-pick'), start: doThen(toPaint, pick('select', app)), text: '<b>Colour.</b> Click the box to pick a colour for what is selected. The dots under it are colours already in this livery: click one to use it again.' },
-    { at: () => q('[data-mode="finish"]'), text: '<b>Spec tab.</b> This is where parts get their finish.', done: () => app.mode === 'finish' },
-    { at: () => q('[data-panel="layers"]'), start: toMode('finish'), text: '<b>Spec map.</b> Click a colour on the sheet, or a layer, to pick it. This list shows everything that has a finish of its own; the rest is gloss.' },
-    { at: () => q('.finishes') || q('[data-panel="props"]'), start: doThen(toMode('finish'), () => { const base = q('[data-fin]'); if (!app.ftarget && base) base.click(); }), // nothing picked: the Base coat (first in the list), so the whole panel shows
+    { skip: noSpec, at: () => q('[data-mode="finish"]'), text: '<b>Spec tab.</b> This is where parts get their finish.', done: () => app.mode === 'finish' },
+    { skip: noSpec, at: () => q('[data-panel="layers"]'), start: toMode('finish'), text: '<b>Spec map.</b> Click a colour on the sheet, or a layer, to pick it. This list shows everything that has a finish of its own; the rest is gloss.' },
+    { skip: noSpec, at: () => q('.finishes') || q('[data-panel="props"]'), start: doThen(toMode('finish'), () => { const base = q('[data-fin]'); if (!app.ftarget && base) base.click(); }), // nothing picked: the Base coat (first in the list), so the whole panel shows
       text: '<b>Finish.</b> Pick Gloss, Matte, Chrome and so on for what you picked (the Base coat, if nothing was). The sliders under it fine-tune it.' },
     { at: () => null, text: '<b>That is painting.</b> Hover any tool to see what it does; the line at the bottom says how to use the one you have.' },
   ],

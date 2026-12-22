@@ -348,6 +348,7 @@ dialog .dbody { padding: 6px 18px 4px; display: flex; flex-direction: column; ga
 dialog .dbody label, dialog .dbody .drow { display: grid; grid-template-columns: 130px minmax(0, 1fr); align-items: center; gap: 10px; }
 dialog .dbody label > span, dialog .dbody .drow > span { color: var(--muted); }
 dialog .dbody .drow .pair b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+dialog .dbody label.off { opacity: .45; } /* Car setup: not for a helmet or suit */
 dialog .dbody label.check { grid-template-columns: auto 1fr; }
 dialog .dbody label.check input { accent-color: var(--accent); width: 16px; height: 16px; }
 dialog table { width: 100%; border-collapse: collapse; }

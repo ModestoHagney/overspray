@@ -23,10 +23,14 @@ export function paintFilenames(doc, custid) {
   return [`car_${doc.customNumber ? 'num_' : ''}${custid}.tga`, `car_spec_${custid}.tga`];
 }
 
-// iRacing helmets are 1024×1024 — downscale the 2048 sheet for that target;
-// car and suit ship at full size.
+// What a template is for, going by its file name: iRacing's own are called
+// "Helmet" and "Driver Suit"; everything else is a car.
+export const templateTarget = (name) => (/(^|[^a-z])helmet([^a-z]|$)/i.test(name) ? 'helmet' : /(^|[^a-z])suit([^a-z]|$)/i.test(name) ? 'suit' : 'car');
+
+// iRacing's helmet and suit templates are 1024×1024, so those two are brought
+// down from the 2048 sheet; a car ships at full size.
 export function exportPaintCanvas(doc, canvas) {
-  if (doc.target !== 'helmet') return canvas;
+  if (doc.target === 'car') return canvas;
   const c = document.createElement('canvas');
   c.width = c.height = 1024;
   const ctx = c.getContext('2d');
