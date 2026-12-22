@@ -290,6 +290,7 @@ button.link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1p
 /* in the panels, buttons sit two to a row, all one width */
 #dock .acts { display: grid; grid-template-columns: 1fr 1fr; padding: 4px 6px; }
 #dock .acts .btn { min-width: 0; height: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#dock .acts .btn.full { grid-column: 1 / -1; } /* a name too long for half the row */
 .more { margin-top: 6px; border-top: 1px solid var(--line); }
 .more > summary { padding: 7px 6px 5px; font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); cursor: pointer; list-style-position: inside; }
 .more > summary:hover { color: var(--fg); }
@@ -381,6 +382,7 @@ dialog.lib .dbody { height: 60vh; } /* the same size whichever tab is open */
 .tabs button[data-libtab][aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--fg); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
 .tilewrap { position: relative; display: flex; }
+.partsview { display: block; margin: 0 auto; border-radius: 6px; touch-action: none; background: repeating-conic-gradient(#3a3e46 0 25%, #2e3138 0 50%) 0 0 / 20px 20px; } /* Turn off parts */
 /* a logo kit's tab: the logo on a checkerboard (it comes in with a see-through background), its settings beside */
 .kit { flex: 1; min-height: 0; display: flex; gap: 14px; }
 .kitview { flex: 1; min-width: 0; display: grid; place-items: center; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: repeating-conic-gradient(#3a3e46 0 25%, #2e3138 0 50%) 0 0 / 20px 20px; }

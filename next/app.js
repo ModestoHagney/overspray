@@ -28,6 +28,7 @@ import { initTools, isShape, isBox, moveLayer, setShape, fadeEnds, hasFade, hasA
 import { moved, joined, boxOutline, placed, pieces, SHAPES, hasInner, outerOnly, wrapped, bounds as shapeBounds, mapped as shapeMapped } from '../js/shapes.js';
 import { searchIcons, iconShape, svgToShape } from './icons.js';
 import { loadFlags, findFlags, flagPicture } from './flags.js';
+import { findParts, withoutParts } from '../js/parts.js';
 import { traceImage, paintColours, specAreas, solidOutlines } from '../js/trace.js';
 import { finishSpec, finishList, withFinishes, setRule, clearRule, ruleFor, layerColour, layerColours, isArea, hasOwnFinish, readFinish, writeFinish, presetOf, FINISHES, SPARKLE, liverySparkle, oneSparkle } from '../js/finish.js';
 import { initMap, syncGuide, guideLayer, guideParts, pairList, setGuidePink, GUIDE } from './map.js';
@@ -2869,6 +2870,31 @@ const actions = {
     app.sel = made[made.length - 1].id; app.sels = made.length > 1 ? made.map(s => s.id) : [];
     change({ now: true });
     ui.say(made.length > 1 ? `${made.length} shapes made, one for each colour, in a group` : 'Made into a shape');
+  },
+  // Leave parts of a picture out (a flag's background, say). It stays one
+  // picture, and keeps the whole one so any part can come back.
+  async partsOff() {
+    const l = actions.selected();
+    if (!l || l.type !== 'image' || !canChange()) return;
+    const whole = l.whole || l.src;
+    let px, parts, c, g;
+    try {
+      const img = await loadImage(whole);
+      c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+      g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(img, 0, 0);
+      px = g.getImageData(0, 0, c.width, c.height).data;
+      parts = findParts(px, c.width, c.height);
+    } catch { ui.say('That picture cannot be read. Bring it in again as a file from your computer.', true); return; }
+    if (!parts.list.length) { ui.say('No flat colours found in that picture, so it has no parts to turn off', true); return; }
+    const off = await ui.pictureParts(px, parts, new Set((l.whole && l.off || []).map((i) => parts.one[i]).filter((p) => p >= 0)));
+    if (!off || !app.doc.layers.includes(l)) return;
+    let src = whole;
+    if (off.size) { g.putImageData(new ImageData(withoutParts(px, parts, off), c.width, c.height), 0, 0); src = c.toDataURL('image/png'); }
+    l.img = await loadImage(src); l.src = src;
+    l.whole = off.size ? whole : undefined;
+    l.off = off.size ? [...off].map((p) => parts.list[p].seed) : undefined;
+    change({ now: true });
   },
   // a coloured picture back to its own colours
   ownColours() {

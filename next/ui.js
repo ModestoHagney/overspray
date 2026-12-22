@@ -11,6 +11,7 @@ import { renderTile } from './preview.js';
 import { initPicker, esc } from './picker.js';
 import { carCss } from './cargrad.js';
 import { kitColours } from '../js/logos.js';
+import { partAt, partsIn, withoutParts } from '../js/parts.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -542,7 +543,8 @@ export function initUI(app, actions, version) {
     const turnInto = l.locked ? '' : `<div class="acts"><button class="btn" data-act="split" title="Undo a merge: one shape for each piece again"${off(inPieces)}>Split</button>` +
       `<button class="btn" data-act="fillIn" title="Make it solid: its holes are filled"${off(inPieces && hasInner(l.pts))}>Fill in</button>` +
       `<button class="btn" data-act="makeShapes" title="${shapeHow}"${off(isPic)}>Make shapes</button>` +
-      `<button class="btn" data-act="ownColours" title="Take the colour off again"${off(l.type === 'image' && l.color)}>Original colours</button></div>`;
+      `<button class="btn" data-act="ownColours" title="Take the colour off again"${off(l.type === 'image' && l.color)}>Original colours</button>` +
+      `<button class="btn full" data-act="partsOff" title="For a flat-colour picture such as a flag or logo: click the parts to leave out. It stays one picture, and they can be turned on again."${off(l.type === 'image')}>Turn off parts…</button></div>`;
     return head + fold('f-place', 'Place', place) + fold('f-look', 'Look', look) + (l.specOnly ? '' : repeatHtml(l)) + fold('f-shape', 'Shape', turnInto);
   }
   // the folds left open stay open while the panel is redrawn, and next visit
@@ -1062,6 +1064,62 @@ export function initUI(app, actions, version) {
     if (!await p) return null;
     return { league: $('z-league').value, png: $('z-png').checked, mesh: $('z-mesh').checked };
   }
+  // The parts of a picture, to click off and on → the Set of those off, or null.
+  // What is off stays faintly in view, so it can be clicked on again.
+  // ponytail: no zoom; add it if parts turn out too small to click
+  async function pictureParts(px, parts, off) {
+    const { w, h, one, two, share } = parts;
+    const p = ask({ title: 'Turn off parts', ok: 'Done', body:
+      '<div class="note">Click a part to turn it off, or drag a box around several. Do it again to turn them back on.</div>' +
+      `<canvas class="partsview" width="${w}" height="${h}" style="aspect-ratio: ${w} / ${h}; width: min(100%, calc((60vh - 110px) * ${w / h}))"></canvas>` +
+      '<div class="acts"><button type="button" class="btn" id="parts-on">Turn all on</button></div>' });
+    dlg.classList.add('wide');
+    const cv = $('dlg-body').querySelector('canvas'), g = cv.getContext('2d'), accent = getComputedStyle(dlg).getPropertyValue('--accent').trim();
+    const sheet = (data) => { const c = document.createElement('canvas'); c.width = w; c.height = h; if (data) c.getContext('2d').putImageData(new ImageData(data, w, h), 0, 0); return c; };
+    const whole = sheet(px), lit = sheet();
+    let left, over = -1, from = null, to = null;
+    const draw = () => {
+      g.clearRect(0, 0, w, h);
+      g.globalAlpha = 0.15; g.drawImage(whole, 0, 0);
+      g.globalAlpha = 1; g.drawImage(left, 0, 0);
+      if (over >= 0 && !to) { g.globalAlpha = 0.45; g.drawImage(lit, 0, 0); g.globalAlpha = 1; }
+      if (to) { g.strokeStyle = accent; g.lineWidth = 2 * w / cv.clientWidth; g.strokeRect(from.x, from.y, to.x - from.x, to.y - from.y); }
+    };
+    const redo = () => { left = sheet(withoutParts(px, parts, off)); $('parts-on').disabled = !off.size; draw(); };
+    const at = (e) => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * w / r.width, y: (e.clientY - r.top) * h / r.height }; };
+    const point = (id) => { // light up the part under the pointer
+      if (id === over) return;
+      over = id;
+      if (id >= 0) {
+        const d = new Uint8ClampedArray(w * h * 4), c = lit.getContext('2d');
+        for (let i = 0; i < one.length; i++) d[i * 4 + 3] = one[i] === id ? 255 - share[i] : two[i] === id ? share[i] : 0;
+        c.putImageData(new ImageData(d, w, h), 0, 0);
+        c.globalCompositeOperation = 'source-in'; c.fillStyle = accent; c.fillRect(0, 0, w, h); c.globalCompositeOperation = 'source-over';
+      }
+      cv.style.cursor = id >= 0 ? 'pointer' : '';
+      draw();
+    };
+    const flip = (ids) => { const on = ids.every((i) => off.has(i)); for (const i of ids) if (on) off.delete(i); else off.add(i); };
+    cv.onpointerdown = (e) => { if (e.button) return; cv.setPointerCapture(e.pointerId); from = at(e); from.cx = e.clientX; from.cy = e.clientY; };
+    cv.onpointermove = (e) => {
+      const q = at(e);
+      if (from && (to || Math.hypot(e.clientX - from.cx, e.clientY - from.cy) > 4)) { to = q; draw(); } else if (!from) point(partAt(parts, q.x, q.y));
+    };
+    cv.onpointerup = () => {
+      if (!from) return;
+      const id = partAt(parts, from.x, from.y);
+      if (to) flip(partsIn(parts, Math.min(from.x, to.x), Math.min(from.y, to.y), Math.max(from.x, to.x), Math.max(from.y, to.y))); else if (id >= 0) flip([id]);
+      lit.getContext('2d').clearRect(0, 0, w, h); // no highlight over what was just clicked: it would hide the change
+      from = to = null; redo();
+    };
+    cv.onpointercancel = () => { from = to = null; draw(); };
+    cv.onpointerleave = () => { if (!from) point(-1); };
+    $('parts-on').onclick = () => { off.clear(); redo(); };
+    redo();
+    const ok = await p;
+    dlg.classList.remove('wide');
+    return ok ? off : null;
+  }
   const ago = (ts) => {
     const m = Math.round((Date.now() - ts) / 60000);
     if (m < 1) return 'just now';
@@ -1575,5 +1633,5 @@ export function initUI(app, actions, version) {
 
   // put the cursor in a Properties box, ready to type over what is there
   const focusField = (id) => { const el = $(id); if (el) { el.focus(); if (el.select) el.select(); } };
-  return { layout, setLayout, refresh, refreshChrome, say, ask, askText, zoneSubmit, pickList, pickProject, carSetup, shortcuts, editColour, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
+  return { layout, setLayout, refresh, refreshChrome, say, ask, askText, zoneSubmit, pictureParts, pickList, pickProject, carSetup, shortcuts, editColour, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
 }
