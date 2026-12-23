@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.11.0 (23 Dec 2026)
+
+### New
+- Bend a picture or text into an arc: select it, then pull the blue dot at the bottom up or down. The ends stay where they are. Double-click the dot to make it straight again. Pictures also have the Curve slider in Properties › Look, as text does.
+- Fill panel (G) puts every panel you click into one layer, so there's no need to merge them afterwards. Press G again to start a new layer, for example for another colour. To make the panels separate layers again, use Properties › Shape › Split.
+- Whole panels picked in the Spec tab share one area in the same way.
+
 ## v0.10.0 (23 Dec 2026)
 
 ### New
