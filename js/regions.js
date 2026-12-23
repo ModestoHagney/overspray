@@ -1024,6 +1024,17 @@ export function seamField(map, link, side) {
   return { back, depth };
 }
 
+// seamField, kept until the link or either of its panels changes: a drag asks
+// for the same ones every frame
+const fields = new WeakMap(); // link → { key, a?, b? }
+function fieldOf(map, link, side) {
+  const key = JSON.stringify([link, regionById(map, link.a.region), regionById(map, link.b.region)]);
+  let kept = fields.get(link);
+  if (!kept || kept.key !== key) fields.set(link, kept = { key });
+  if (!(side in kept)) kept[side] = seamField(map, link, side);
+  return kept[side];
+}
+
 // What a layer standing on `home` puts on the panels its linked edges lead to,
 // and on the panels those lead to in turn: → [{ to, m, strip }] (to: the panel;
 // m, strip: as carryPieces gives). box: where the layer lies. A panel is
@@ -1037,7 +1048,7 @@ export function carriedOnto(map, home, box, rough = false) {
       .map(side => ({ from, link, side, id: link[side === 'a' ? 'b' : 'a'].region, len: linkLength(map, link) }))));
     ring = [];
     for (const { from, link, side, id } of ways.sort((p, q) => q.len - p.len)) {
-      const f = !done.has(id) && seamField(map, link, side);
+      const f = !done.has(id) && fieldOf(map, link, side);
       if (!f) continue;
       const step = { id, back: (p) => from.back(f.back(p)), past: (p) => Math.min(f.depth(p) + 4, from.past(f.back(p))) };
       const to = regionById(map, id), pieces = carryPieces({ ...step, to }, box, rough);

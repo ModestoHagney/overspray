@@ -1264,11 +1264,29 @@ export function buildDragCache(doc, movingIds) {
   return { movingIds, below, above };
 }
 
+// The moving layers, a Continues layer's many pieces on one panel under a
+// single trim to it: trimming to the outline afresh for each was most of a
+// frame. (Not with sparkle, whose flecks are written past any trim but the
+// layer's own.)
+function paintMoving(ctx, layers) {
+  const trimOf = (l) => (l.carry && l.carry.strip && !sparkleLight(l.material, l.matParams) ? l.carry.clip : null);
+  for (let i = 0; i < layers.length;) {
+    const trim = trimOf(layers[i]);
+    if (!trim) { paintLayerInto(ctx, layers[i++]); continue; }
+    ctx.save();
+    ctx.beginPath();
+    for (const poly of trim) { poly.forEach((q, n) => (n ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath(); }
+    ctx.clip();
+    for (; i < layers.length && trimOf(layers[i]) === trim; i++) paintLayerInto(ctx, { ...layers[i], carry: { ...layers[i].carry, clip: [] } });
+    ctx.restore();
+  }
+}
+
 export function renderPaintWithDrag(doc, { movingIds, below, above }) {
   const ctx = paintCanvas.getContext('2d');
   ctx.clearRect(0, 0, SIZE, SIZE);
   ctx.drawImage(below, 0, 0);
-  for (const l of doc.layers) if (movingIds.has(l.id) && inPaintMap(l)) paintLayerInto(ctx, l);
+  paintMoving(ctx, doc.layers.filter(l => movingIds.has(l.id) && inPaintMap(l)));
   ctx.drawImage(above, 0, 0);
   return paintCanvas;
 }
