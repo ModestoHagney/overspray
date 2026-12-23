@@ -17,7 +17,7 @@
 // Text tool: click the sheet and a line of text is put there. A selected text
 // or picture has a handle on each corner to resize it and one above to turn it.
 
-import { SIZE, createFillLayer, isRegionLayer, toLocal, layerCorners, layerMatrix, regenerateText, bendPicture, bendFor, mostBend, arcNow } from '../js/engine.js';
+import { SIZE, createFillLayer, isRegionLayer, toLocal, layerCorners, layerMatrix, regenerateText, bendPicture, bendFor, mostBend, bentOutline, arcNow, textPlan, layText } from '../js/engine.js';
 import { bounds, flatten, contains, moved, mapped, segmentAt, midOf, bendTo, insertAt, removeAt, snapAngle, nextIndex, SHAPES, aspect, boxOutline, placed, joined } from '../js/shapes.js';
 import { regionOutline, snapToOutline, trimShape, growOutline, pointInPolygon } from '../js/regions.js';
 import { clipPolys, fadeStyleOf, repeatOffsets, copyLook, repeatAim } from '../js/engine.js';
@@ -353,9 +353,20 @@ export function initTools(app, env) {
   // bent (or straightened, 0) with its ends staying where they are on the sheet
   function archTo(l, curve, end) {
     l.curve = curve;
-    if (l.type === 'text') regenerateText(l); else bendPicture(l, true);
+    if (l.type === 'text') regenerateText(l); else bendPicture(l);
     const now = picPoint(l, 0, arcNow(l).end);
     l.x += end.x - now.x; l.y += end.y - now.y;
+  }
+  // What archTo would make, as lines to look at while the dot is pulled: the
+  // letters of a text, the box of a picture. The layer itself is not touched,
+  // so nothing is painted again until the dot is let go.
+  const measure = document.createElement('canvas').getContext('2d');
+  function archGhost(l, curve, end) {
+    const flat = l.flat || l.img;
+    const plan = l.type === 'text' ? textPlan({ ...l, curve }, measure) : bentOutline(flat.naturalWidth || flat.width, flat.naturalHeight || flat.height, curve);
+    const ghost = { ...l, img: { width: plan.W, height: plan.H, arc: plan.arc } }, now = picPoint(ghost, 0, plan.arc.end);
+    ghost.x += end.x - now.x; ghost.y += end.y - now.y;
+    return { layer: ghost, plan };
   }
   let archPress = { id: null, at: 0 }; // the last press on that dot: two close together straighten it
 
@@ -620,13 +631,14 @@ export function initTools(app, env) {
     if (!drag.went && far(drag.start, s) < SLOP) return;
     if (drag.kind === 'marquee') { drag.went = true; drag.b = p; requestDraw(); return; }
     if (drag.kind === 'arch') { // how far the pointer is off the line across the ends, up the layer's own way
-      drag.went = true;
+      if (!drag.went) { drag.went = true; archPress.id = null; env.refreshChrome(); } // (the hint changes)
       const t = (l.rotation || 0) * Math.PI / 180, dx = p.x - drag.off.x - drag.end.x, dy = p.y - drag.off.y - drag.end.y;
       const k = (l.scaleY ?? l.scale) * (l.flipV ? -1 : 1), bow = (dx * Math.sin(t) - dy * Math.cos(t)) / k;
       const { span } = arcNow(l), flat = l.flat || l.img;
       const most = l.type === 'text' ? 180 : mostBend(flat.naturalWidth || flat.width, flat.naturalHeight || flat.height);
-      archTo(l, Math.abs(bow * k) * app.view.zoom < 5 ? 0 : bendFor(span, bow, most), drag.end); // near straight, it goes straight
-      change({ panels: false });
+      drag.curve = Math.abs(bow * k) * app.view.zoom < 5 ? 0 : bendFor(span, bow, most); // near straight, it goes straight
+      drag.ghost = archGhost(l, drag.curve, drag.end);
+      requestDraw();
       return;
     }
     if (drag.kind === 'bend') {
@@ -667,7 +679,10 @@ export function initTools(app, env) {
     if (!d.went && d.kind === 'bend') setShape(d.layer, insertAt(d.layer.pts, d.i, 0.5));       // a click on the dot: a point there
     else if (!d.went && d.kind === 'edge') setShape(d.layer, insertAt(d.layer.pts, d.seg.i, d.seg.t)); // a click on the line
     else if ((d.kind === 'move' || d.kind === 'arch') && !d.went) return;
-    else if (d.kind === 'grow') { for (const { l: x } of d.layers) if (x.type === 'text') regenerateText(x); }
+    else if (d.kind === 'arch') {
+      if (d.curve === (d.layer.curve || 0)) { env.refreshChrome(); requestDraw(); return; } // back where it was
+      archTo(d.layer, d.curve, d.end);
+    } else if (d.kind === 'grow') { for (const { l: x } of d.layers) if (x.type === 'text') regenerateText(x); }
     else if (d.kind === 'scale' && d.layer.type === 'text') regenerateText(d.layer); // its letters drawn again at the new size, so they stay sharp
     change({ now: true });
   }
@@ -690,6 +705,7 @@ export function initTools(app, env) {
 
   // → true when the key was used
   function key(e) {
+    if (e.key === 'Escape' && drag && drag.kind === 'arch') { drag = null; env.refreshChrome(); requestDraw(); return true; }
     if (app.tool === 'pen') {
       if (e.key === 'Enter') { if (!finish()) env.say('Click at least three points first'); return true; }
       if (e.key === 'Backspace' && draft && draft.length) { draft.pop(); requestDraw(); env.refreshChrome(); return true; } // with no points yet it deletes the selected layer as usual
@@ -711,6 +727,7 @@ export function initTools(app, env) {
   function cancel() { draft = null; cursor = null; drag = null; rubber = null; band = null; hover = null; stampRun = null; fillRun = null; }
 
   const hint = () => {
+    if (drag && drag.kind === 'arch' && drag.went) return 'Let go to bend it · Esc leaves it as it was';
     if (app.tool === 'hand') return 'Drag to move the sheet · wheel zooms · H or Esc puts it down';
     if (app.trimming) return 'Click panels to show it in · click again to take one out · Enter or click off the sheet when done';
     if (app.mode === 'finish') {
@@ -874,13 +891,35 @@ export function initTools(app, env) {
       ctx.strokeStyle = accent; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
     }
     const pic = app.tool === 'select' ? selPic() : null;
-    if (pic) {
+    const bendDot = (l) => { // the dot that bends it
+      const m = onScreen(archDot(l));
+      ctx.beginPath(); ctx.arc(m.x, m.y, 5, 0, Math.PI * 2); ctx.fillStyle = accent; ctx.fill(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+    };
+    if (pic && drag && drag.ghost) { // the dot is being pulled: how it will bend
+      const { layer: g, plan } = drag.ghost;
+      if (plan.pts) {
+        path(plan.pts.map(q => picPoint(g, q.x, q.y)), true);
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3.5; ctx.stroke();
+        ctx.strokeStyle = accent; ctx.lineWidth = 1.5; ctx.stroke();
+      } else {
+        const [o, x, y] = [[0, 0], [1, 0], [0, 1]].map(([u, v]) => onScreen(picPoint(g, u, v)));
+        const m = [x.x - o.x, x.y - o.y, y.x - o.x, y.y - o.y], px = 1 / (Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1); // px: one screen pixel, in the text's own units
+        ctx.save();
+        ctx.transform(...m, o.x, o.y);
+        ctx.translate(-plan.W / 2, -plan.H / 2);
+        for (const [colour, wide] of [['#ffffff', 3.5], [accent, 1.5]]) {
+          ctx.strokeStyle = colour; ctx.lineWidth = wide * px;
+          layText(ctx, plan, (str) => ctx.strokeText(str, 0, 0));
+        }
+        ctx.restore();
+      }
+      bendDot(g);
+    } else if (pic) {
       const h = turnHandle(pic);
       ctx.beginPath(); ctx.moveTo(h.top.x, h.top.y); ctx.lineTo(h.x, h.y); ctx.strokeStyle = accent; ctx.lineWidth = 1.5; ctx.stroke();
       ctx.beginPath(); ctx.arc(h.x, h.y, 5, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.strokeStyle = accent; ctx.lineWidth = 1.5; ctx.stroke();
       layerCorners(pic).forEach((q) => square(onScreen(q), 4.5, accent));
-      const m = onScreen(archDot(pic)); // the dot that bends it
-      ctx.beginPath(); ctx.arc(m.x, m.y, 5, 0, Math.PI * 2); ctx.fillStyle = accent; ctx.fill(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+      bendDot(pic);
     }
     const turnKnob = (fr) => { // the round handle that turns a shape, on a short stalk above its frame
       ctx.beginPath(); ctx.moveTo(fr.top.x, fr.top.y); ctx.lineTo(fr.turn.x, fr.turn.y); ctx.strokeStyle = accent; ctx.lineWidth = 1.5; ctx.stroke();

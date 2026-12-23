@@ -205,14 +205,28 @@ export function bendFor(length, bow, most = 180) {
   else for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (arcOf(length, m).bow < Math.abs(bow)) lo = m; else hi = m; }
   return Math.round(lo) * Math.sign(bow) || 0;
 }
-// px: a w × h picture's pixels (RGBA). k: pixels made per pixel of it.
-// → { data, w, h, arc } — arc (in the picture's own pixels, from the middle of
-// the new box): where the middle and the ends of its centre line now are, the
-// foot of its middle, and its straight length
-export function bendPixels(px, w, h, deg, k = 1) {
+// How a w × h picture lies once bent, worked out bowing up with its centre
+// line's middle at 0,0 (the other way is that turned over): its box, and arc
+// (in the picture's own pixels, from the middle of that box): where the middle
+// and the ends of its centre line now are, the foot of its middle, and its
+// straight length
+function bentBox(w, h, deg) {
   const { t, R, bow } = arcOf(w, deg), dir = Math.sign(deg);
-  // worked out bowing up, its centre line's middle at 0,0; the other way is that turned over
-  const top = -h / 2, foot = R - (R - h / 2) * Math.cos(t / 2), half = (R + h / 2) * Math.sin(t / 2), cy = (top + foot) / 2;
+  const top = -h / 2, foot = R - (R - h / 2) * Math.cos(t / 2), half = (R + h / 2) * Math.sin(t / 2), cy = (top + foot) / 2, mid = -dir * cy;
+  return { t, R, dir, top, foot, half, cy, arc: { mid, end: mid + dir * bow, foot: mid + h / 2, span: w } };
+}
+// The outline of a w × h picture bent by deg, from the middle of its new box,
+// without making the picture: → { pts, arc }
+export function bentOutline(w, h, deg) {
+  if (!deg) return { pts: [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => ({ x: x / 2, y: y / 2 })), arc: { mid: 0, end: 0, foot: h / 2, span: w } };
+  const { t, R, dir, cy, arc } = bentBox(w, h, deg), N = 32;
+  const side = (r) => Array.from({ length: N + 1 }, (_, i) => { const a = t * (i / N - 0.5); return { x: r * Math.sin(a), y: dir * (R - r * Math.cos(a) - cy) }; });
+  return { pts: [...side(R + h / 2), ...side(R - h / 2).reverse()], arc };
+}
+// px: a w × h picture's pixels (RGBA). k: pixels made per pixel of it.
+// → { data, w, h, arc } (arc: see bentBox)
+export function bendPixels(px, w, h, deg, k = 1) {
+  const { R, dir, top, foot, half, cy, arc } = bentBox(w, h, deg);
   const W = Math.max(1, Math.ceil(half * 2 * k)), H = Math.max(1, Math.ceil((foot - top) * k)), data = new Uint8ClampedArray(W * H * 4);
   for (let j = 0; j < H; j++) {
     const dy = R - (dir * (j + 0.5 - H / 2) / k + cy);
@@ -237,8 +251,7 @@ export function bendPixels(px, w, h, deg, k = 1) {
       data[o] = red / a; data[o + 1] = green / a; data[o + 2] = blue / a; data[o + 3] = a;
     }
   }
-  const mid = -dir * cy;
-  return { data, w: W, h: H, arc: { mid, end: mid + dir * bow, foot: mid + h / 2, span: w } };
+  return { data, w: W, h: H, arc };
 }
 const flatPixels = new WeakMap(); // a straight picture → its pixels, kept while it is bent
 const bentPics = new WeakMap(); // a straight picture → { curve, canvas }: the last one made, for undo and copies
@@ -319,55 +332,36 @@ export const textFont = (layer, size = 160) => `${layer.italic ? 'italic ' : ''}
 const MAX_TEXT_PX = 4096;
 export const textRes = (layer, w, h) => Math.max(1, Math.min(Math.max(Math.abs(layer.scale || 1), Math.abs(layer.scaleY ?? layer.scale ?? 1)), MAX_TEXT_PX / Math.max(w, h, 1)));
 
-// re-rasterize after any text property change, or after it is scaled; the
-// canvas is sized to the text so the layer's center (x, y) stays put
-export function regenerateText(layer) {
+// Where each piece of a text layer goes: whole lines when it is straight, each
+// letter by itself when it is curved. ctx is only measured with. → { font,
+// spacing, textAlign, outline, W, H (its box), items: [{ str, x, y, turn }]
+// (from the box's top left; turn in radians), arc (as bentBox gives) }
+export function textPlan(layer, ctx) {
   const within = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const lines = String(layer.text ?? '').split('\n');
   const size = within(layer.fontSize || 160, 40, 400);
   const outline = within(layer.outlineWidth || 0, 0, 30);
   const gap = within(layer.letterSpacing || 0, -40, 40);
-  const fontStr = textFont(layer, size);
+  const font = textFont(layer, size);
   const lineH = size * within(layer.lineSpacing || 120, 60, 300) / 100;
   const align = layer.align === 'left' || layer.align === 'right' ? layer.align : 'center'; // lines of different lengths: which side they share
   const curve = within(Number(layer.curve) || 0, -180, 180);
   const margin = Math.ceil(outline) + Math.ceil(size * 0.15); // room for the outline and for slanted letters
-  const c = document.createElement('canvas');
-  const ctx = c.getContext('2d');
-  let W, k; // the text's width, and the pixels it is drawn at per unit of its size
+  const spacing = curve ? '0px' : `${gap}px`;
+  let W, H, items; // the box, and what goes in it
   let span, bowed = 0; // its longest line, and how far that bows
-  const size2 = (w, h) => { W = w; k = textRes(layer, w, h); c.width = Math.ceil(w * k); c.height = Math.ceil(h * k); ctx.scale(k, k); };
-  const measuring = (spacing) => {
-    ctx.font = fontStr;
-    if (spacing && 'letterSpacing' in ctx) ctx.letterSpacing = spacing;
-  };
-  // the drawing settings, set once the canvas is sized (sizing clears them)
-  const pen = (spacing, textAlign) => {
-    measuring(spacing);
-    Object.assign(ctx, {
-      textAlign, textBaseline: 'middle', lineJoin: 'round',
-      fillStyle: layer.textColor || '#ffffff', strokeStyle: layer.outlineColor || '#000000',
-      lineWidth: outline * 2, // the stroke is centred on the letters' edge: half of it shows
-    });
-  };
-  const ink = (str, x, y) => {
-    if (outline > 0) ctx.strokeText(str, x, y);
-    ctx.fillText(str, x, y);
-  };
+  ctx.font = font;
+  if ('letterSpacing' in ctx) ctx.letterSpacing = spacing;
   if (!curve) {
-    measuring(`${gap}px`);
-    const widest = Math.max(1, ...lines.map(t => ctx.measureText(t).width));
-    span = widest;
-    size2(Math.ceil(widest) + margin * 2, Math.ceil(lineH * lines.length) + margin * 2);
-    pen(`${gap}px`, align);
+    span = Math.max(1, ...lines.map(t => ctx.measureText(t).width));
+    W = Math.ceil(span) + margin * 2; H = Math.ceil(lineH * lines.length) + margin * 2;
     const x = align === 'left' ? margin : align === 'right' ? W - margin : W / 2;
-    lines.forEach((line, i) => ink(line, x, margin + lineH * (i + 0.5)));
+    items = lines.map((str, i) => ({ str, x, y: margin + lineH * (i + 0.5), turn: 0 }));
   } else {
     // Each letter is placed by itself along an arc spanning `curve` degrees,
     // bowing up for a curve above 0 and down below it. The letter spacing is
     // added by hand between letters, so each letter's measured width holds.
     const arc = Math.abs(curve) * Math.PI / 180, dir = Math.sign(curve);
-    measuring(null);
     const rows = lines.map((text) => {
       const chars = [...text];
       const widths = chars.map(ch => ctx.measureText(ch).width);
@@ -382,26 +376,52 @@ export function regenerateText(layer) {
       widest = Math.max(widest, (across + size) * 2);
       deepest = Math.max(deepest, bow(R));
     }
-    size2(Math.ceil(widest) + margin * 2, Math.ceil(lineH * lines.length + deepest) + margin * 2);
+    W = Math.ceil(widest) + margin * 2; H = Math.ceil(lineH * lines.length + deepest) + margin * 2;
     span = Math.max(1, ...rows.map(r => r.length)); bowed = dir * deepest;
-    pen('0px', 'center');
-    rows.forEach(({ chars, widths, length, R }, i) => {
-      if (!chars.length) return;
+    items = rows.flatMap(({ chars, widths, length, R }, i) => {
       const y0 = margin + deepest / 2 + lineH * (i + 0.5) - dir * bow(R) / 2; // each arc centred on its line
       let along = -length / 2; // distance along the arc, from its middle
-      chars.forEach((ch, j) => {
+      return chars.map((str, j) => {
         const a = (along + widths[j] / 2) / R; // the letter's angle from the arc's middle
-        ctx.save();
-        ctx.translate(W / 2 + R * Math.sin(a), y0 + dir * R * (1 - Math.cos(a)));
-        ctx.rotate(dir * a);
-        ink(ch, 0, 0);
-        ctx.restore();
         along += widths[j] + gap;
+        return { str, x: W / 2 + R * Math.sin(a), y: y0 + dir * R * (1 - Math.cos(a)), turn: dir * a };
       });
     });
   }
+  return { font, spacing, textAlign: curve ? 'center' : align, outline, W, H, items,
+    arc: { mid: -bowed / 2, end: bowed / 2, foot: -bowed / 2 + lineH * lines.length / 2, span } };
+}
+// the pieces of a textPlan put down one by one: ink(str) draws one at 0,0
+export function layText(ctx, plan, ink) {
+  ctx.font = plan.font;
+  if ('letterSpacing' in ctx) ctx.letterSpacing = plan.spacing;
+  Object.assign(ctx, { textAlign: plan.textAlign, textBaseline: 'middle', lineJoin: 'round' });
+  for (const { str, x, y, turn } of plan.items) {
+    ctx.save();
+    ctx.translate(x, y);
+    if (turn) ctx.rotate(turn);
+    ink(str);
+    ctx.restore();
+  }
+}
+
+// re-rasterize after any text property change, or after it is scaled; the
+// canvas is sized to the text so the layer's center (x, y) stays put
+export function regenerateText(layer) {
+  const c = document.createElement('canvas'), ctx = c.getContext('2d');
+  const plan = textPlan(layer, ctx), k = textRes(layer, plan.W, plan.H); // k: the pixels it is drawn at per unit of its size
+  c.width = Math.ceil(plan.W * k); c.height = Math.ceil(plan.H * k); // (sizing clears the drawing settings)
+  ctx.scale(k, k);
+  Object.assign(ctx, {
+    fillStyle: layer.textColor || '#ffffff', strokeStyle: layer.outlineColor || '#000000',
+    lineWidth: plan.outline * 2, // the stroke is centred on the letters' edge: half of it shows
+  });
+  layText(ctx, plan, (str) => {
+    if (plan.outline > 0) ctx.strokeText(str, 0, 0);
+    ctx.fillText(str, 0, 0);
+  });
   c.res = k; // layerMatrix shrinks it back by this
-  c.arc = { mid: -bowed / 2, end: bowed / 2, foot: -bowed / 2 + lineH * lines.length / 2, span }; // as bendPixels gives for a picture
+  c.arc = plan.arc;
   layer.img = c;
   layer.src = c.toDataURL('image/png');
 }
