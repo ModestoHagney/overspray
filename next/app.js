@@ -2026,6 +2026,9 @@ const actions = {
       if (mapTools) mapTools.cancel();
       app.trimming = false;
       if (id !== 'mcentre') app.centreFor = null;
+      // Fill panel picked again while it is on: the next panel starts a new
+      // layer, so the last one is let go of and keeps its colour and finish
+      if (id === 'piece' && app.tool === 'piece') { app.sel = null; app.sels = []; app.ftarget = null; app.fmore = []; }
     }
     app.tool = id;
     if (id === 'shape') app.shapeMenu = true;

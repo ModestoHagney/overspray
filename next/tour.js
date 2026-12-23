@@ -47,7 +47,7 @@ const TUTORIALS = {
       { at: () => null, text: '<b>Open the car in iRacing.</b> In iRacing, go to My Content › My Licensed Cars, select (or search for) the car your template is for, click View Car, then click the Car Model tab. It shows the car in 3D with your paint on it. Keep it open.' },
       { at: () => document.querySelector('[data-tool="piece"]'),
         text: '<b>Fill panel (G).</b> Pick it, then click a panel on the sheet.',
-        start: () => { toPaint(); layers = app.doc.layers.length; }, done: () => app.doc.layers.length > layers },
+        start: () => { toPaint(); pick('select', app)(); layers = app.doc.layers.length; }, done: () => app.doc.layers.length > layers },
       { at: () => $('btn-live'), text: '<b>Look at the car in iRacing.</b> The panel you filled should now be painted. Every change you make goes to the car like this while Live is on.' },
       { at: () => null, text: '<b>You are set up.</b> Hover any button to see what it does, and F1 lists the keys.' },
     ];
@@ -61,7 +61,7 @@ const TUTORIALS = {
     { at: withOpts('stamp'), start: pick('stamp', app), text: '<b>Stamp (S).</b> Pick a shape and a size beside the tool, then each click drops another copy, all the same size. The copies go in one Stamps layer, so they move and change colour together.' },
     { at: tool('text'), start: pick('text', app), text: '<b>Text (T).</b> Click where the text goes, then type. The font is in Properties.' },
     { at: tool('image'), text: '<b>Library.</b> Logos, pictures and the shapes you have saved. The Library tutorial shows it.' },
-    { at: tool('piece'), start: () => { if (app.doc.template) pick('piece', app)(); }, text: '<b>Fill panel (G).</b> Click a panel to fill it. Shift+click adds another panel to the same layer.' + NEEDS },
+    { at: tool('piece'), start: () => { if (app.doc.template) pick('piece', app)(); }, text: '<b>Fill panel (G).</b> Click a panel to fill it. The next panels you click join the same layer. Press G again to start a new one.' + NEEDS },
     { at: tool('cargrad'), text: '<b>Car gradient.</b> A fade along the whole car, matching on both sides.' + NEEDS },
     { at: tool('extras'), text: '<b>Car extras.</b> The pit box, colour squares and pitboard. iRacing colours these from small squares on the sheet.' + NEEDS },
     { at: () => $('c-pick'), start: doThen(toPaint, pick('select', app)), text: '<b>Colour.</b> Click the box to pick a colour for what is selected. The dots under it are colours already in this livery: click one to use it again.' },
@@ -86,7 +86,7 @@ const TUTORIALS = {
       { at: tool('mcentre'), start: toMap, text: '<b>Centreline.</b> For a panel that crosses the middle, like the bonnet or roof. Click two matching corners, one each side.' },
       { at: tool('mlink'), start: toMap, text: '<b>Link edges.</b> Where two panels meet on the car, so paint carries across. Click an edge, then the edge it meets on the other panel. Drag an end to fine-tune it.' },
       { at: () => q('[data-mode="paint"]'), text: '<b>Paint tab.</b> Now see what the map does.', done: () => app.mode === 'paint' },
-      { at: tool('piece'), start: () => { toPaint(); layers = app.doc.layers.length; }, text: '<b>Fill panel (G).</b> Pick it, then click a panel that has a twin, so there is something to mirror.', done: () => app.doc.layers.length > layers },
+      { at: tool('piece'), start: () => { toPaint(); pick('select', app)(); layers = app.doc.layers.length; }, text: '<b>Fill panel (G).</b> Pick it, then click a panel that has a twin, so there is something to mirror.', done: () => app.doc.layers.length > layers },
       { at: () => shown(q('.panel [data-act="mirror"]'), q('[data-panel="props"]')), start: toPaint, text: '<b>Mirrored (Ctrl+M).</b> Press it in Properties. The panel you filled gets painted on its twin too, or across the centreline.' },
       { at: () => null, text: '<b>That is maps.</b> Share map… sends yours to the shared library, so the next person with this car can use it.' },
     ];

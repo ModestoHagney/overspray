@@ -9,7 +9,7 @@
 // shapes; a selected one resizes by its corners). Band tool: a start and an
 // end make a straight stripe of a set width, as an ordinary editable shape.
 // Fill a panel: click a panel and it becomes a shape with that panel's
-// outline. Trimming (a state of the Select tool): click panels to choose the
+// outline; the panels clicked after it join the same shape. Trimming (a state of the Select tool): click panels to choose the
 // windows the selected layer shows through.
 // In Finish mode the same tools draw *areas*: shapes that paint nothing and
 // only carry a finish. There, only areas can be moved or reshaped; a click on
@@ -219,18 +219,22 @@ export function initTools(app, env) {
   let rubber = null;   // ready-made shape being dragged out: { a, b } doc points
   let band = null;     // band being placed: { a, b, pressed }
   let hover = null;    // the panel under the pointer, while a panel is being picked
+  let fillRun = null;  // the layer Fill panel is adding to: its id
 
   // Fill a panel: the panel's outline as a shape, a hair over the edge so no
   // bare line shows where the sim blends across panel edges
-  // Shift: the panel joins the selected shape instead, so several panels make one layer
+  // The panels clicked after it join the same layer, until the tool is picked
+  // again or another one is (cancel), or something else is selected.
+  // Shift: the panel joins whichever shape is selected
   function fillPanel(p, e) {
     const r = pieceAt(app.doc.regionMap, p.x, p.y);
     if (!r) { env.say(app.doc.regionMap ? 'Click inside a panel' : 'Open a blank template first'); return; }
     const pts = growOutline(regionOutline(r), 2).map(q => ({ x: Math.round(q.x * 10) / 10, y: Math.round(q.y * 10) / 10 }));
-    const into = e.shiftKey && selShape();
+    const sel = selShape(), into = sel && (e.shiftKey || sel.id === fillRun) ? sel : null;
+    if (into && !e.shiftKey && contains(into.pts, p.x, p.y)) { env.say('That panel is already in this layer. For a new layer, pick Fill panel again (G).'); return; }
     if (into) {
       setShape(into, joined([into.pts, pts]));
-      into.name += ' + ' + r.name;
+      if (!into.specOnly) into.name += ' + ' + r.name; // an area keeps its number
       change({ now: true });
       return;
     }
@@ -240,7 +244,7 @@ export function initTools(app, env) {
     setShape(layer, pts);
     env.created(layer);
     app.doc.layers.push(layer);
-    app.sel = layer.id; // the tool stays armed: click the next panel
+    app.sel = fillRun = layer.id; // the tool stays armed: click the next panel
     change({ now: true });
   }
   // Trim: each click adds the panel under it as a window, or takes it out again
@@ -672,19 +676,19 @@ export function initTools(app, env) {
     return false;
   }
 
-  function cancel() { draft = null; cursor = null; drag = null; rubber = null; band = null; hover = null; stampRun = null; }
+  function cancel() { draft = null; cursor = null; drag = null; rubber = null; band = null; hover = null; stampRun = null; fillRun = null; }
 
   const hint = () => {
     if (app.tool === 'hand') return 'Drag to move the sheet · wheel zooms · H or Esc puts it down';
     if (app.trimming) return 'Click panels to show it in · click again to take one out · Enter or click off the sheet when done';
     if (app.mode === 'finish') {
-      if (app.tool === 'piece') return 'Click a panel to give the whole panel a finish';
+      if (app.tool === 'piece') return 'Click panels to give them a finish · they share one area · G starts a new one';
       if (app.tool === 'pen') return draft && draft.length ? 'Enter to finish the area · Backspace undoes a point' : 'Click points round the area · Shift holds 45°';
       if (app.tool === 'shape') return 'Drag out the area';
       if (selLayer() && selLayer().specOnly) return 'Drag the area to move it · Delete removes it';
       return 'Click a colour or a layer on the sheet, or pick one from the list';
     }
-    if (app.tool === 'piece') return 'Click a panel to fill it';
+    if (app.tool === 'piece') return 'Click panels to fill them · they share one layer · G starts a new one';
     if (app.tool === 'text') return 'Click where the text goes';
     if (app.tool === 'select' && selRepAim() && !selFade()) return 'Drag the two dots: the copies fade or shrink to nothing as far from the ring as the dot is · Shift holds 45°';
     if (app.tool === 'select' && selFade()) return fadeMates().length > 1 ? 'Drag the two dots to aim the fade for all of them · Shift holds 45°' : 'Drag the two dots to aim the fade · Shift holds 45°';

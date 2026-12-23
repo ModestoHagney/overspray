@@ -97,7 +97,7 @@ const TOOLS = [
   ['stamp', 'Stamp (S)'],
   ['text', 'Text (T)'],
   ['image', 'Library'],
-  ['piece', 'Fill panel (G). Shift+click adds to the same layer'],
+  ['piece', 'Fill panel (G). Panels you click share a layer. Pick it again for a new one'],
   ['cargrad', 'Car gradient'],
   ['extras', 'Car extras: pit box, colour squares, pitboard'],
 ];
@@ -107,7 +107,7 @@ const FINISH_TOOLS = [
   ['hand', 'Hand (H)'],
   ['pen', 'Draw an area (P)'],
   ['shape', 'Area from a shape (U)'],
-  ['piece', 'A whole panel (G). Shift+click adds to the same area'],
+  ['piece', 'A whole panel (G). Panels you click share an area. Pick it again for a new one'],
 ];
 // tools and Properties controls that need the template's panels: greyed out without one
 const NEEDS = 'Open a blank template first';
