@@ -525,6 +525,16 @@ test('carriedOnto goes on to the panels beyond, only while something lands there
   assert.deepEqual(onto({ x0: 700, y0: 700, x1: 750, y1: 750 }), []); // not over any edge
 });
 
+test('carriedOnto goes past the first panel only over an edge the layer paints', () => {
+  const map = cornered([{ a: { region: 'roof', from: { x: 600, y: 0 }, to: { x: 600, y: 400 } }, b: { region: 'far', from: { x: 400, y: 0 }, to: { x: 400, y: 400 } } }]);
+  const side = regionById(map, 'side'), all = { x0: -1e6, y0: -1e6, x1: 1e6, y1: 1e6 }, asked = [];
+  const onto = (touches) => [...new Set(carriedOnto(map, side, all, false, touches).map(p => p.to.id))];
+  assert.deepEqual(onto((spots) => { asked.push(spots); return false; }), ['roof']); // the first is never asked about
+  assert.deepEqual(onto(() => true), ['roof', 'far']);
+  const { back } = seamField(map, map.links[0], 'a'), at = back({ x: 600, y: 200 });
+  assert.ok(asked[0].some(p => Math.hypot(p.x - at.x, p.y - at.y) < 3)); // the edge, as it lies beside the layer's own panel
+});
+
 // ---------------------------------------------------------------- centerline
 
 test('centerLine runs square to the twin corners through their midpoint, spanning the region', () => {

@@ -1039,8 +1039,11 @@ function fieldOf(map, link, side) {
 // and on the panels those lead to in turn: → [{ to, m, strip }] (to: the panel;
 // m, strip: as carryPieces gives). box: where the layer lies. A panel is
 // reached once, by the fewest links and then the longest, and the way stops at
-// a panel nothing lands on.
-export function carriedOnto(map, home, box, rough = false) {
+// a panel nothing lands on. touches(spots): whether the layer paints any of
+// those spots beside its own panel. Past the first panel it must paint the next
+// edge itself to go over it: big letters on a roof, carried onto the side, left
+// loose bits on the bonnet that no letter led to.
+export function carriedOnto(map, home, box, rough = false, touches = null) {
   const done = new Set([home.id]), out = [];
   let ring = [{ id: home.id, back: (p) => p, past: () => Infinity }];
   while (ring.length) {
@@ -1050,6 +1053,7 @@ export function carriedOnto(map, home, box, rough = false) {
     for (const { from, link, side, id } of ways.sort((p, q) => q.len - p.len)) {
       const f = !done.has(id) && fieldOf(map, link, side);
       if (!f) continue;
+      if (touches && from.id !== home.id && !touches(linkPoints(map, link, side, 0, 1, 3).filter(p => from.past(p) > 0).map(from.back))) continue;
       const step = { id, back: (p) => from.back(f.back(p)), past: (p) => Math.min(f.depth(p) + 4, from.past(f.back(p))) };
       const to = regionById(map, id), pieces = carryPieces({ ...step, to }, box, rough);
       if (!pieces.length) continue; // another edge may still bring something here

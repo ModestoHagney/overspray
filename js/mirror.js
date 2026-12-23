@@ -5,7 +5,7 @@
 // (It began as the original screen's mirrorLayerCopy, with free shapes added,
 // which mirror point by point.)
 
-import { isRegionLayer, clipPolys, newId, repeatAxes, repeatOffsets, layerCorners } from './engine.js';
+import { isRegionLayer, clipPolys, paintsAny, newId, repeatAxes, repeatOffsets, layerCorners } from './engine.js';
 import { contains } from './shapes.js';
 import { MIRROR_KINDS, regionAt, regionById, centerLine, mirrorAcross, mirrorPointKind, guessMirrorKind, trimShape, regionOutline, growOutline, carriedOnto, placeMatrix, carLineEnds, carLinesWithTwins } from './regions.js';
 
@@ -128,9 +128,14 @@ export function withSeams(doc, rough = false) {
     const own = clipPolys(l).length ? l : { ...l, clip: trimTo(s.home), clipAt: null };
     layers.push(own);
     const box = reachOf(l);
+    // Text and pictures only: a shape is one solid piece, and a Repeat is meant
+    // to go on past the gaps between its copies.
+    // ponytail: a gap between two letters lying just on that edge stops the ones
+    // after it; telling a gap from an end would need the letters joined up first.
+    const touches = isRegionLayer(l) || l.repeat ? null : (spots) => paintsAny(l, spots);
     s.homes.forEach((home, i) => {
       const only = s.homes.length > 1 ? trimTo(home)[0] : null, of = {}; // one for all of these pieces
-      carriedOnto(map, home, box, rough).forEach(({ to, m, strip }, j) => {
+      carriedOnto(map, home, box, rough, touches).forEach(({ to, m, strip }, j) => {
         layers.push({ ...own, id: `${l.id}~s${i}.${j}`, continues: false, carry: { ...m, clip: trimTo(to), strip, from: only, of } });
       });
     });
