@@ -228,7 +228,14 @@ function tintedImage(img, colour) {
 const withTints = (doc) => (doc.layers.some(l => l.type === 'image' && l.color && l.img)
   ? { ...doc, layers: doc.layers.map(l => (l.type === 'image' && l.color && l.img ? { ...l, img: tintedImage(l.img, l.color) } : l)) }
   : doc);
-const shown = (rough = false) => withSeams(withMirrors(withTints(withFinishes(app.doc))), rough);
+// rough: for a drag. What is being dragged goes without its shadow until it is
+// let go: blurring one afresh takes longer than all the rest of a frame.
+const shown = (rough = false) => withSeams(withMirrors(withTints(withFinishes(rough ? sansShadows(app.doc) : app.doc))), rough);
+function sansShadows(doc) {
+  const ids = tools ? tools.dragged() : new Set();
+  const drop = (l) => ids.has(l.id) && l.fx && l.fx.shadow > 0;
+  return doc.layers.some(drop) ? { ...doc, layers: doc.layers.map(l => (drop(l) ? { ...l, fx: null } : l)) } : doc;
+}
 // The livery without the "on car" layers (the map, the exclusion zone, the kit's
 // decals and boxes): those go to the car only while Live is on, so a look in
 // the sim never ends up in a save or an export, and nothing has to be switched off first
