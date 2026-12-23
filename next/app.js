@@ -9,7 +9,7 @@
 
 import {
   SIZE, GOOGLE_FONTS, createDoc, renderPaint, renderSpec, seeThroughMask, seeThroughView, buildDragCache, renderPaintWithDrag,
-  serializeDoc, deserializeDoc, regenerateText, textFont, TEXT_FONTS, layerCorners, layerMatrix, newId,
+  serializeDoc, deserializeDoc, regenerateText, bendPicture, textFont, TEXT_FONTS, layerCorners, layerMatrix, newId,
   createTextLayer, createImageLayer, createFillLayer, loadImage, registerCustomFont, paintLayers,
   MATERIALS, fadeStyleOf, cleanCredits, cleanRepeat, readPalettes,
 } from '../js/engine.js';
@@ -221,6 +221,7 @@ function tintedImage(img, colour) {
   ctx.globalCompositeOperation = 'source-in';
   ctx.fillStyle = colour;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
+  canvas.res = img.res; // a picture being bent is drawn small
   tinted.set(img, { colour, canvas });
   return canvas;
 }
@@ -485,8 +486,11 @@ function resetHistory() {
 let held = false;
 window.addEventListener('pointerdown', () => { held = true; }, true);
 for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, () => { held = false; }, true);
+// a picture bent by a drag was made small to keep up: made again in full once it is let go
+const sharpen = () => { for (const l of app.doc.layers) if (l.img && l.img.rough) bendPicture(l); };
 function settle() {
   if (held) { quickTimer = setTimeout(settle, 160); return; }
+  sharpen();
   quick = false; dirty = true; requestDraw();
 }
 // layers added while the pitboard is picked are trimmed to it
@@ -510,7 +514,7 @@ function change({ panels = true, now = false } = {}) {
   oneSparkle(app.doc); // a layer pasted or brought in with another sparkle takes the livery's
   clearTimeout(quickTimer);
   quick = !panels && !now; // a drag, a slider, a nudge: more of the same is coming
-  if (quick) quickTimer = setTimeout(settle, 160);
+  if (quick) quickTimer = setTimeout(settle, 160); else sharpen();
   dirty = true;
   liveWantPaint(); // noted now: the save fires a moment later, perhaps from another tab
   if (app.board) onBoard();
@@ -2416,7 +2420,7 @@ const actions = {
         if (key === 'text') l.name = String(value).split('\n')[0].trim().slice(0, 24) || 'Text';
         regenerateText(l);
         if (key === 'fontWeight' || key === 'italic') ensureDocFonts(); // that face of the font may still have to be fetched
-      }
+      } else if (l.type === 'image' && key === 'curve') bendPicture(l, true);
     }
     change({ panels: false });
   },
@@ -2904,6 +2908,7 @@ const actions = {
     let src = whole;
     if (off.size) { g.putImageData(new ImageData(withoutParts(px, parts, off), c.width, c.height), 0, 0); src = c.toDataURL('image/png'); }
     l.img = await loadImage(src); l.src = src;
+    l.flat = null; bendPicture(l); // the new picture, bent as the old one was
     l.whole = off.size ? whole : undefined;
     l.off = off.size ? [...off].map((p) => parts.list[p].seed) : undefined;
     change({ now: true });
