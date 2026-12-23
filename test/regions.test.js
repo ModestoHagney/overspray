@@ -506,6 +506,17 @@ test('carriedOnto shows each spot once round a tight corner, joined up, and as d
   }
 });
 
+test('carriedOnto follows a panel or link changed since it was last asked', () => {
+  const map = cornered(), side = regionById(map, 'side'), all = { x0: -1e6, y0: -1e6, x1: 1e6, y1: 1e6 };
+  const at = () => { const { m } = carriedOnto(map, side, all).find(p => pointInPolygon(p.strip, 701, 201)); return [m.a, m.b, m.c, m.d, m.e, m.f].map(n => Math.round(n * 100) / 100); };
+  const was = at();
+  assert.deepEqual(at(), was);
+  map.links[0].a.to = { x: 900, y: 600 };
+  const now = at();
+  assert.notDeepEqual(now, was);
+  assert.deepEqual(now, (() => { const link = map.links[0]; map.links[0] = structuredClone(link); return at(); })()); // as when worked out afresh
+});
+
 test('carriedOnto goes on to the panels beyond, only while something lands there', () => {
   const map = cornered([{ a: { region: 'roof', from: { x: 600, y: 0 }, to: { x: 600, y: 400 } }, b: { region: 'far', from: { x: 400, y: 0 }, to: { x: 400, y: 400 } } }]);
   const side = regionById(map, 'side'), onto = (box) => [...new Set(carriedOnto(map, side, box).map(p => p.to.id))];
