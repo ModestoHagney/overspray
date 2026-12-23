@@ -34,7 +34,7 @@ import { finishSpec, finishList, withFinishes, setRule, clearRule, ruleFor, laye
 import { initMap, syncGuide, guideLayer, guideParts, pairList, setGuidePink, GUIDE } from './map.js';
 import { initCarGradient } from './cargrad.js';
 import { startTour } from './tour.js';
-import { mirrorLayer, mirrorImage, withMirrors, withSeams, seamsOf } from '../js/mirror.js';
+import { mirrorLayer, mirrorImage, withMirrors, withSeams, seamsOf, seamBase } from '../js/mirror.js';
 import { pointInPolygon, regionOutline, parseRegionMap, mapFit, regionById, renameRegion, setMirror, addTwins, setMirrorKind, MIRROR_NAMES } from '../js/regions.js';
 
 // what needs the template's panels says so, greyed out, until one is loaded
@@ -228,7 +228,7 @@ function tintedImage(img, colour) {
 const withTints = (doc) => (doc.layers.some(l => l.type === 'image' && l.color && l.img)
   ? { ...doc, layers: doc.layers.map(l => (l.type === 'image' && l.color && l.img ? { ...l, img: tintedImage(l.img, l.color) } : l)) }
   : doc);
-const shown = () => withSeams(withMirrors(withTints(withFinishes(app.doc))));
+const shown = (rough = false) => withSeams(withMirrors(withTints(withFinishes(app.doc))), rough);
 // The livery without the "on car" layers (the map, the exclusion zone, the kit's
 // decals and boxes): those go to the car only while Live is on, so a look in
 // the sim never ends up in a save or an export, and nothing has to be switched off first
@@ -272,8 +272,14 @@ let accurate = false; // whether `composite` was made the accurate way
 let sansGuide = false; // whether `composite` was made without the guide layer
 // on the Map tab the sheet draws the map itself, so the guide (a picture of it, for the car) stays off the sheet
 const wantSansGuide = () => app.mode === 'map' && !!guideLayer(app.doc);
+// A Continues layer's carried pieces are left out: how many there are changes
+// as it moves, and they follow from the layer itself and the map.
+function sumUp(doc) {
+  const own = doc.layers.filter(l => !(l.carry && l.carry.strip)), map = own.length < doc.layers.length ? doc.regionMap : null;
+  return { ids: own.map(l => l.id), sigs: own.map(layerSig), base: baseSig(doc) + (map ? JSON.stringify([map.regions, map.links]) : '') };
+}
 function picture(wantAccurate) {
-  let doc = shown();
+  let doc = shown(!wantAccurate);
   sansGuide = wantSansGuide();
   if (sansGuide) { const g = guideLayer(doc); doc = { ...doc, layers: doc.layers.filter(l => l !== g) }; }
   dirty = false;
@@ -281,19 +287,19 @@ function picture(wantAccurate) {
   accurate = wantAccurate;
   if (wantAccurate) {
     kept = null;
-    seen = { sigs: doc.layers.map(layerSig), base: baseSig(doc) };
+    seen = sumUp(doc);
     composite = renderPaint(doc, { linearEdges: true });
     return;
   }
-  const sigs = doc.layers.map(layerSig), base = baseSig(doc);
+  const { ids, sigs, base } = sumUp(doc);
   const still = (was) => was && was.base === base && was.sigs.length === sigs.length;
-  if (still(kept) && !sigs.some((sig, i) => sig !== kept.sigs[i] && !kept.cache.movingIds.has(doc.layers[i].id))) {
+  if (still(kept) && !sigs.some((sig, i) => sig !== kept.sigs[i] && !kept.cache.movingIds.has(ids[i]))) {
     composite = renderPaintWithDrag(doc, kept.cache); // only what is moving has changed
     return;
   }
   const moving = new Set();
-  if (still(seen)) sigs.forEach((sig, i) => { if (sig !== seen.sigs[i]) moving.add(doc.layers[i].id); });
-  const cache = moving.size ? buildDragCache(doc, moving) : null; // null: they are not next to each other in the stack, or something blends over them
+  if (still(seen)) sigs.forEach((sig, i) => { if (sig !== seen.sigs[i]) moving.add(ids[i]); });
+  const cache = moving.size ? buildDragCache(doc, { has: (id) => moving.has(seamBase(id)) }) : null; // null: they are not next to each other in the stack, or something blends over them
   kept = cache ? { cache, sigs, base } : null;
   seen = { sigs, base };
   composite = cache ? renderPaintWithDrag(doc, cache) : renderPaint(doc, { linearEdges: false });

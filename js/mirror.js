@@ -5,9 +5,9 @@
 // (It began as the original screen's mirrorLayerCopy, with free shapes added,
 // which mirror point by point.)
 
-import { isRegionLayer, clipPolys, newId, repeatAxes, repeatOffsets } from './engine.js';
+import { isRegionLayer, clipPolys, newId, repeatAxes, repeatOffsets, layerCorners } from './engine.js';
 import { contains } from './shapes.js';
-import { MIRROR_KINDS, regionAt, regionById, centerLine, mirrorAcross, mirrorPointKind, guessMirrorKind, trimShape, regionOutline, growOutline, seamPieces, placeMatrix, carLineEnds, carLinesWithTwins } from './regions.js';
+import { MIRROR_KINDS, regionAt, regionById, centerLine, mirrorAcross, mirrorPointKind, guessMirrorKind, trimShape, regionOutline, growOutline, carriedOnto, placeMatrix, carLineEnds, carLinesWithTwins } from './regions.js';
 
 // the piece (not one of the kit's number / sponsor zones) at a point
 export const pieceAt = (map, x, y) => (map ? regionAt({ regions: map.regions.filter(r => !r.kind) }, x, y) : null);
@@ -90,36 +90,54 @@ export function seamsOf(map, layer) {
   return { home, homes, links, places };
 }
 
+// The box round all a layer paints, its copies and shadow too, off the sheet
+// as well as on it.
+function reachOf(l) {
+  try {
+    const cs = layerCorners(l), xs = cs.map(q => q.x), ys = cs.map(q => q.y);
+    let x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys), pad = l.fx && l.fx.shadow > 0 ? 200 : 4;
+    if (l.repeat) {
+      const { cx, cy, list } = repeatOffsets(l);
+      pad += Math.hypot(x1 - x0, y1 - y0) * 1.5; // a copy at any turn, Random size and all
+      for (const o of list) { x0 = Math.min(x0, cx + o.x); y0 = Math.min(y0, cy + o.y); x1 = Math.max(x1, cx + o.x); y1 = Math.max(y1, cy + o.y); }
+    }
+    if (![x0, y0, x1, y1].every(Number.isFinite)) throw new Error('no box');
+    return { x0: x0 - pad, y0: y0 - pad, x1: x1 + pad, y1: y1 + pad };
+  } catch { return { x0: -Infinity, y0: -Infinity, x1: Infinity, y1: Infinity }; }
+}
+
+// which layer one painted by withSeams came from
+export const seamBase = (id) => String(id).replace(/~[sp]\d+(\.\d+)?$/, '');
+
 // The doc as it is painted: a Continues layer is trimmed to its own panel and
-// followed by carried copies for each linked edge of that panel (one for each
-// short stretch of it, see seamPieces), each trimmed to the panel across that
-// edge and to its stretch's strip. (A copy that nothing reaches is
-// simply trimmed away.) On several panels, each carried copy takes only the
-// copies standing on the panel whose edge it crosses (carry.from), so one
-// panel's copies are not carried over another panel's edge.
-// ponytail: the copy's shadow offset is carried too, so it points another
-// way on a turned panel; work it out separately if that shows.
-export function withSeams(doc) {
+// followed by carried copies for the panels its edges lead to (many small
+// flat pieces for each, see carriedOnto), each trimmed to that panel and to
+// its own square of it. On several panels, each carried copy takes only the
+// copies standing on the panel it comes from (carry.from), so one panel's
+// copies are not carried over another panel's edge. rough: fewer, looser
+// pieces, for a drag.
+// A shadow is carried along with its layer (carry.of, see the engine's shadowed).
+export function withSeams(doc, rough = false) {
   doc = withCarLines(doc);
   if (!doc.regionMap || !doc.layers.some(l => l.continues)) return doc;
   const map = doc.regionMap, layers = [];
-  const trimTo = (r) => [growOutline(regionOutline(r), 3)];
+  const trims = new Map(), trimTo = (r) => { if (!trims.has(r)) trims.set(r, [growOutline(regionOutline(r), 3)]); return trims.get(r); };
   for (const l of doc.layers) {
     const s = l.continues && seamsOf(map, l);
-    if (!s || s.error) { layers.push(l); continue; }
+    if (!s || s.error || l.visible === false) { layers.push(l); continue; }
     const own = clipPolys(l).length ? l : { ...l, clip: trimTo(s.home), clipAt: null };
     layers.push(own);
-    s.links.forEach(({ link, side, from }, i) => {
-      const to = regionById(map, link[side === 'a' ? 'b' : 'a'].region);
-      const only = s.homes.length > 1 ? trimTo(from)[0] : null;
-      seamPieces(map, link, side).forEach(({ m, strip }, j) => {
-        layers.push({ ...own, id: `${l.id}~s${i}.${j}`, continues: false, carry: { ...m, clip: trimTo(to), strip, from: only } });
+    const box = reachOf(l);
+    s.homes.forEach((home, i) => {
+      const only = s.homes.length > 1 ? trimTo(home)[0] : null, of = {}; // one for all of these pieces
+      carriedOnto(map, home, box, rough).forEach(({ to, m, strip }, j) => {
+        layers.push({ ...own, id: `${l.id}~s${i}.${j}`, continues: false, carry: { ...m, clip: trimTo(to), strip, from: only, of } });
       });
     });
     // a placed piece shows whatever is under its spot on the car, the whole of it
     s.places.forEach(({ place, from }, i) => {
       const m = placeMatrix(place);
-      if (m) layers.push({ ...own, id: `${l.id}~p${i}`, continues: false, carry: { ...m, clip: trimTo(regionById(map, place.piece.region)), from: s.homes.length > 1 ? trimTo(from)[0] : null } });
+      if (m) layers.push({ ...own, id: `${l.id}~p${i}`, continues: false, carry: { ...m, clip: trimTo(regionById(map, place.piece.region)), from: s.homes.length > 1 ? trimTo(from)[0] : null, of: {} } });
     });
   }
   return { ...doc, layers };
