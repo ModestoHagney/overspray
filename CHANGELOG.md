@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.11.1 (24 Dec 2026)
+
+### Fixed
+- Continue across edges keeps text and pictures whole around tight curves. Letters are no longer cut or doubled, and artwork isn't cut off part way across the next panel. It can also carry on to the panels after that, where it reaches their edges.
+- Dragging with Continue across edges on is much smoother, most of all on computers with a graphics card.
+- Dragging or bending text and pictures that have a shadow is smoother. The shadow hides while you move them and comes back when you let go.
+- With Continue across edges on, a shadow now falls in the right place on the next panel.
+- The box around curved text fits closely, without the empty space at each end.
+
 ## v0.11.0 (23 Dec 2026)
 
 ### New
