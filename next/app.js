@@ -8,7 +8,7 @@
 // finishes by colour, by layer, or by a drawn area.
 
 import {
-  SIZE, GOOGLE_FONTS, createDoc, renderPaint, renderSpec, seeThroughMask, seeThroughView, buildDragCache, renderPaintWithDrag,
+  SIZE, NEAR, GOOGLE_FONTS, createDoc, renderPaint, renderSpec, seeThroughMask, seeThroughView, buildDragCache, renderPaintWithDrag,
   serializeDoc, deserializeDoc, regenerateText, bendPicture, textFont, TEXT_FONTS, layerCorners, layerMatrix, newId,
   createTextLayer, createImageLayer, createFillLayer, loadImage, registerCustomFont, paintLayers,
   MATERIALS, fadeStyleOf, cleanCredits, cleanRepeat, readPalettes,
@@ -216,7 +216,7 @@ function tintedImage(img, colour) {
   if (had && had.colour === colour) return had.canvas;
   const canvas = document.createElement('canvas');
   canvas.width = img.naturalWidth || img.width; canvas.height = img.naturalHeight || img.height;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', NEAR);
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
   ctx.globalCompositeOperation = 'source-in';
   ctx.fillStyle = colour;

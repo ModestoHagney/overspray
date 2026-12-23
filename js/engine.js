@@ -253,6 +253,10 @@ export function bendPixels(px, w, h, deg, k = 1) {
   }
   return { data, w: W, h: H, arc };
 }
+// For every canvas that is drawn onto the sheet: kept in main memory, where the
+// sheet is. One on the graphics card is fetched across for each piece of a
+// Continues layer, which made a drag crawl on a computer with such a card.
+export const NEAR = { willReadFrequently: true };
 const flatPixels = new WeakMap(); // a straight picture → its pixels, kept while it is bent
 const bentPics = new WeakMap(); // a straight picture → { curve, canvas }: the last one made, for undo and copies
 // A picture layer's img made again after its curve (or its picture) changes.
@@ -273,7 +277,7 @@ export function bendPicture(layer, rough = false) {
   const k = rough ? Math.min(1, 500 / Math.max(w, h)) : 1, made = bendPixels(flatPixels.get(flat), w, h, curve, k);
   const canvas = document.createElement('canvas');
   canvas.width = made.w; canvas.height = made.h;
-  canvas.getContext('2d').putImageData(new ImageData(made.data, made.w, made.h), 0, 0);
+  canvas.getContext('2d', NEAR).putImageData(new ImageData(made.data, made.w, made.h), 0, 0);
   Object.assign(canvas, { res: k, arc: made.arc, rough: k < 1 });
   if (k === 1) bentPics.set(flat, { curve, canvas });
   layer.img = canvas;
@@ -408,7 +412,7 @@ export function layText(ctx, plan, ink) {
 // re-rasterize after any text property change, or after it is scaled; the
 // canvas is sized to the text so the layer's center (x, y) stays put
 export function regenerateText(layer) {
-  const c = document.createElement('canvas'), ctx = c.getContext('2d');
+  const c = document.createElement('canvas'), ctx = c.getContext('2d', NEAR);
   const plan = textPlan(layer, ctx), k = textRes(layer, plan.W, plan.H); // k: the pixels it is drawn at per unit of its size
   c.width = Math.ceil(plan.W * k); c.height = Math.ceil(plan.H * k); // (sizing clears the drawing settings)
   ctx.scale(k, k);
@@ -762,7 +766,7 @@ function lookOf(layer, colour, shape, cx, cy, size) {
       else { // a picture: its outline filled with the colour
         const c = document.createElement('canvas');
         c.width = layer.img.width; c.height = layer.img.height;
-        const g = c.getContext('2d');
+        const g = c.getContext('2d', NEAR);
         g.drawImage(layer.img, 0, 0);
         g.globalCompositeOperation = 'source-in';
         g.fillStyle = colour;
@@ -973,7 +977,7 @@ export function drawLayer(ctx, layer, forSpec = false) {
     // the layer is drawn once into a buffer; drawn fully off-canvas from
     // there, only its shadow lands in view, beneath the layer itself
     fxScratch ??= sheet();
-    const buf = fxScratch.getContext('2d');
+    const buf = fxScratch.getContext('2d', NEAR);
     buf.clearRect(0, 0, SIZE, SIZE);
     drawCopies(buf, layer); // not culled: a copy just outside the trim can cast its shadow inside
     // drawn from the buffer a whole sheet off to the left, with the shadow
