@@ -4,7 +4,7 @@
 
 import { pieces, hue, pairList, PAIR_COLOURS } from './map.js';
 import { SHAPES, PLAIN_SHAPES, roundedOf, plainOf, hollowOf, hollowed, softened, boxOutline, aspect, hasInner } from '../js/shapes.js';
-import { TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops, strayExtras } from '../js/engine.js';
+import { TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops, strayExtras, mostBend } from '../js/engine.js';
 import { FINISHES, finishName, finishLabel, finishList, layerColour, isArea, readFinish, presetOf } from '../js/finish.js';
 import { MIRROR_NAMES } from '../js/regions.js';
 import { renderTile } from './preview.js';
@@ -133,6 +133,8 @@ const slider = (id, min, max, v, label, title = '') => {
   return `<div class="fillbar" style="--p:${((n - min) / (max - min)) * 100}%"${title ? ` title="${title}"` : ''}><input id="${id}" type="range" min="${min}" max="${max}" value="${n}" aria-label="${label}">` +
     `<span class="bname">${label}</span><input class="nbox" data-for="${id}" type="number" min="${min}" max="${max}" step="1" value="${n}" aria-label="${label}: exact value" tabindex="-1"></div>`;
 };
+// a picture's Curve, as far as one of its shape can bend
+const curveSlider = (l) => { const f = l.flat || l.img, m = f ? mostBend(f.naturalWidth || f.width, f.naturalHeight || f.height) : 180; return slider('f-curve', -m, m, l.curve || 0, 'Curve', 'Or pull the blue dot under it on the sheet'); };
 const hexOf = (v) => (/^#?[0-9a-f]{6}$/i.test(String(v).trim()) ? '#' + String(v).trim().replace('#', '').toLowerCase() : null);
 
 export function initUI(app, actions, version) {
@@ -528,10 +530,11 @@ export function initUI(app, actions, version) {
       (!isText ? '' :
       `<div class="with">${slider('f-outlineWidth', 0, 30, l.outlineWidth || 0, 'Outline')}<input id="f-outlineColor" type="color" value="${esc(hexOf(l.outlineColor || '') || '#000000')}" aria-label="Outline colour"></div>` +
       slider('f-letterSpacing', -40, 40, l.letterSpacing || 0, 'Spacing') +
-      slider('f-curve', -180, 180, l.curve || 0, 'Curve') +
+      slider('f-curve', -180, 180, l.curve || 0, 'Curve', 'Or pull the blue dot under it on the sheet') +
       (!lined ? '' : slider('f-lineSpacing', 60, 300, l.lineSpacing || 120, 'Line spacing') +
         field('Lines', `<select id="f-align">${[['left', 'Left'], ['center', 'Centred'], ['right', 'Right']].map(([v, n]) => opt(v, n, v === (l.align || 'center'))).join('')}</select>`)) +
       `<label class="switch" title="Slanted letters">Italic<input id="f-italic" type="checkbox"${l.italic ? ' checked' : ''}></label>`) +
+      (l.type !== 'image' ? '' : curveSlider(l)) +
       (!isPic ? '' :
       `<div class="with">${slider('f-fx-shadow', 0, 60, fx.shadow || 0, 'Shadow')}<input id="f-fx-shadowColor" type="color" value="${esc(hexOf(fx.shadowColor || '') || '#000000')}" aria-label="Shadow colour"></div>` +
       `<div class="two">${slider('f-fx-shadowDX', -60, 60, fx.shadowDX ?? 8, 'X', 'Where the shadow falls: across')}${slider('f-fx-shadowDY', -60, 60, fx.shadowDY ?? 8, 'Y', 'Where the shadow falls: down')}</div>`) +

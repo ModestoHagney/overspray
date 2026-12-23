@@ -178,6 +178,7 @@ export function createImageLayer(img, src, name) {
     ...layerBase('image', name || 'image'),
     fx: null,          // a shadow, when it has one: { shadow, shadowDX, shadowDY, shadowColor }
     img, src,
+    curve: 0,          // bent along an arc of this many degrees, see bendPicture
     x: SIZE / 2, y: SIZE / 2,
     scale: Math.min(1, SIZE / 2 / Math.max(img.width, img.height)),
     scaleY: null,      // a height scale of its own; null: the same as scale
@@ -186,13 +187,97 @@ export function createImageLayer(img, src, name) {
   };
 }
 
+// ---------- a picture bent into an arc ----------
+// layer.curve: how many degrees of arc it is bent along, as for text: 0
+// straight, above 0 the middle bows up, below 0 down. src stays the straight
+// picture; img is the bent one, made from it.
+
+// the most a picture this size can bend, in degrees: a tall one stops before
+// its inner edge would close up to a point
+export const mostBend = (w, h) => Math.min(180, Math.floor(w / Math.max(1, h * 0.55) * 180 / Math.PI));
+// The arc for a length bent along `deg` degrees: its radius, and how far its
+// middle stands off the straight line across its ends.
+const arcOf = (length, deg) => { const t = Math.abs(deg) * Math.PI / 180, R = Math.max(length, 1) / t; return { t, R, bow: R * (1 - Math.cos(t / 2)) }; };
+// the degrees that make a length bow by this much (below 0: down), up to `most`
+export function bendFor(length, bow, most = 180) {
+  let lo = 0, hi = most;
+  if (Math.abs(bow) >= arcOf(length, most).bow) lo = most;
+  else for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (arcOf(length, m).bow < Math.abs(bow)) lo = m; else hi = m; }
+  return Math.round(lo) * Math.sign(bow) || 0;
+}
+// px: a w × h picture's pixels (RGBA). k: pixels made per pixel of it.
+// → { data, w, h, arc } — arc (in the picture's own pixels, from the middle of
+// the new box): where the middle and the ends of its centre line now are, the
+// foot of its middle, and its straight length
+export function bendPixels(px, w, h, deg, k = 1) {
+  const { t, R, bow } = arcOf(w, deg), dir = Math.sign(deg);
+  // worked out bowing up, its centre line's middle at 0,0; the other way is that turned over
+  const top = -h / 2, foot = R - (R - h / 2) * Math.cos(t / 2), half = (R + h / 2) * Math.sin(t / 2), cy = (top + foot) / 2;
+  const W = Math.max(1, Math.ceil(half * 2 * k)), H = Math.max(1, Math.ceil((foot - top) * k)), data = new Uint8ClampedArray(W * H * 4);
+  for (let j = 0; j < H; j++) {
+    const dy = R - (dir * (j + 0.5 - H / 2) / k + cy);
+    for (let i = 0; i < W; i++) {
+      const dx = (i + 0.5 - W / 2) / k, r = Math.sqrt(dx * dx + dy * dy);
+      // the spot of the straight picture that lands here: along the arc, and out from it
+      const v = dir * (R - r) + h / 2 - 0.5;
+      if (v <= -1 || v >= h) continue;
+      const u = Math.atan2(dx, dy) * R + w / 2 - 0.5;
+      if (u <= -1 || u >= w) continue;
+      // the four pixels round it, mixed by their cover so see-through ones lend no colour
+      const u0 = Math.floor(u), v0 = Math.floor(v), fu = u - u0, fv = v - v0;
+      let a = 0, red = 0, green = 0, blue = 0;
+      for (let n = 0; n < 4; n++) {
+        const x = u0 + (n & 1), y = v0 + (n >> 1);
+        if (x < 0 || y < 0 || x >= w || y >= h) continue;
+        const q = (y * w + x) * 4, c = (n & 1 ? fu : 1 - fu) * (n >> 1 ? fv : 1 - fv) * px[q + 3];
+        a += c; red += px[q] * c; green += px[q + 1] * c; blue += px[q + 2] * c;
+      }
+      if (!a) continue;
+      const o = (j * W + i) * 4;
+      data[o] = red / a; data[o + 1] = green / a; data[o + 2] = blue / a; data[o + 3] = a;
+    }
+  }
+  const mid = -dir * cy;
+  return { data, w: W, h: H, arc: { mid, end: mid + dir * bow, foot: mid + h / 2, span: w } };
+}
+const flatPixels = new WeakMap(); // a straight picture → its pixels, kept while it is bent
+const bentPics = new WeakMap(); // a straight picture → { curve, canvas }: the last one made, for undo and copies
+// A picture layer's img made again after its curve (or its picture) changes.
+// rough: a small, quick one for while it is being dragged (img.rough says so)
+export function bendPicture(layer, rough = false) {
+  if (!layer.curve) { if (layer.flat) layer.img = layer.flat; layer.flat = null; return; }
+  const flat = layer.flat ||= layer.img, w = flat.naturalWidth || flat.width, h = flat.naturalHeight || flat.height;
+  const most = mostBend(w, h), curve = Math.max(-most, Math.min(most, layer.curve)), had = bentPics.get(flat);
+  if (!curve) { layer.img = flat; return; }
+  if (had && had.curve === curve) { layer.img = had.canvas; return; }
+  if (!flatPixels.has(flat)) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(flat, 0, 0, w, h);
+    flatPixels.set(flat, g.getImageData(0, 0, w, h).data);
+  }
+  const k = rough ? Math.min(1, 500 / Math.max(w, h)) : 1, made = bendPixels(flatPixels.get(flat), w, h, curve, k);
+  const canvas = document.createElement('canvas');
+  canvas.width = made.w; canvas.height = made.h;
+  canvas.getContext('2d').putImageData(new ImageData(made.data, made.w, made.h), 0, 0);
+  Object.assign(canvas, { res: k, arc: made.arc, rough: k < 1 });
+  if (k === 1) bentPics.set(flat, { curve, canvas });
+  layer.img = canvas;
+}
+// where the bend of a picture or text layer stands (see bendPixels' arc)
+export function arcNow(layer) {
+  const { img } = layer;
+  return img.arc || { mid: 0, end: 0, foot: (img.naturalHeight || img.height) / 2, span: img.naturalWidth || img.width };
+}
+
 // full local→doc transform for a picture or text layer; scaleY = null means
 // "follow scale"
 export const layerMatrix = (l) => new DOMMatrix()
   .translate(l.x, l.y)
   .rotate(l.rotation)
   .scale(l.scale * (l.flipH ? -1 : 1), (l.scaleY ?? l.scale) * (l.flipV ? -1 : 1))
-  .scale(1 / (l.img?.res || 1)); // text drawn at more pixels than its size, to stay sharp scaled up
+  .scale(1 / (l.img?.res || 1)); // text drawn at more pixels than its size, to stay sharp scaled up; a picture at fewer while it is being bent
 
 // fonts every computer has, offered for text
 export const TEXT_FONTS = ['Arial Black', 'Impact', 'Georgia', 'Courier New', 'Verdana', 'Trebuchet MS'];
@@ -250,6 +335,7 @@ export function regenerateText(layer) {
   const c = document.createElement('canvas');
   const ctx = c.getContext('2d');
   let W, k; // the text's width, and the pixels it is drawn at per unit of its size
+  let span, bowed = 0; // its longest line, and how far that bows
   const size2 = (w, h) => { W = w; k = textRes(layer, w, h); c.width = Math.ceil(w * k); c.height = Math.ceil(h * k); ctx.scale(k, k); };
   const measuring = (spacing) => {
     ctx.font = fontStr;
@@ -271,6 +357,7 @@ export function regenerateText(layer) {
   if (!curve) {
     measuring(`${gap}px`);
     const widest = Math.max(1, ...lines.map(t => ctx.measureText(t).width));
+    span = widest;
     size2(Math.ceil(widest) + margin * 2, Math.ceil(lineH * lines.length) + margin * 2);
     pen(`${gap}px`, align);
     const x = align === 'left' ? margin : align === 'right' ? W - margin : W / 2;
@@ -296,6 +383,7 @@ export function regenerateText(layer) {
       deepest = Math.max(deepest, bow(R));
     }
     size2(Math.ceil(widest) + margin * 2, Math.ceil(lineH * lines.length + deepest) + margin * 2);
+    span = Math.max(1, ...rows.map(r => r.length)); bowed = dir * deepest;
     pen('0px', 'center');
     rows.forEach(({ chars, widths, length, R }, i) => {
       if (!chars.length) return;
@@ -313,6 +401,7 @@ export function regenerateText(layer) {
     });
   }
   c.res = k; // layerMatrix shrinks it back by this
+  c.arc = { mid: -bowed / 2, end: bowed / 2, foot: -bowed / 2 + lineH * lines.length / 2, span }; // as bendPixels gives for a picture
   layer.img = c;
   layer.src = c.toDataURL('image/png');
 }
@@ -658,6 +747,7 @@ function lookOf(layer, colour, shape, cx, cy, size) {
         g.globalCompositeOperation = 'source-in';
         g.fillStyle = colour;
         g.fillRect(0, 0, c.width, c.height);
+        c.res = layer.img.res; // a picture being bent is drawn small
         byColour.set(colour, c);
       }
     }
@@ -1542,7 +1632,9 @@ export async function deserializeDoc(data) {
           (inFile(l.src) ? doc.missingPictures : doc.webPictures).push(l.name || 'image');
           return Object.assign(document.createElement('canvas'), { width: 1, height: 1 });
         });
-        doc.layers.push({ ...common(l, 'image', 'image'), fx: normalizeFx(l.fx), img, src: l.src, ...placing(l) });
+        const pic = { ...common(l, 'image', 'image'), fx: normalizeFx(l.fx), img, src: l.src, curve: Number.isFinite(l.curve) ? l.curve : 0, ...placing(l) };
+        doc.layers.push(pic);
+        if (pic.curve && inFile(pic.src)) bendPicture(pic);
       }
     } catch { /* a layer that will not load is left out */ }
   }
