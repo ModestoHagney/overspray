@@ -323,6 +323,18 @@ export const textFont = (layer, size = 160) => `${layer.italic ? 'italic ' : ''}
 const MAX_TEXT_PX = 4096;
 export const textRes = (layer, w, h) => Math.max(1, Math.min(Math.max(Math.abs(layer.scale || 1), Math.abs(layer.scaleY ?? layer.scale ?? 1)), MAX_TEXT_PX / Math.max(w, h, 1)));
 
+// How wide a line of letters bent round an arc of radius R is, evenly about its
+// middle: each letter's own corners, turned as it is
+export function arcWidth(widths, gap, R, size) {
+  let along = -(widths.reduce((a, b) => a + b, 0) + gap * Math.max(0, widths.length - 1)) / 2, half = 0;
+  for (const w of widths) {
+    const a = (along + w / 2) / R;
+    half = Math.max(half, Math.abs(R * Math.sin(a)) + w / 2 * Math.abs(Math.cos(a)) + size * 0.6 * Math.abs(Math.sin(a)));
+    along += w + gap;
+  }
+  return half * 2;
+}
+
 // re-rasterize after any text property change, or after it is scaled; the
 // canvas is sized to the text so the layer's center (x, y) stays put
 export function regenerateText(layer) {
@@ -381,9 +393,8 @@ export function regenerateText(layer) {
     // how far an arc of radius R bows from the straight line across its ends
     const bow = (R) => R * (1 - Math.cos(Math.min(arc / 2, Math.PI)));
     let widest = 1, deepest = 0;
-    for (const { R } of rows) {
-      const across = arc / 2 >= Math.PI / 2 ? R : R * Math.sin(arc / 2); // half the arc's width
-      widest = Math.max(widest, (across + size) * 2);
+    for (const { widths, R } of rows) {
+      widest = Math.max(widest, arcWidth(widths, gap, R, size));
       deepest = Math.max(deepest, bow(R));
     }
     size2(Math.ceil(widest) + margin * 2, Math.ceil(lineH * lines.length + deepest) + margin * 2);
@@ -594,22 +605,47 @@ export function repeatAxes(layer) {
   const fh = layer.flipH ? -1 : 1, fv = layer.flipV ? -1 : 1;
   return { ex: { x: c * fh, y: s * fh }, ey: { x: -s * fv, y: c * fv } };
 }
-// where a picture's own pixels are, as fractions of it: text and logos carry
-// see-through margins that would leave gaps between copies
-const inks = new WeakMap();
-function inkBox(img) {
-  if (inks.has(img)) return inks.get(img);
-  // ponytail: read at 256px at most, so the box is a pixel or two generous on a big picture
+// How solid a picture is, spot by spot: → { w, h, a } (a: 0 to 255 for each)
+// ponytail: read at 256px at most, so it is a pixel or two generous on a big picture
+const solids = new WeakMap();
+function solidOf(img) {
+  if (solids.has(img)) return solids.get(img);
   const k = Math.min(1, 256 / Math.max(img.width, img.height, 1));
   const w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const g = c.getContext('2d', { willReadFrequently: true });
   g.drawImage(img, 0, 0, w, h);
-  const d = g.getImageData(0, 0, w, h).data;
+  const a = g.getImageData(0, 0, w, h).data.filter((_, i) => i % 4 === 3), solid = { w, h, a };
+  solids.set(img, solid);
+  return solid;
+}
+// Whether a text or picture layer, or its shadow, paints any of these spots on the sheet
+export function paintsAny(layer, spots) {
+  const { w, h, a } = solidOf(layer.img), m = layerMatrix(layer), k = m.a * m.d - m.b * m.c, { width: W, height: H } = layer.img;
+  if (!k) return false;
+  const on = (x, y) => {
+    x -= m.e; y -= m.f;
+    const i = Math.floor(((m.d * x - m.c * y) / k / W + 0.5) * w), j = Math.floor(((m.a * y - m.b * x) / k / H + 0.5) * h);
+    return i >= 0 && j >= 0 && i < w && j < h && a[j * w + i] >= 16;
+  };
+  const from = [[0, 0]], { fx } = layer; // where what paints a spot may stand, seen from the spot
+  if (fx && fx.shadow > 0) {
+    const dx = fx.shadowDX ?? 8, dy = fx.shadowDY ?? 8, blur = Math.min(60, fx.shadow);
+    from.push([-dx, -dy]);
+    for (let t = 0; t < 8; t++) for (const r of [blur / 2, blur]) from.push([Math.cos(t * Math.PI / 4) * r - dx, Math.sin(t * Math.PI / 4) * r - dy]);
+  }
+  return spots.some(p => from.some(([x, y]) => on(p.x + x, p.y + y)));
+}
+// where a picture's own pixels are, as fractions of it: text and logos carry
+// see-through margins that would leave gaps between copies
+const inks = new WeakMap();
+function inkBox(img) {
+  if (inks.has(img)) return inks.get(img);
+  const { w, h, a } = solidOf(img);
   let x0 = w, y0 = h, x1 = -1, y1 = -1;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    if (d[(y * w + x) * 4 + 3] < 16) continue;
+    if (a[y * w + x] < 16) continue;
     if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
   }
   const box = x1 < 0 ? { x0: 0, y0: 0, x1: 1, y1: 1 } : { x0: x0 / w, y0: y0 / h, x1: (x1 + 1) / w, y1: (y1 + 1) / h };
