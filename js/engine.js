@@ -897,6 +897,21 @@ function drawLayerContent(ctx, layer, pre = null) {
 // A layer's trim as a list of windows, each a list of { x, y }
 export const clipPolys = (layer) => (Array.isArray(layer.clip) ? layer.clip.filter(p => Array.isArray(p) && p.length >= 3) : []);
 
+// A layer with its shadow as it lies on the sheet, for its carried pieces to be
+// cut from: made once for all the pieces that share a carry.of (a shadow for
+// each piece took seconds, and fell in the wrong place on a turned panel).
+let kept = null, keptOf = null;
+function shadowed(layer) {
+  if (keptOf !== layer.carry.of) {
+    if (!kept) { kept = sheet(); kept.getContext('2d', { willReadFrequently: true }); } // read by every piece
+    const c = kept.getContext('2d');
+    c.clearRect(0, 0, SIZE, SIZE);
+    drawLayer(c, { ...layer, blend: null, carry: { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0, clip: [], from: layer.carry.from } });
+    keptOf = layer.carry.of;
+  }
+  return kept;
+}
+
 // One layer drawn onto ctx: trimmed, carried, at its opacity and blend, with
 // its shadow. forSpec: for the spec map, where only its outline matters.
 export function drawLayer(ctx, layer, forSpec = false) {
@@ -929,9 +944,12 @@ export function drawLayer(ctx, layer, forSpec = false) {
   // carried across a seam onto another panel (mirror.js withSeams): the
   // trim above stays where it is on the sheet, the artwork goes through this
   if (k) ctx.transform(k.a, k.b, k.c, k.d, k.e, k.f);
-  ctx.globalAlpha = layer.opacity;
+  const whole = doShadow && k && k.of ? shadowed(layer) : null;
+  ctx.globalAlpha = whole ? 1 : layer.opacity;
   if (layer.blend === 'multiply' && !forSpec) ctx.globalCompositeOperation = 'multiply'; // darkens what is under it: a texture over the paint
-  if (doShadow) {
+  if (whole) {
+    ctx.drawImage(whole, 0, 0);
+  } else if (doShadow) {
     // the layer is drawn once into a buffer; drawn fully off-canvas from
     // there, only its shadow lands in view, beneath the layer itself
     fxScratch ??= sheet();

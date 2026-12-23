@@ -7,7 +7,7 @@ globalThis.document = {
 };
 const { mirrorLayer, pieceAt, withSeams, seamsOf } = await import('../js/mirror.js');
 const { createFillLayer } = await import('../js/engine.js');
-const { parseRegionMap, setMirror, carLinesWithTwins } = await import('../js/regions.js');
+const { parseRegionMap, setMirror, carLinesWithTwins, pointInPolygon } = await import('../js/regions.js');
 
 const box = (x, y, w, h) => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
 function map() {
@@ -141,13 +141,12 @@ test('a Continues layer is trimmed to its panel and carried over each linked edg
   assert.equal(l.continues, 'lone');
   l.pts = l.pts.map(q => ({ x: q.x + 60, y: q.y })); l.rx += 60; // slid mostly over the edge: still Lone's
   const out = withSeams({ regionMap: m, layers: [l] }).layers;
-  assert.equal(out.length, 9); // the layer, and the edge in 8 stretches of about 48px
+  assert.ok(out.length > 1);
   assert.equal(out[0].clip[0].length, 4); // its own part, trimmed to Lone
   assert.equal(out[1].id, l.id + '~s0.0');
   assert.deepEqual(out[1].clip, out[0].clip); // laid out as on its own panel...
   assert.equal(out[1].carry.clip[0].length, 4); // ...and trimmed to the roof
-  assert.ok(out[1].carry.strip.every(q => q.y < 210)); // and to a strip along its stretch of the edge
-  const k = out[5].carry, at = (x, y) => ({ x: Math.round(k.a * x + k.c * y + k.e), y: Math.round(k.b * x + k.d * y + k.f) });
+  const k = out.find(o => o.carry && pointInPolygon(o.carry.strip, 1201, 1)).carry, at = (x, y) => ({ x: Math.round(k.a * x + k.c * y + k.e), y: Math.round(k.b * x + k.d * y + k.f) });
   assert.deepEqual(at(1700, 50), { x: 1200, y: 0 }); // the edge's middle meets the roof's top edge's middle
   assert.ok(at(1720, 50).y > 0); // over the edge lands on the roof
   assert.deepEqual(out[0].clip[0].map(q => Math.round(q.x)), [1598, 1702, 1702, 1598]); // Lone, with its few px of bleed
@@ -196,8 +195,9 @@ test('trimmed to several linked panels, copies carry on from each, taking only t
   l.continues = 'lone';
   assert.deepEqual(seamsOf(m, l).homes.map(r => r.id), ['lone', 'roof']);
   const out = withSeams({ regionMap: m, layers: [l] }).layers;
-  assert.equal(out.length, 17); // the layer, Lone's copies onto the roof, the roof's onto Lone (8 stretches each)
-  assert.ok(out[1].carry.from && out[9].carry.from);
+  const ways = ['~s0.', '~s1.'].map(w => out.filter(o => o.id.includes(w))); // Lone's copies onto the roof, the roof's onto Lone
+  assert.ok(ways.every(w => w.length && w.every(o => o.carry.from)));
+  assert.ok(ways[1][0].carry.from.every(q => q.x < 1450));
   assert.ok(out[1].carry.from.every(q => q.x > 1590)); // Lone's copies only
   // without Repeat it stays on its one panel: no copies to sort
   delete l.repeat;

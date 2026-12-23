@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REGIONS_FORMAT, MAP_LIMITS, mapFit, createRegionMap, parseRegionMap, regionById, regionAt, uniqueRegionId, detectPieces, piecesRegionMap, simplifyOutline, renameRegion, labelPoint, pointInPolygon, snapToOutline, slideAlong, edgeSpan, matchPoint, linkPoints, linkLength, linkDir, twinLink, twinOf, syncTwin, addTwins, nearestIsStretch, setMirrorKind, seamPieces, centerLine, mirrorAcross, setMirror, trimShape, growOutline, guessMirrorKind, regionOutline, suggestPairs, edgeAt, edgeSide, edgeLink, swapLinkEnds } from '../js/regions.js';
+import { REGIONS_FORMAT, MAP_LIMITS, mapFit, createRegionMap, parseRegionMap, regionById, regionAt, uniqueRegionId, detectPieces, piecesRegionMap, simplifyOutline, renameRegion, labelPoint, pointInPolygon, snapToOutline, slideAlong, edgeSpan, matchPoint, linkPoints, linkLength, linkDir, twinLink, twinOf, syncTwin, addTwins, nearestIsStretch, setMirrorKind, seamField, carriedOnto, centerLine, mirrorAcross, setMirror, trimShape, growOutline, guessMirrorKind, regionOutline, suggestPairs, edgeAt, edgeSide, edgeLink, swapLinkEnds } from '../js/regions.js';
 
 // Two doors, each the other's twin. Fields in `extra` replace the map's own.
 const rawMap = (extra = {}) => ({
@@ -266,7 +266,7 @@ test('matchPoint carries a spot across a link to a turned, far-away region', () 
   assert.deepEqual(back.partner, { x: 100, y: 25 });
 });
 
-test('seamPieces follows a bent edge: every cut along one side lands on the matching cut of the other', () => {
+test('seamField follows a bent edge: every spot along one side lies on the matching spot of the other', () => {
   // A's right edge is straight; B's top edge has a kink, so a single straight line would drift in the middle
   const map = parseRegionMap(rawMap({
     regions: [
@@ -274,20 +274,14 @@ test('seamPieces follows a bent edge: every cut along one side lands on the matc
       { id: 'b', x: 500, y: 300, w: 200, h: 200, points: [{ x: 500, y: 300 }, { x: 600, y: 260 }, { x: 700, y: 300 }, { x: 700, y: 500 }, { x: 500, y: 500 }] },
     ],
     links: [{ a: { region: 'a', from: { x: 100, y: 0 }, to: { x: 100, y: 200 } }, b: { region: 'b', from: { x: 700, y: 300 }, to: { x: 500, y: 300 }, dir: -1 } }] }));
-  const link = map.links[0], pieces = seamPieces(map, link, 'a');
-  const at = (m, q) => ({ x: m.a * q.x + m.c * q.y + m.e, y: m.b * q.x + m.d * q.y + m.f });
-  const near = (p, q) => Math.hypot(p.x - q.x, p.y - q.y) < 1e-6;
-  const n = pieces.length;
-  assert.ok(n >= 4);
-  pieces.forEach(({ m }, k) => {
-    for (const t of [k / n, (k + 1) / n]) assert.ok(near(at(m, linkPoints(map, link, 'a', t, t)[0]), linkPoints(map, link, 'b', t, t)[0]));
-  });
-  // the middle of A's edge lands on the kink, where the whole-edge line misses it by 40px
-  const mid = pieces[n / 2].m;
-  assert.ok(near(at(mid, { x: 100, y: 100 }), { x: 600, y: 260 }));
-  // over A's edge lands inside B, beyond its kink
-  const over = at(mid, { x: 110, y: 100 });
-  assert.ok(pointInPolygon(regionById(map, 'b').points, over.x, over.y));
+  const link = map.links[0], f = seamField(map, link, 'a');
+  for (let k = 0; k <= 12; k++) {
+    const p = f.back(linkPoints(map, link, 'b', k / 12, k / 12)[0]), q = linkPoints(map, link, 'a', k / 12, k / 12)[0];
+    assert.ok(Math.hypot(p.x - q.x, p.y - q.y) < 4, `cut ${k}`); // the edge is followed in 16px steps, so a sharp kink is rounded a little
+  }
+  // inside B, below its kink, lies past A's edge; above the kink is not over the edge at all
+  assert.ok(f.back({ x: 600, y: 300 }).x > 105);
+  assert.ok(f.depth({ x: 600, y: 300 }) > 0 && f.depth({ x: 600, y: 240 }) < 0);
 });
 
 test('matchPoint ignores spots off the linked stretch or too far from it', () => {
@@ -464,7 +458,7 @@ test('guessMirrorKind goes by where the twins sit on the sheet', () => {
   assert.equal(guessMirrorKind(box(notched), box(notched.map(p => ({ x: 900 - p.x, y: p.y })))), 'flip');
 });
 
-test('seamPieces carries into a thin curved panel whose middle sits beyond its edge\'s line', () => {
+test('carriedOnto carries into a thin curved panel whose middle sits beyond its edge\'s line', () => {
   // a banana-shaped strip: its top edge bows up, so the line between that edge's ends runs below the panel's middle
   const arc = (r, a0, a1) => Array.from({ length: 19 }, (_, k) => { const t = (a0 + (a1 - a0) * k / 18) * Math.PI / 180; return { x: Math.round((500 + r * Math.cos(t)) * 10) / 10, y: Math.round((600 + r * Math.sin(t)) * 10) / 10 }; });
   const top = arc(320, 225, 315), pts = [...top, ...arc(260, 315, 225)];
@@ -475,12 +469,49 @@ test('seamPieces carries into a thin curved panel whose middle sits beyond its e
       { id: 'strip', x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys), points: pts },
     ],
     links: [{ a: { region: 'side', from: { x: 300, y: 800 }, to: { x: 700, y: 800 } }, b: { region: 'strip', from: top[0], to: top[18] } }] }));
-  const strip = regionById(map, 'strip'), pieces = seamPieces(map, map.links[0], 'a');
-  assert.ok(pieces.length > 3);
-  for (const { strip: s } of pieces) { // a few px in from the edge, the way the strip runs: inside the panel
-    const ex = (s[0].x + s[1].x) / 2, ey = (s[0].y + s[1].y) / 2, dx = (s[3].x + s[2].x) / 2 - ex, dy = (s[3].y + s[2].y) / 2 - ey, l = Math.hypot(dx, dy);
-    assert.ok(pointInPolygon(regionOutline(strip), ex + dx / l * 8, ey + dy / l * 8));
+  const strip = regionById(map, 'strip'), all = { x0: -1e6, y0: -1e6, x1: 1e6, y1: 1e6 };
+  const pieces = carriedOnto(map, regionById(map, 'side'), all);
+  for (const deg of [235, 270, 305]) for (const r of [315, 290, 265]) { // from its edge to its far side
+    const x = 500 + r * Math.cos(deg * Math.PI / 180), y = 600 + r * Math.sin(deg * Math.PI / 180);
+    assert.ok(pointInPolygon(regionOutline(strip), x, y));
+    assert.equal(pieces.filter(p => pointInPolygon(p.strip, x, y)).length, 1, `${deg}, ${r}`);
   }
+});
+
+// a wide panel with a rounded corner linked to a straight-edged one, and that one to a third
+const cornered = (extra = []) => {
+  const bend = Array.from({ length: 10 }, (_, k) => { const t = Math.PI / 2 * k / 9; return { x: 1000 - 40 + 40 * Math.sin(t), y: 40 - 40 * Math.cos(t) }; });
+  return parseRegionMap(rawMap({
+    regions: [
+      { id: 'side', x: 600, y: 600, w: 400, h: 300 },
+      { id: 'roof', x: 600, y: 0, w: 400, h: 400, points: [{ x: 600, y: 0 }, ...bend, { x: 1000, y: 400 }, { x: 600, y: 400 }] },
+      { id: 'far', x: 100, y: 0, w: 300, h: 400 },
+      { id: 'loose', x: 1200, y: 0, w: 300, h: 300 },
+    ],
+    links: [{ a: { region: 'side', from: { x: 600, y: 600 }, to: { x: 1000, y: 600 } }, b: { region: 'roof', from: { x: 600, y: 0 }, to: { x: 1000, y: 40 }, dir: 1 } }, ...extra] }));
+};
+
+test('carriedOnto shows each spot once round a tight corner, joined up, and as deep as the panel goes', () => {
+  const map = cornered(), all = { x0: -1e6, y0: -1e6, x1: 1e6, y1: 1e6 };
+  const pieces = carriedOnto(map, regionById(map, 'side'), all), roof = regionOutline(regionById(map, 'roof'));
+  assert.ok(pieces.every(p => p.to.id === 'roof'));
+  const { back } = seamField(map, map.links[0], 'a');
+  for (let y = 3.5; y < 400; y += 9) for (let x = 603.5; x < 1000; x += 9) {
+    if (!pointInPolygon(roof, x, y)) continue;
+    const on = pieces.filter(p => pointInPolygon(p.strip, x, y));
+    assert.equal(on.length, 1, `${x}, ${y}`);
+    const { m } = on[0], q = back({ x, y }); // and what its matrix puts there is what lies there
+    // the last few px beside the edge the corner turns into are looser: there the way back changes within one 16px square
+    assert.ok(Math.hypot(m.a * q.x + m.c * q.y + m.e - x, m.b * q.x + m.d * q.y + m.f - y) < (x > 992 ? 7 : 3), `${x}, ${y}`);
+  }
+});
+
+test('carriedOnto goes on to the panels beyond, only while something lands there', () => {
+  const map = cornered([{ a: { region: 'roof', from: { x: 600, y: 0 }, to: { x: 600, y: 400 } }, b: { region: 'far', from: { x: 400, y: 0 }, to: { x: 400, y: 400 } } }]);
+  const side = regionById(map, 'side'), onto = (box) => [...new Set(carriedOnto(map, side, box).map(p => p.to.id))];
+  assert.deepEqual(onto({ x0: -1e6, y0: -1e6, x1: 1e6, y1: 1e6 }), ['roof', 'far']);
+  assert.deepEqual(onto({ x0: 820, y0: 560, x1: 840, y1: 700 }), ['roof']); // over the edge, well short of the next
+  assert.deepEqual(onto({ x0: 700, y0: 700, x1: 750, y1: 750 }), []); // not over any edge
 });
 
 // ---------------------------------------------------------------- centerline

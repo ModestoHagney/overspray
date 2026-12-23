@@ -970,44 +970,124 @@ function sideAlong(map, link, side, r) {
   return Math.sign(vote) || (pts.length ? sideOf(r, pts[0], end.x - pts[0].x, end.y - pts[0].y) : 1);
 }
 
-// How the sheet beside one side of a link carries onto the other side,
-// following the edge as it bends: the link cut into short stretches
-// (about every 48 px), each carried by its own matrix onto the matching
-// stretch of the other side, and kept to a strip running `depth` px into the
-// other panel from that stretch: → [{ m, strip }]. Strips meet along lines
-// square to the edge, so neighbours join up. (Paint that hangs past the
-// link's ends, or deeper than `depth`, is not carried.)
-// ponytail: on an edge that curves in tightly, strips deeper than its
-// curve's radius overlap; shrink depth if that shows.
-export function seamPieces(map, link, side, depth = 200) {
+// the way back through one of those matrices
+const turnBack = ({ a, b, c, d, e, f }) => { const k = a * d - b * c; return (p) => { const x = p.x - e, y = p.y - f; return { x: (d * x - c * y) / k, y: (a * y - b * x) / k }; }; };
+
+// How a point of the panel across a link lies on the sheet beside this side of
+// it, however deep it is and past the link's ends too: → { back(p) → that spot,
+// depth(p) → how far in from the edge p is }, or null.
+// One turn, size and place is found that suits most of the edge (its straight
+// part). Where the edge leaves that, on a rounded corner, the spot is moved to
+// meet it at the edge and eases back to the steady place further in, so
+// nothing is drawn twice or cut however tight the corner is.
+export function seamField(map, link, side) {
   const o = side === 'a' ? 'b' : 'a';
   const ra = regionById(map, link[side].region), rb = regionById(map, link[o].region);
-  if (!ra || !rb) return [];
-  const n = Math.max(1, Math.min(32, Math.round(linkLength(map, link) / 48)));
+  if (!ra || !rb) return null;
+  const n = Math.max(1, Math.min(48, Math.round(linkLength(map, link) / 16)));
   const at = (sd, t) => linkPoints(map, link, sd, t, t)[0];
   const A = [], B = [];
   for (let k = 0; k <= n; k++) { A.push(at(side, k / n)); B.push(at(o, k / n)); }
-  const p0 = A[0], p1 = A[n], q0 = B[0], q1 = B[n];
-  if (!p0 || !q0) return [];
-  const into = sideAlong(map, link, o, rb);
-  const reflect = sideAlong(map, link, side, ra) === into;
-  // into the other panel, square to its edge at each cut
-  const normal = B.map((q, k) => {
-    const s = B[Math.max(0, k - 1)], e = B[Math.min(n, k + 1)], tx = e.x - s.x, ty = e.y - s.y, l = Math.hypot(tx, ty) || 1;
-    return { x: -ty / l * into, y: tx / l * into, tx: tx / l, ty: ty / l };
-  });
-  const out = [];
-  for (let k = 0; k < n; k++) {
-    const m = fit(A[k], A[k + 1], B[k], B[k + 1], reflect);
+  if (A.some(q => !q) || B.some(q => !q)) return null;
+  const into = sideAlong(map, link, o, rb), reflect = sideAlong(map, link, side, ra) === into;
+  let best = null;
+  for (let i = 0; i <= n; i++) for (let j = i + Math.max(1, Math.ceil(n / 2)); j <= n; j++) {
+    const m = fit(A[i], A[j], B[i], B[j], reflect);
     if (!m) continue;
-    // a hair wider along the edge, and a few px out past it, so neighbours and the edge leave no gap
-    const u = normal[k], v = normal[k + 1];
-    const s = { x: B[k].x - u.tx, y: B[k].y - u.ty }, e = { x: B[k + 1].x + v.tx, y: B[k + 1].y + v.ty };
-    out.push({ m, strip: [
-      { x: s.x - u.x * 4, y: s.y - u.y * 4 }, { x: e.x - v.x * 4, y: e.y - v.y * 4 },
-      { x: e.x + v.x * depth, y: e.y + v.y * depth }, { x: s.x + u.x * depth, y: s.y + u.y * depth },
-    ] });
+    let off = 0;
+    for (let k = 0; k <= n; k++) off += Math.min(10, Math.hypot(m.a * A[k].x + m.c * A[k].y + m.e - B[k].x, m.b * A[k].x + m.d * A[k].y + m.f - B[k].y));
+    if (!best || off < best.off) best = { off, m, i, j };
   }
+  if (!best) return null;
+  const s = B[best.i], e = B[best.j], l = Math.hypot(e.x - s.x, e.y - s.y), tx = (e.x - s.x) / l, ty = (e.y - s.y) / l, nx = -ty * into, ny = tx * into;
+  const steady = turnBack(best.m);
+  // the edge by how far along the steady way each cut is: how deep it lies there, and how far off its spot is
+  const cuts = [];
+  B.forEach((q, k) => {
+    const u = q.x * tx + q.y * ty, r = steady(q);
+    if (!cuts.length || u > cuts[cuts.length - 1].u + 0.5) cuts.push({ u, h: q.x * nx + q.y * ny, x: A[k].x - r.x, y: A[k].y - r.y });
+  });
+  const ease = Math.max(24, 3 * Math.max(...cuts.map(c => Math.hypot(c.x, c.y))));
+  const cutAt = (u) => {
+    if (u <= cuts[0].u) return cuts[0];
+    for (let k = 1; k < cuts.length; k++) if (u <= cuts[k].u) {
+      const p = cuts[k - 1], q = cuts[k], t = (u - p.u) / (q.u - p.u);
+      return { h: p.h + (q.h - p.h) * t, x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t };
+    }
+    return cuts[cuts.length - 1];
+  };
+  const depth = (p) => p.x * nx + p.y * ny - cutAt(p.x * tx + p.y * ty).h;
+  const back = (p) => {
+    const c = cutAt(p.x * tx + p.y * ty), t = Math.max(0, Math.min(1, (p.x * nx + p.y * ny - c.h) / ease)), w = 1 - t * t * (3 - 2 * t), r = steady(p);
+    return { x: r.x + c.x * w, y: r.y + c.y * w };
+  };
+  return { back, depth };
+}
+
+// What a layer standing on `home` puts on the panels its linked edges lead to,
+// and on the panels those lead to in turn: → [{ to, m, strip }] (to: the panel;
+// m, strip: as carryPieces gives). box: where the layer lies. A panel is
+// reached once, by the fewest links and then the longest, and the way stops at
+// a panel nothing lands on.
+export function carriedOnto(map, home, box, rough = false) {
+  const done = new Set([home.id]), out = [];
+  let ring = [{ id: home.id, back: (p) => p, past: () => Infinity }];
+  while (ring.length) {
+    const ways = ring.flatMap(from => (map.links || []).flatMap(link => ['a', 'b'].filter(sd => link[sd].region === from.id)
+      .map(side => ({ from, link, side, id: link[side === 'a' ? 'b' : 'a'].region, len: linkLength(map, link) }))));
+    ring = [];
+    for (const { from, link, side, id } of ways.sort((p, q) => q.len - p.len)) {
+      const f = !done.has(id) && seamField(map, link, side);
+      if (!f) continue;
+      const step = { id, back: (p) => from.back(f.back(p)), past: (p) => Math.min(f.depth(p) + 4, from.past(f.back(p))) };
+      const to = regionById(map, id), pieces = carryPieces({ ...step, to }, box, rough);
+      if (!pieces.length) continue; // another edge may still bring something here
+      done.add(id); ring.push(step);
+      for (const p of pieces) out.push({ to, ...p });
+    }
+  }
+  return out;
+}
+
+// the part of a square where a number given at its corners is above nought
+function cutTo(pts, at) {
+  if (at.every(d => d > 0)) return pts;
+  return pts.flatMap((p, i) => {
+    const j = (i + 1) % pts.length, q = pts[j], t = at[i] / (at[i] - at[j]);
+    const cross = (at[i] > 0) !== (at[j] > 0) ? [{ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t }] : [];
+    return at[i] > 0 ? [p, ...cross] : cross;
+  });
+}
+
+// What is carried onto one of those panels, as few flat pieces as show it
+// true: → [{ m, strip }], the matrix that carries it and the square of the
+// sheet it is kept to. box: { x0, y0, x1, y1 }, where the layer lies; pieces it
+// does not reach are left out. The panel is cut in four, and again, wherever
+// one matrix would be more than about half a pixel out (rough: a few pixels,
+// for a drag). The squares lie on whole pixels, so neighbours meet unseen; one
+// that is only partly past the edges it is reached over is cut along them.
+export function carryPieces({ to, back, past }, box, rough = false) {
+  const out = [], slack = rough ? 2.5 : 0.6, least = rough ? 32 : 16;
+  const cut = (x, y, s) => {
+    const P = [];
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) P.push({ x: x + s * i / 2, y: y + s * j / 2 });
+    const Q = P.map(back), xs = Q.map(q => q.x), ys = Q.map(q => q.y), pad = s > 64 ? s / 2 : 4;
+    if (Math.max(...xs) < box.x0 - pad || Math.min(...xs) > box.x1 + pad || Math.max(...ys) < box.y0 - pad || Math.min(...ys) > box.y1 + pad) return;
+    const deep = P.map(past), onto = deep.filter(d => d > 0).length;
+    if (!onto && s <= 128) return;
+    // the matrix through three of its corners, tried on the rest
+    const ux = (Q[2].x - Q[0].x) / s, uy = (Q[2].y - Q[0].y) / s, vx = (Q[6].x - Q[0].x) / s, vy = (Q[6].y - Q[0].y) / s;
+    const flat = P.every((p, k) => Math.hypot(Q[0].x + ux * (p.x - x) + vx * (p.y - y) - Q[k].x, Q[0].y + uy * (p.x - x) + vy * (p.y - y) - Q[k].y) < slack);
+    if ((s > least && !flat) || (s > 64 && onto < 9)) { const h = s / 2; cut(x, y, h); cut(x + h, y, h); cut(x, y + h, h); cut(x + h, y + h, h); return; }
+    const k = ux * vy - uy * vx;
+    if (!onto || !k) return;
+    const strip = cutTo([P[0], P[2], P[8], P[6]], [deep[0], deep[2], deep[8], deep[6]]);
+    if (strip.length < 3) return;
+    const a = vy / k, b = -uy / k, c = -vx / k, d = ux / k;
+    out.push({ m: { a, b, c, d, e: x - a * Q[0].x - c * Q[0].y, f: y - b * Q[0].x - d * Q[0].y }, strip });
+  };
+  const S = 256, x0 = Math.floor((to.x - 4) / 8) * 8, y0 = Math.floor((to.y - 4) / 8) * 8;
+  for (let y = y0; y < to.y + to.h + 4; y += S) for (let x = x0; x < to.x + to.w + 4; x += S) cut(x, y, S);
   return out;
 }
 
