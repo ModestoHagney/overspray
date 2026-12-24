@@ -9,7 +9,7 @@
 // { error }, in words. It has no page in it, so tests can run it: what it needs
 // from the app is in `env`.
 
-import { regionOutline, regionById, snapToOutline, edgeLink, swapLinkEnds, twinLink, addTwins, setMirror, setMirrorKind, sameLink, centerLine, cornersAndEdges, linkMatch, linkPoints, linkLength, endsPastCorners, twinGap, MIRROR_KINDS } from '../js/regions.js';
+import { regionOutline, regionById, snapToOutline, edgeLink, swapLinkEnds, twinLink, addTwins, setMirror, setMirrorKind, sameLink, centerLine, cornersAndEdges, linkMatch, linkPoints, endsPastCorners, twinGap, MIRROR_KINDS } from '../js/regions.js';
 
 const REACH = 60;        // a position further than this (px) from the edge it is for is a mistake
 const CORNER_PULL = 4;   // a position this near a corner lands on it, as a click does
@@ -141,20 +141,6 @@ export function initMapCommands(app, env) {
     if (!l) throw new Wrong(links.length ? `There is no link ${n}: they are 1 to ${links.length}. links() lists them` : 'There are no links yet');
     return l;
   }
-  // A whole edge across the centreline is its own match on the other side. An outline is
-  // never drawn quite even, so its copy lands a few px off: a second link over the same stretch, not kept.
-  // ponytail: only here; the same click on the sheet still makes both
-  const itself = (l, t) => sameLink(l, t, Math.max(2, Math.min(30, linkLength(map(), l) * 0.1)));
-  // every link that can now be copied to the other side is → the copies made
-  function copyOver(m) {
-    const before = new Set(m.links || []);
-    addTwins(m);
-    return keepCopies(m, before);
-  }
-  function keepCopies(m, before) {
-    if (m.links) m.links = m.links.filter((t) => before.has(t) || ![...before].some((l) => itself(l, t)));
-    return (m.links || []).filter((l) => !before.has(l));
-  }
   const others = (added) => (added.length ? { linksCopied: added.map(numberOf) } : {});
 
   // the change is finished off (undo step, the car, the file) → what the save came to
@@ -209,7 +195,7 @@ export function initMapCommands(app, env) {
       if (!(ra.mirror === rb.id && flip)) setMirror(m, ra, rb.id);
       const before = new Set(m.links || []);
       if (flip) setMirrorKind(m, ra, flip); else addTwins(m);
-      const added = keepCopies(m, before);
+      const added = (m.links || []).filter((l) => !before.has(l));
       return done(`${ra.name} paired with ${rb.name}`, () => ({ pair: [numOf(ra), numOf(rb)], lies: ra.mirrorKind, ...(broken.length ? { unpaired: broken } : {}), ...others(added) }));
     },
 
@@ -224,7 +210,7 @@ export function initMapCommands(app, env) {
       const from = spot(r, a, 'The first corner'), to = spot(r, b, 'The second corner');
       apart(from, to);
       r.center = { a: from, b: to };
-      const added = copyOver(m), cl = centerLine(r);
+      const added = addTwins(m), cl = centerLine(r);
       return done(`Centreline set on ${r.name}`, () => ({ panel: numOf(r), matching: [xy(from), xy(to)], runs: cl ? [xy(cl.p0), xy(cl.p1)] : null, ...others(added) }));
     },
 
@@ -241,7 +227,7 @@ export function initMapCommands(app, env) {
       if (had) throw new Wrong(`Already linked: that is link ${numberOf(had)}. swap(${numberOf(had)}) changes which ends meet`);
       (m.links || (m.links = [])).push(l);
       const twin = twinLink(m, l);
-      if (twin && !itself(l, twin)) m.links.push(twin);
+      if (twin) m.links.push(twin);
       return done(`Linked panel ${nameOf(l.a.region)} and ${nameOf(l.b.region)}`, () => {
         const bad = wrongWith(l), match = twinGap(m, l);
         return { ...linkSays(l), ...(match && match.twin ? {} : { note: 'Not copied to the other side: pair both panels, or give the middle one a centreline, and it will be' }), ...(bad.length ? { look: bad } : {}) };
