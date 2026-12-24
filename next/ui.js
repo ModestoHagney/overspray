@@ -1220,6 +1220,20 @@ export function initUI(app, actions, version) {
     $('dlg-body').onclick = null;
     return picked;
   }
+  // what an old copy of the library holds that the library does not (see checkOldCopy): it stays
+  // open until one or the other is picked → true to put them back, false to delete them
+  async function oldItems(left) {
+    const rows = [...left.logos.map((x) => [x, 'Picture']), ...left.sets.map((x) => [x, 'Set of layers']), ...left.shapes.map((x) => [x, 'Shape']), ...left.palettes.map((x) => [x, 'Palette'])];
+    const body = '<div class="note">These were in an older copy of your library and are not in it now. Put back what you still want, or delete the old copy.</div>' +
+      `<div class="plist still">${rows.map(([x, kind]) => `<div>${x.thumb ? `<img alt="" src="${esc(x.thumb)}">` : kind === 'Shape' ? `<i>${shapeSvg(x)}</i>` : ''}<span><b>${esc(x.name || kind)}</b><small>${kind}</small></span></div>`).join('')}</div>`;
+    for (;;) {
+      const p = ask({ title: 'Older library items', body, ok: 'Put them back', cancel: 'Delete them' });
+      $('dlg-ok').focus(); // so Enter is the safe one
+      if (await p) return true;
+      if (dlg.returnValue !== 'cancel') continue; // Esc
+      if (await ask({ title: 'Delete them for good?', body: `${rows.length === 1 ? 'This item' : `These ${rows.length} items`} can't be brought back afterwards.`, ok: 'Delete', cancel: 'Back' })) return false;
+    }
+  }
   const pickProject = (list) => pickList({ title: 'Open a project', empty: 'No saved projects yet.',
     items: list.map((p) => ({ id: p.id, thumb: p.thumb, name: p.name || 'untitled', note: p.updatedAt ? ago(p.updatedAt) : '' })) });
   const NUM_TIP = 'Your paint has its own numbers, so iRacing does not stamp its own over them';
@@ -1758,5 +1772,5 @@ export function initUI(app, actions, version) {
 
   // put the cursor in a Properties box, ready to type over what is there
   const focusField = (id) => { const el = $(id); if (el) { el.focus(); if (el.select) el.select(); } };
-  return { layout, setLayout, refresh, refreshChrome, say, ask, askText, zoneSubmit, pictureParts, pickList, pickProject, carSetup, shortcuts, whatsNew, editColour, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
+  return { layout, setLayout, refresh, refreshChrome, say, ask, askText, zoneSubmit, pictureParts, pickList, oldItems, pickProject, carSetup, shortcuts, whatsNew, editColour, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
 }

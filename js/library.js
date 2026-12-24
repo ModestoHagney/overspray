@@ -53,6 +53,17 @@ export function moveIn(old, have, made = {}) {
   };
 }
 
+// What the old record holds that the library does not. gone: ids the library
+// lists with nothing behind them; those count as missing too.
+// → { logos, shapes, sets, palettes }, items of the old record in full
+export function leftBehind(old, have, gone = new Set()) {
+  const { index, bodies } = moveIn(old, withoutItems(have, gone));
+  const added = (kind) => { const ids = new Set(list(withoutItems(have, gone)[kind]).map((x) => x.id)); return index[kind].filter((x) => !ids.has(x.id)).map((x) => ({ ...x, ...bodies[x.id] })); };
+  return { logos: added('logos'), shapes: added('shapes'), sets: added('sets'), palettes: index.palettes.slice(list(have.palettes).length) };
+}
+// the library's list without the pictures and sets named in `ids`
+export const withoutItems = (lib, ids) => ({ ...lib, logos: list(lib.logos).filter((x) => !ids.has(x.id)), sets: list(lib.sets).filter((x) => !ids.has(x.id)) });
+
 // whether two old-style records hold the same items: the old one is only put
 // aside if no tab has saved a different one since it was read
 export const sameItems = (a, b) => {
