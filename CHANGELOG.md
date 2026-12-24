@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.12.0 (24 Dec 2026)
+
+### New
+- Patterns: open Library › Patterns, pick one, then click the panels to put it on. There are seven: Hex camo, Blobby, Confetti, Blobby small, Ringed circles, Animals and Amoeba.
+- A pattern carries on from panel to panel wherever the car's map has linked edges. On a car without them, it still paints each panel but doesn't line up between them.
+- A pattern is a layer of its own. In Properties you can change its colour, size, turn and position, swap it for another, add or remove panels, fade it, or use Reverse to colour the gaps instead of the shapes.
+- After an update, an orange What's new button opens the change notes. Update now opens them for you.
+
 ## v0.11.1 (24 Dec 2026)
 
 ### Fixed
