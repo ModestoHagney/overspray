@@ -21,7 +21,7 @@ test('Flip turns the selection over as one, and twice puts it back', () => {
   const box = { id: 'b', type: 'fill', shape: 'rect', rx: 200, ry: 0, rw: 100, rh: 50, visible: true, fillType: 'linear', gradAngle: 30 };
   const pic = { id: 'c', type: 'image', img: { width: 100, height: 20 }, x: 150, y: 100, scale: 1, rotation: 20, flipH: false, flipV: false, visible: true };
   const app = { doc: { layers: [tri, box, pic], groups: [] }, sel: 'a', mode: 'paint', tool: 'select', view: { zoom: 1 } };
-  const tools = initTools(app, { selectedLayers: () => app.doc.layers, screenToDoc: (p) => p, docToScreen: (p) => p, change() {}, requestDraw() {} });
+  const tools = initTools(app, { selectedLayers: () => app.doc.layers, screenToDoc: (p) => p, docToScreen: (p) => p, change() {}, requestDraw() {}, arrowing: () => false });
   const tip = () => tri.pts.reduce((a, q) => (q.y < a.y ? q : a)); // the triangle's point
   assert.equal(tools.flip(true), 3);
   assert.equal(tri.shape, 'path'); // a triangle becomes an outline
@@ -43,7 +43,7 @@ test('a logo on the Spec tab moves and resizes as one; the paint there stays put
   const app = { doc: { layers: [part('a', 100, true), part('b', 300, true)], groups: [{ id: 'g', name: 'Logo' }] }, sel: 'b', mode: 'finish', tool: 'select', view: { zoom: 1 } };
   let sel = app.doc.layers;
   const picks = [];
-  const tools = initTools(app, { selectedLayers: () => sel, screenToDoc: (x, y) => ({ x, y }), docToScreen: (x, y) => ({ x, y }), change() {}, requestDraw() {}, finishPick: (...a) => picks.push(a) });
+  const tools = initTools(app, { selectedLayers: () => sel, screenToDoc: (x, y) => ({ x, y }), docToScreen: (x, y) => ({ x, y }), change() {}, requestDraw() {}, arrowing: () => false, finishPick: (...a) => picks.push(a) });
   assert.match(tools.hint(), /double-click a part/);
   // the white corner sits 12 px off the bottom right of the box round both: twice as far out from the opposite one
   tools.down({}, { x: 362, y: 122 }); tools.move({}, { x: 662, y: 142 }); tools.up({}, { x: 662, y: 142 });

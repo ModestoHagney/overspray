@@ -316,6 +316,7 @@ export function renameRegion(map, region, name, layers = []) {
   for (const l of layers) {
     if (l.continues === region.id) l.continues = id;
     if (l.pattern) { const as = (r) => (r === region.id ? id : r); l.pattern = { ...l.pattern, panels: l.pattern.panels.map(as), fit: l.pattern.fit.map(as) }; }
+    if (l.along) l.along = { ...l.along, lines: l.along.lines.map(cl => ({ ...cl, regions: cl.regions.map(r => (r === region.id ? id : r)) })) };
   }
   region.id = id;
   region.name = name;
@@ -1125,8 +1126,9 @@ export function placeMatrix(place) {
 // its own whose pair (Map › Pair panels) has one takes that line, its arrow
 // mirrored onto it. The twins are marked `twin` (and `of`, the index of
 // the line they copy) and are not saved.
-export function carLinesWithTwins(map) {
-  const ls = (map && map.carLines) || [], lined = new Set(ls.flatMap(cl => cl.regions)), out = [...ls];
+// `lines`: these instead of the map's own (a pattern's fade has its own arrows, see patterns.js).
+export function carLinesWithTwins(map, lines = map && map.carLines) {
+  const ls = lines || [], lined = new Set(ls.flatMap(cl => cl.regions)), out = [...ls];
   ls.forEach((cl, of) => { for (const id of cl.regions) {
     const src = regionById(map, id), dst = src && src.mirror && regionById(map, src.mirror);
     if (!dst || lined.has(dst.id)) continue;

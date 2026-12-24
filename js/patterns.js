@@ -3,7 +3,7 @@
 // pattern lies on each panel is worked out when painting, from the map, so it
 // follows a panel or a link that is changed. See patternfit.js for how.
 
-import { regionById, regionOutline, growOutline, pointInPolygon } from './regions.js';
+import { regionById, regionOutline, growOutline, pointInPolygon, carLinesWithTwins, carLineEnds } from './regions.js';
 import { joined } from './shapes.js';
 import { layPanels, fitPattern, readShapes } from './patternfit.js';
 
@@ -46,6 +46,50 @@ export function patternOutline(map, ids) {
   return all.length ? joined(all) : null;
 }
 
+// ---------- a fade along the car ----------
+// A pattern's fade can follow arrows drawn on its panels, as a car gradient
+// does: layer.along = { on, set, lines }. A line is a car line (regions.js),
+// { regions, from, to, a, b, color }, a and b being where in the fade its arrow
+// starts and ends (0 to 1). They are the layer's own, not the map's: an arrow
+// may run up or down, which is no use to a car gradient. on: off keeps the
+// arrows for next time. set: a bar has been moved by hand, so they are no
+// longer laid out one after another. Never changed in place, always replaced.
+export function cleanAlong(v) {
+  if (!v || typeof v !== 'object' || !Array.isArray(v.lines)) return undefined;
+  const pt = (q) => !!q && Number.isFinite(q.x) && Number.isFinite(q.y), part = (n) => Math.max(0, Math.min(1, n));
+  const lines = v.lines.filter(cl => cl && Array.isArray(cl.regions) && pt(cl.from) && pt(cl.to) && Number.isFinite(cl.a) && Number.isFinite(cl.b))
+    .map(cl => ({ regions: cl.regions.filter(id => typeof id === 'string' && id), from: { x: cl.from.x, y: cl.from.y }, to: { x: cl.to.x, y: cl.to.y }, a: part(cl.a), b: part(cl.b), ...(/^#[0-9a-f]{6}$/i.test(cl.color) ? { color: cl.color } : {}) }))
+    .filter(cl => cl.regions.length);
+  return { on: !!v.on, set: !!v.set && lines.length > 0, lines };
+}
+const lengthOf = (cl) => Math.hypot(cl.to.x - cl.from.x, cl.to.y - cl.from.y);
+// each arrow's part of the fade: one after another, from the first arrow's
+// start to the last one's end, as much of it as the arrow is long
+export function layBars(lines) {
+  const all = lines.reduce((n, cl) => n + lengthOf(cl), 0) || 1;
+  let at = 0;
+  return lines.map((cl, i) => { const a = at; at += lengthOf(cl) / all; return { ...cl, a, b: i === lines.length - 1 ? 1 : at }; });
+}
+// where a new arrow goes once the bars are set by hand: on from the last one, to the same scale
+export function nextBar(lines, line) {
+  const last = lines[lines.length - 1], drawn = lines.reduce((n, cl) => n + lengthOf(cl), 0), span = lines.reduce((n, cl) => n + Math.abs(cl.b - cl.a), 0);
+  const len = Math.max(0.02, Math.min(1, drawn ? lengthOf(line) * span / drawn : 1)), a = Math.min(last ? Math.max(last.a, last.b) : 0, 1 - len);
+  return { ...line, a, b: a + len };
+}
+// the arrows that count for these panels: on one, or on the twin one follows
+export function linesFor(map, lines, panels) {
+  const has = new Set(panels), lined = new Set(lines.flatMap(cl => cl.regions));
+  const counts = (id) => { const r = regionById(map, id); return has.has(id) || !!(r && r.mirror && has.has(r.mirror) && !lined.has(r.mirror)); };
+  return lines.map(cl => ({ ...cl, regions: cl.regions.filter(counts) })).filter(cl => cl.regions.length);
+}
+export const fadesAlong = (l) => !!l && !!l.pattern && !!l.along && l.along.on && l.fillType !== 'solid';
+// → Map(panel id → { p0, p1 }): where its fade starts and ends on the sheet. A panel with no arrow is not in it.
+export function fadeEndsOn(map, l) {
+  const out = new Map();
+  if (fadesAlong(l) && map) for (const cl of carLinesWithTwins(map, l.along.lines)) { const ends = carLineEnds(cl); if (ends) for (const id of cl.regions) out.set(id, ends); }
+  return out;
+}
+
 // ---------- the panels, laid side by side ----------
 // kept until one of those panels or the links between them changes: the
 // sliders ask for the same ones every frame
@@ -70,7 +114,7 @@ export function withPatternPanels(doc, rough = false) {
   return { ...doc, layers: doc.layers.map(l => {
     if (!l.pattern || !doc.regionMap || l.visible === false) return l;
     const { laid, n } = laidOut(doc.regionMap, l.pattern.fit);
-    return { ...l, patternOn: { laid, n, rough, toJSON: () => n } };
+    return { ...l, patternOn: { laid, n, rough, fades: fadeEndsOn(doc.regionMap, l), toJSON: () => n } };
   }) };
 }
 
@@ -156,15 +200,27 @@ function kept(on, p, style, look) {
   if (masks.size > 6) masks.delete(masks.keys().next().value);
   return made;
 }
+// each panel again in its own style, the largest first: one inside another keeps its own
+function tintPanels(g, mask, laid, p, style, own) {
+  for (const id of p.panels.filter(k => laid.panels.has(k)).sort((a, b) => laid.panels.get(b).area - laid.panels.get(a).area)) {
+    g.save();
+    g.clip(outlinePath(growOutline(laid.panels.get(id).outline, 3)));
+    g.globalCompositeOperation = 'copy'; g.drawImage(mask, 0, 0);
+    g.globalCompositeOperation = 'source-in'; g.fillStyle = own.get(id) || style; g.fillRect(0, 0, SIZE, SIZE);
+    g.restore();
+  }
+}
 // Paints a pattern layer. style: what it is filled with (a colour or a fade),
-// look: a word for that style, so the same is not made again.
-export function drawPattern(ctx, layer, style, look) {
+// look: a word for that style, so the same is not made again. own: Map(panel id
+// → its style), for the panels that fade their own way.
+export function drawPattern(ctx, layer, style, look, own = null) {
   const on = layer.patternOn, got = on && kept(on, layer.pattern, style, look);
   if (!got || !got.mask) return;
   if (got.look !== look) {
     const c = got.tint || Object.assign(document.createElement('canvas'), { width: SIZE, height: SIZE }), g = c.getContext('2d', { willReadFrequently: true });
     g.globalCompositeOperation = 'copy'; g.drawImage(got.mask, 0, 0);
     g.globalCompositeOperation = 'source-in'; g.fillStyle = style; g.fillRect(0, 0, SIZE, SIZE);
+    if (own && own.size) tintPanels(g, got.mask, on.laid, layer.pattern, style, own);
     got.tint = c; got.look = look;
   }
   ctx.drawImage(got.tint, 0, 0);

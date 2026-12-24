@@ -3,7 +3,7 @@
 import { parseRegionMap } from './regions.js';
 import { SHAPES, placed, flatten, contains } from './shapes.js';
 import { weaveIn, weaveOver, carbonSpec, carbonTone } from './carbon.js';
-import { cleanPattern, loadPattern, drawPattern, patternKind } from './patterns.js';
+import { cleanPattern, cleanAlong, loadPattern, drawPattern, patternKind } from './patterns.js';
 
 export const SIZE = 2048; // iRacing paints are 2048 px square
 
@@ -939,7 +939,11 @@ function drawLayerContent(ctx, layer, pre = null) {
       ctx.scale(layer.flipH ? -1 : 1, layer.flipV ? -1 : 1);
       ctx.translate(-(rx + rw / 2), -(ry + rh / 2));
     }
-    if (layer.pattern) drawPattern(ctx, layer, fillPaintStyle(ctx, layer, rx, ry, rw, rh), JSON.stringify([rx, ry, rw, rh, layer.color, layer.fillType, layer.color2, layer.gradAngle, layer.fadeFrom, layer.fadeTo, fadeStops(layer)]));
+    if (layer.pattern) {
+      const ends = [...((layer.patternOn && layer.patternOn.fades) || [])]; // the panels its fade follows an arrow on
+      drawPattern(ctx, layer, fillPaintStyle(ctx, layer, rx, ry, rw, rh), JSON.stringify([rx, ry, rw, rh, layer.color, layer.fillType, layer.color2, layer.gradAngle, layer.fadeFrom, layer.fadeTo, fadeStops(layer), ends]),
+        new Map(ends.map(([id, { p0, p1 }]) => [id, fillPaintStyle(ctx, { ...layer, fillType: 'linear', fadeFrom: p0, fadeTo: p1 }, rx, ry, rw, rh)])));
+    }
     else {
       const { style, path } = pre || regionPaint(ctx, layer);
       ctx.fillStyle = style;
@@ -1506,6 +1510,7 @@ export function serializeDoc(doc) {
       stops: Array.isArray(l.stops) && l.stops.length ? l.stops.map(o => ({ color: o.color, at: o.at })) : undefined,
       car: l.car ? cleanCar(l.car) : undefined, // a car gradient, see carStops
       pattern: l.pattern ? cleanPattern(l.pattern) : undefined, // see patterns.js
+      along: l.pattern ? cleanAlong(l.along) : undefined,
       src: l.src, // a picture's pixels, or text's as last drawn
       // text
       text: l.text, font: l.font, fontSize: l.fontSize, italic: l.italic, letterSpacing: l.letterSpacing,
@@ -1714,7 +1719,7 @@ export async function deserializeDoc(data) {
           colorMid: hexc(l.colorMid, null), midPos: l.midPos ?? 0.5,
           stops: Array.isArray(l.stops) ? l.stops.filter(o => o && hexc(o.color) && Number.isFinite(o.at)).slice(0, 8).map(o => ({ color: o.color, at: o.at })) : [],
           gradAngle: l.gradAngle ?? 0,
-          pattern: cleanPattern(l.pattern),
+          pattern: cleanPattern(l.pattern), along: l.pattern ? cleanAlong(l.along) : undefined,
           car: cleanCar(l.car),
           rx: l.rx ?? 0, ry: l.ry ?? 0, rw: l.rw ?? SIZE, rh: l.rh ?? SIZE,
           flipH: !!l.flipH, flipV: !!l.flipV, // a ready-made shape separated from its mirror is flipped: it stays so

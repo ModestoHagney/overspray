@@ -547,6 +547,9 @@ option.sect, option.act { text-align: left; text-align-last: left; }
 .cg-block:hover .mx { opacity: 1; }
 .cg-acts { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
 .cg-strip, .cg-blocks { margin-right: 30px; } /* the bars' delete buttons sit in this gutter, so the bars line up with the strip */
+.cg-ends { display: flex; justify-content: space-between; margin: 2px 30px 0 22px; font-size: 12px; color: var(--muted); } /* over the bars, between their numbers and their delete buttons */
+.cg-line.num { grid-template-columns: 16px 1fr 24px; }
+.cg-line.num b { font-size: 12px; text-align: center; color: var(--c); }
 .cg-lines { margin-top: 6px; display: grid; gap: 4px; }
 .cg-line { display: grid; grid-template-columns: 1fr 24px; gap: 6px; align-items: center; }
 .cg-line .icon { width: 16px; height: 16px; }
