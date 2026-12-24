@@ -146,11 +146,13 @@ export const reject = (key, pr) => gh(`/pulls/${pr.number}`, key, { method: 'PAT
 const BRANCH = 'map/';
 export async function submitMap(key, file, body) {
   const path = `/contents/cars/${file}`, content = base64(body);
-  const [main, cur] = await Promise.all([gh('/git/ref/heads/main', key), gh(`${path}?ref=main`, key)]);
-  if (!main) throw new Error('that key cannot see the maps repo');
+  // The branch starts at the last commit that changed a map, not at main's newest: when that one
+  // changed a workflow file, GitHub makes a branch there only for a key that may change workflows
+  const [last, cur] = await Promise.all([gh('/commits?sha=main&path=cars&per_page=1', key), gh(`${path}?ref=main`, key)]);
+  if (!last || !last.length) throw new Error('that key cannot see the maps repo');
   if (cur && cur.content && cur.content.replace(/\s/g, '') === content) return null;
   const car = file.replace(/\.json$/, ''), branch = `${BRANCH}${car}-${Date.now()}`;
-  await gh('/git/refs', key, { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: main.object.sha }) });
+  await gh('/git/refs', key, { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: last[0].sha }) });
   try {
     await gh(path, key, { method: 'PUT', body: JSON.stringify({ message: `Map for ${car}`, content, branch, ...(cur ? { sha: cur.sha } : {}) }) });
     return (await gh('/pulls', key, { method: 'POST', body: JSON.stringify({ title: `Map for ${car}`, head: branch, base: 'main' }) })).number;
