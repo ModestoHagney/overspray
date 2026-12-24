@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.15.0 (24 Dec 2026)
+
+### New
+- Share map… sends your map to our GitHub as a pull request, so you need a free GitHub account. It shows in Browse maps once it's been reviewed.
+- Shared maps now have a review page for the people who approve them, with Live to check a map on the car.
+
+### Fixed
+- If an older copy of your library has items that are missing from it now, Overspray shows them when it opens, so you can put them back or delete them.
+- Browse maps always shows the latest shared maps.
+- With Live on and the map on the car, the Map tab's sheet no longer shows the car's copy underneath.
+- The start screen stays centred when you resize the window.
+
 ## v0.14.0 (24 Dec 2026)
 
 ### New
