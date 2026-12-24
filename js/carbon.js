@@ -17,7 +17,7 @@ export const WEAVES = ['twill', 'forged']; // as they are saved: by their place 
 // Whatever the weave, a square that repeats: v, which strand is on top there
 // (0 or 255; a forged chip has one of four steps), and e, how near the strand
 // is to where it dips under the next (255: at its very end).
-// ponytail: strands are whole pixels wide, so the tile repeats exactly
+// ponytail: strands go up in half pixels, so the tile repeats exactly
 let last = {}; // weave → the last tile made: { size, tile }
 function tileOf(weave, size) {
   if (last[weave] && last[weave].size === size) return last[weave].tile;
@@ -41,8 +41,8 @@ function forged(s) {
   const fine = 2, N = 1024 * fine, v = new Uint8Array(N * N), S = s * fine;
   let seed = 7;
   const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  for (let n = Math.ceil(N * N / (S * S * 1.25)); n > 0; n--) {
-    const cx = rand() * N, cy = rand() * N, a = rand() * Math.PI, L = S * (0.75 + rand() * 1.25), B = S * (0.3 + rand() * 0.45), step = Math.floor(rand() * 4) * 85;
+  for (let n = Math.ceil(N * N / (S * S * 5)); n > 0; n--) {
+    const cx = rand() * N, cy = rand() * N, a = rand() * Math.PI, L = S * (1.5 + rand() * 2.5), B = S * (0.6 + rand() * 0.9), step = Math.floor(rand() * 4) * 85;
     const c = Math.cos(a), q = Math.sin(a), w = Math.ceil(Math.abs(L * c) + Math.abs(B * q)), h = Math.ceil(Math.abs(L * q) + Math.abs(B * c));
     for (let y = Math.floor(cy) - h; y <= cy + h; y++) for (let x = Math.floor(cx) - w; x <= cx + w; x++) {
       const dx = x - cx, dy = y - cy;
@@ -99,7 +99,7 @@ const after = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m
 // The weave in a box of the sheet → { v, e }, a value a pixel. laid: the car's
 // panels side by side (see patternfit.js layPanels), or null: straight across.
 export function weaveIn(p, x0, y0, w, h, laid = null) {
-  const { N, fine, v, e } = tileOf(p.weave === 1 ? 1 : 0, Math.max(2, Math.round(p.scale))), V = new Uint8Array(w * h), E = new Uint8Array(w * h);
+  const { N, fine, v, e } = tileOf(p.weave === 1 ? 1 : 0, Math.max(1, Math.round(p.scale * 2) / 2)), V = new Uint8Array(w * h), E = new Uint8Array(w * h);
   const on = laid && nearest(laid), flat = [1, 0, 0, 1, 0, 0], at = laid && carbonPlaces(laid), ms = laid ? [flat, ...laid.ids.map(id => at.get(id))] : [flat];
   const wrap = (u) => { u %= N; return u < 0 ? u + N : u; };
   const a = new Uint16Array(w), b = new Uint16Array(w); // a row's four spots a pixel, added up: a turned strand has a soft edge

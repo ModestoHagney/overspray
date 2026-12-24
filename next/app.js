@@ -11,7 +11,7 @@ import {
   SIZE, NEAR, GOOGLE_FONTS, createDoc, renderPaint, renderSpec, seeThroughMask, seeThroughView, buildDragCache, renderPaintWithDrag,
   serializeDoc, deserializeDoc, regenerateText, bendPicture, textFont, TEXT_FONTS, layerCorners, layerMatrix, newId,
   createTextLayer, createImageLayer, createFillLayer, loadImage, registerCustomFont, paintLayers,
-  MATERIALS, fadeStyleOf, cleanCredits, cleanRepeat, readPalettes,
+  MATERIALS, resolveParams, fadeStyleOf, cleanCredits, cleanRepeat, readPalettes,
 } from '../js/engine.js';
 import { canvasToTGA, decodeTGA } from '../js/tga.js';
 import * as persist from '../js/persist.js';
@@ -705,12 +705,23 @@ let liveBusy = false, liveAgain = false, liveRetry = null;
 // Live sends in steps, each once the edits pause, because a send freezes the
 // screen while it paints the car's files. First the paint as drawn on screen
 // (a nudge reaches the car fast), then, after a longer quiet, the high-quality
-// paint and the spec map, which can lag behind. On the Spec tab the paint
-// cannot have changed, so only the spec map goes.
+// paint and the spec map, which can lag behind. On the Spec tab the spec map
+// goes first, and the paint only if a finish that shows in it has changed.
 const LIVE_WAIT = 400, LIVE_FULL_WAIT = 3000;
 const liveWants = { quick: false, full: false, spec: false };
 let liveTimer = null, liveEdits = 0;
-const liveWantPaint = () => { if (app.mode !== 'finish') liveWants.quick = liveWants.full = true; };
+// the finishes that show in the paint too: Carbon's Show in paint, Sparkle's Brightness
+let inPaint = '';
+const finishesInPaint = (d) => JSON.stringify([[d.baseMaterial, d.baseMatParams], ...d.layers.map(l => [l.material, l.matParams, l.id]), ...(d.finishRules || []).map(r => [r.material, r.params, r.color])].map(([m, own, of]) => {
+  const { met, rough, clear, ...p } = resolveParams(m, own);
+  if (m === 'carbon') delete p.contrast; // that one is only in the spec map
+  return p.show > 0 || p.bright > 0 ? [m, p, of] : 0;
+}).filter(Boolean));
+const liveWantPaint = () => {
+  const was = inPaint;
+  inPaint = finishesInPaint(app.doc);
+  if (app.mode !== 'finish' || inPaint !== was) liveWants.quick = liveWants.full = true;
+};
 const liveSoon = () => {
   clearTimeout(liveTimer);
   liveEdits++;
@@ -722,7 +733,7 @@ async function liveTick(attempt = 0) {
   clearTimeout(liveRetry);
   if (!app.live || app.workshop) return; // a shape being drawn is not the livery
   if (liveBusy) { liveAgain = true; return; }
-  const part = nextLivePart(liveWants);
+  const part = app.mode === 'finish' && liveWants.spec ? 'spec' : nextLivePart(liveWants);
   if (!part) return;
   const key = { quick: 'quick', paint: 'full', spec: 'spec' }[part], stamp = liveEdits;
   liveWants[key] = false; // an edit during the send sets it again
@@ -2895,6 +2906,7 @@ const actions = {
           regenerateText(l);
           return l;
         }
+        if (s.kind === 'shape') { const l = createFillLayer(s.colour); l.name = s.name; l.shape = 'path'; setShape(l, s.pts); return l; }
         // kept in the livery as the picture itself, so it opens without the kit's files
         const blob = await (await fetch(`logos/${k.id}/${s.file}`)).blob();
         const src = await new Promise((done, fail) => { const r = new FileReader(); r.onload = () => done(r.result); r.onerror = () => fail(r.error); r.readAsDataURL(blob); });

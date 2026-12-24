@@ -27,7 +27,7 @@ export const MATERIALS = {
   flake:    { label: 'Flake',    met: 160, rough: 45,  clear: 0, tex: 'flake', density: 18, contrast: 100 },
   glitter:  { label: 'Glitter',  met: 170, rough: 60,  clear: 0, tex: 'glitter', density: 30, scale: 4, contrast: 100 },
   // a weave over the finish (see carbon.js): weave 0 twill, 1 forged; scale how wide a strand is; show how much of it is in the paint too
-  carbon:   { label: 'Carbon',   met: 0,   rough: 0,   clear: 0, tex: 'carbon', weave: 0, scale: 3, contrast: 45, show: 0 },
+  carbon:   { label: 'Carbon',   met: 0,   rough: 0,   clear: 0, tex: 'carbon', weave: 0, scale: 2, contrast: 45, show: 0 },
 };
 const SPARKLE_KNOBS = ['density', 'scale', 'contrast', 'weave', 'show'];
 
@@ -40,7 +40,12 @@ export function defaultParams(key) {
 }
 
 // a finish's numbers with a layer's own changes over them
-export const resolveParams = (key, own) => ({ ...defaultParams(key), ...own });
+export const CARBON_SIZE = [1, 5]; // the finest and the widest weave there is
+export const resolveParams = (key, own) => {
+  const p = { ...defaultParams(key), ...own };
+  if (key === 'carbon') p.scale = Math.max(CARBON_SIZE[0], Math.min(CARBON_SIZE[1], p.scale)); // one from when it went up to 14 comes down
+  return p;
+};
 
 // ---------- sparkle ----------
 

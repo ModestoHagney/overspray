@@ -10,7 +10,7 @@
 //               follows the colour: recolour a shape and its finish changes.
 // Anything else is gloss. Pure: no canvas, runs under node --test.
 
-import { MATERIALS, resolveParams } from './engine.js';
+import { CARBON_SIZE, MATERIALS, resolveParams } from './engine.js';
 
 // The finishes offered, in the order shown. Each is a starting point: three
 // numbers (metallic, roughness, clearcoat — the spec map's three channels)
@@ -23,7 +23,7 @@ export const finishName = (key) => (MATERIALS[key] || MATERIALS.gloss).label;
 // Carbon is a weave over the finish in the same way (the engine's 'carbon', see
 // carbon.js), so a finish has one or the other. Unlike Sparkle each finish
 // keeps its own settings: twill on the bonnet, forged on the mirrors.
-export const CARBON = { weave: 0, size: 3, contrast: 45, show: 0 }; // what ticking Carbon starts with
+export const CARBON = { weave: 0, size: 2, contrast: 45, show: 0 }; // what ticking Carbon starts with
 export const SPARKLE = { amount: 18, size: 1, strength: 100, bright: 50 }; // what ticking Sparkle starts with
 
 // A finish as the panel shows it, read from a material and its params:
@@ -49,7 +49,7 @@ export function writeFinish(f, hint = 'gloss') {
     return size <= 1 ? { material: 'flake', params: { ...base, density: amount, contrast, bright } }
       : { material: 'glitter', params: { ...base, density: amount, scale: size, contrast, bright } };
   }
-  if (f.carbon) return { material: 'carbon', params: { ...base, weave: f.carbon.weave === 1 ? 1 : 0, scale: n(f.carbon.size, 3, 14), contrast: n(f.carbon.contrast, 0, 100), show: n(f.carbon.show, 0, 100) } };
+  if (f.carbon) return { material: 'carbon', params: { ...base, weave: f.carbon.weave === 1 ? 1 : 0, scale: n(f.carbon.size * 2, CARBON_SIZE[0] * 2, CARBON_SIZE[1] * 2) / 2, contrast: n(f.carbon.contrast, 0, 100), show: n(f.carbon.show, 0, 100) } };
   const key = presetOf(base) || (FINISHES.includes(hint) ? hint : 'gloss');
   return { material: key, params: presetOf(base) ? null : base };
 }
