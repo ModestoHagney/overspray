@@ -66,6 +66,7 @@ export function initCarGradient(app, env) {
     : picking ? (editing < 0 ? 'Click the panels that fade together' : `Click panels to add them to ${editing + 1}, or to drop them`)
     : !map() ? 'Open a blank template first' : lines().length ? 'Drag a bar to fine-tune it. Click it to change its panels' : 'Add panels to show it on the car');
 
+  const button = (k, label, on, title, more = '') => `<button class="btn${more}" data-cg="${k}"${on ? '' : ' disabled'} title="${title}">${label}</button>`;
   function render() {
     const l = layer();
     if (!l) { close(); return; }
@@ -85,8 +86,10 @@ export function initCarGradient(app, env) {
       }).join('') + '</div>' +
       `<div class="cg-step" role="status">${step()}</div>` +
       '<div class="cg-acts">' + (bl ? `<button class="btn" data-cg="add"${bl.length >= 12 ? ' disabled' : ''}>Add a colour</button>` : '') +
-      (picking || aim ? `<button class="btn main" data-cg="aim" aria-pressed="${!!aim}"${picked.length ? '' : ' disabled'} title="${picked.length ? 'Two clicks on the sheet: where the arrow starts, and where it points' : 'Click a panel first'}">Set direction</button><button class="btn" data-cg="done">${editing < 0 ? 'Cancel' : 'Done'}</button>`
-        : `<button class="btn${lines().length ? '' : ' cue'}" data-cg="pick"${m ? '' : ' disabled title="Open a blank template first"'}>Add panels</button>`) + '</div>';
+      // always the same buttons in the same places, greyed when they do nothing: none comes as a surprise
+      button('pick', aim ? 'Back to panels' : 'Add panels', !!m && (!picking || !!aim || editing >= 0), !m ? 'Open a blank template first' : aim ? 'Change which panels are picked' : 'Start the next group of panels', !lines().length && !picking ? ' cue' : '') +
+      button('aim', aim ? 'Placing arrow…' : 'Set direction', picked.length > 0, picked.length ? 'Two clicks on the sheet: where the arrow starts, and where it points' : 'Click a panel first', aim ? ' main' : '') +
+      button('done', editing >= 0 && !aim ? 'Done' : 'Cancel', picking, editing >= 0 && !aim ? 'Finished with this group' : 'Leave it as it was', ' end') + '</div>';
     shown = state();
     // moved by hand and grown since: kept on screen
     if (el.style.top && el.style.top !== 'auto') el.style.top = Math.max(0, Math.min(parseFloat(el.style.top), $stage().clientHeight - el.offsetHeight)) + 'px';
@@ -282,9 +285,11 @@ export function initCarGradient(app, env) {
     if (!t) return;
     if (t.dataset.cg === 'close') return close();
     if (t.dataset.cg === 'add') return addColour();
+    if (t.dataset.cg === 'pick' && aim) { aim = null; render(); requestDraw(); env.refreshChrome(); return; } // back to picking, with the same panels
     if (t.dataset.cg === 'pick') { idle(); picking = true; fresh = -1; render(); requestDraw(); env.refreshChrome(); return; }
-    if (t.dataset.cg === 'aim') { aim = aim ? null : { from: null, to: null }; render(); requestDraw(); env.refreshChrome(); return; }
-    if (t.dataset.cg === 'done') return idle();
+    if (t.dataset.cg === 'aim') { aim = { from: null, to: null }; // pressed again: its first click over again
+      render(); requestDraw(); env.refreshChrome(); return; }
+    if (t.dataset.cg === 'done') { if (aim && editing >= 0) { aim = null; render(); requestDraw(); env.refreshChrome(); } else idle(); return; } // an open group keeps its arrow, and stays open
     if (t.dataset.cgdrop !== undefined) { setBlocks(blocks().filter((_, i) => i !== +t.dataset.cgdrop), false); render(); return; }
     if (t.dataset.lineout !== undefined) takeOff(+t.dataset.lineout);
   });
@@ -313,7 +318,8 @@ export function initCarGradient(app, env) {
     if (hit) { sheet = { kind: 'end', k: hit.k, end: hit.end, moved: false }; return; }
     if (!picking) return;
     const on = pieceAt(map(), p.x, p.y);
-    sheet = { kind: 'pick', from: p, to: { ...p }, id: on && mine().some((x) => x.id === on.id) ? on.id : null };
+    const ok = !!on && mine().some((x) => x.id === on.id);
+    sheet = { kind: 'pick', from: p, to: { ...p }, id: ok ? on.id : null, off: !!on && !ok && !!pattern() }; // off: a panel, but not one of the pattern's
     requestDraw();
   }
   const aimed = (p, e) => (e.shiftKey ? round(snapAngle(aim.from, p, 15)) : p);
@@ -345,7 +351,7 @@ export function initCarGradient(app, env) {
     if (L.kind === 'end') { if (L.moved) env.setLines(copy(), false); return; }
     let ids;
     if (apart(L.from, L.to) < 6) { // a click puts a panel in, or takes it out again
-      if (!L.id) { requestDraw(); return; }
+      if (!L.id) { if (L.off) env.say('The pattern isn\'t on that panel. Add it with Choose panels'); requestDraw(); return; }
       ids = picked.includes(L.id) ? picked.filter((id) => id !== L.id) : [...picked, L.id];
     } else { // a box: the panels whose middle is inside it join
       const x0 = Math.min(L.from.x, L.to.x), x1 = Math.max(L.from.x, L.to.x), y0 = Math.min(L.from.y, L.to.y), y1 = Math.max(L.from.y, L.to.y);

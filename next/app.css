@@ -546,6 +546,7 @@ option.sect, option.act { text-align: left; text-align-last: left; }
 .cg-block .mx { z-index: 2; }
 .cg-block:hover .mx { opacity: 1; }
 .cg-acts { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.cg-acts .end { margin-left: auto; }
 .cg-strip, .cg-blocks { margin-left: 22px; margin-right: 30px; } /* the bars' numbers and delete buttons sit in these gutters, so the bars line up with the strip */
 .cg-step { margin-top: 8px; font-size: 13px; }
 .cg-line b { font-size: 12px; text-align: center; color: var(--c); }
