@@ -1,9 +1,9 @@
 // The shared map library: one map per car in a public GitHub repo, at
 // cars/<iRacing car folder>.json. Anyone reads it with no login; people add
 // maps by pull request (Share opens GitHub's upload page, which makes one for
-// them, or sends it from here for an admin, whose uploads GitHub would put
-// straight in); admins, anyone with write access to the repo, review them here with
-// a GitHub key of their own. No page elements in here.
+// them); admins, anyone with write access to the repo, review them here with
+// a GitHub key of their own. A rule on the repo lets nothing into main but by
+// pull request, an admin's own maps and review fixes too. No page elements in here.
 
 export const REPO = 'ModestoHagney/overspray-maps';
 const API = `https://api.github.com/repos/${REPO}`;
@@ -17,18 +17,20 @@ export const leagueName = (s) => (s || '').trim().toLowerCase().replace(/\s+/g, 
 export const mapFileName = (car, fallback) =>
   ((car || fallback || 'car').trim().replace(/[^\w\- ]+/g, '').replace(/\s+/g, '-').toLowerCase() || 'car') + '.json';
 
+const KEY_NEEDS = `that key can't change the maps. On GitHub, give it Contents and Pull requests, both Read and write, for ${REPO}, or sign in with one that has them`;
 async function gh(path, key, opts = {}) {
   const res = await fetch(path.startsWith('http') ? path : API + path, {
     ...opts,
     cache: 'no-store', // GitHub lets a browser reuse an answer for a minute, so a map just merged or removed showed as it was
     headers: { Accept: 'application/vnd.github+json', ...(key ? { Authorization: `Bearer ${key}` } : {}), ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
   });
-  if (res.status === 404) return null;
+  if (res.status === 404 && !(opts.method && opts.method !== 'GET')) return null; // a write answered so was refused: the key may not even know of it
   if (!res.ok) {
     const why = await res.json().catch(() => ({}));
-    throw new Error(res.status === 401 ? 'GitHub did not accept that key'
+    throw Object.assign(new Error(res.status === 401 ? 'GitHub did not accept that key'
+      : res.status === 404 || /not accessible by personal access token/i.test(why.message) ? KEY_NEEDS
       : res.status === 403 && res.headers.get('x-ratelimit-remaining') === '0' ? 'GitHub says too many requests: try again in an hour'
-      : why.message || `GitHub said ${res.status}`);
+      : why.message || `GitHub said ${res.status}`), { status: res.status });
   }
   return res.status === 204 ? true : res.json();
 }
@@ -86,8 +88,14 @@ export async function signIn(key) {
   const [me, repo] = await Promise.all([gh('https://api.github.com/user', key), gh('', key)]);
   if (!me || !repo) throw new Error('that key cannot see the maps repo');
   if (!(repo.permissions && repo.permissions.push)) throw new Error(`${me.login} cannot approve maps: they need write access to ${REPO}`);
+  // That is what the person may do; a key can be allowed less. So it is tried on two things that
+  // cannot be made (a branch at no commit, a pull request from no branch): a key that may write is
+  // told they are not valid, any other that it may not.
+  await mayWrite(key, '/git/refs', { ref: 'refs/heads/overspray-key-test', sha: '0'.repeat(40) });
+  await mayWrite(key, '/pulls', { title: 'Key test', head: 'overspray-key-test', base: 'main' });
   return me.login;
 }
+const mayWrite = (key, path, body) => gh(path, key, { method: 'POST', body: JSON.stringify(body) }).catch((err) => { if (err.status !== 422) throw err; });
 
 // A browser saving a second copy of a map names it "car (1).json"; the car's
 // file is the name without that
@@ -103,7 +111,7 @@ export async function openReviews(key) {
     const f = files.find(x => /^(cars\/[^/]+|zones\/[^/]+\/[^/]+)\.json$/.test(x.filename) && x.status !== 'removed');
     // raw_url goes by way of github.com, which a page can't read from: the
     // file straight from raw.githubusercontent.com, at the pull request's head
-    if (f && pr.head.repo) out.push({ number: pr.number, title: pr.title, by: pr.user.login, branch: pr.head.repo.full_name === REPO ? pr.head.ref : null, file: f.filename, sha: pr.head.sha, url: `https://raw.githubusercontent.com/${pr.head.repo.full_name}/${pr.head.sha}/${f.filename}` });
+    if (f && pr.head.repo) out.push({ number: pr.number, title: pr.title, by: pr.user.login, file: f.filename, sha: pr.head.sha, url: `https://raw.githubusercontent.com/${pr.head.repo.full_name}/${pr.head.sha}/${f.filename}` });
   }
   return out;
 }
@@ -120,46 +128,42 @@ export async function carMap(key, file) {
   return cur ? text(cur.download_url) : null;
 }
 
-// merge it; then, when the admin changed the map, write their fixes on top.
+// merge it; then, when the admin changed the map, save their fixes on top.
 // A copy the browser named "car (1).json" goes over the car's own file instead.
 // Merged already (a second try after the fixes failed to save): only the fixes are written.
 // sha: GitHub merges only the commit that was reviewed; one pushed since is refused.
 export async function approve(key, pr, fixed) {
-  if (!(await gh(`/pulls/${pr.number}`, key)).merged) await gh(`/pulls/${pr.number}/merge`, key, { method: 'PUT', body: JSON.stringify({ merge_method: 'squash', sha: pr.sha }) });
+  const was = await gh(`/pulls/${pr.number}`, key);
+  const at = was.merged ? was.merge_commit_sha : (await merge(key, pr.number, pr.sha)).sha;
   const to = carFile(pr.file), moved = to !== pr.file;
-  if (fixed === null && !moved) return tidy(key, pr);
-  try { await saveFixes(key, pr, fixed, to, moved); await tidy(key, pr); } catch (err) { throw Object.assign(new Error(`Merged, but ${fixed !== null ? 'your fixes' : `the move to ${to}`} did not save: ${err.message}. Press Merge again to retry`), { merged: true }); }
+  if (fixed === null && !moved) return;
+  try { await saveFixes(key, pr, fixed, to, moved, at); } catch (err) { throw Object.assign(new Error(`Merged, but ${fixed !== null ? 'your fixes' : `the move to ${to}`} did not save: ${err.message}. Press Merge again to retry`), { merged: true }); }
 }
-async function saveFixes(key, pr, fixed, to, moved) {
-  const merged = moved ? await gh(`/contents/${pr.file}?ref=main`, key) : null;
-  const body = fixed !== null ? fixed : await text(merged.download_url);
-  const cur = await gh(`/contents/${to}?ref=main`, key);
-  await gh(`/contents/${to}`, key, { method: 'PUT', body: JSON.stringify({ message: fixed !== null ? `Fixes to ${to} from review of #${pr.number}` : `${pr.file} saved as ${to} (#${pr.number})`, content: base64(body), sha: cur && cur.sha, branch: 'main' }) });
-  if (moved) await gh(`/contents/${pr.file}`, key, { method: 'DELETE', body: JSON.stringify({ message: `Remove ${pr.file}: saved as ${to}`, sha: merged.sha, branch: 'main' }) });
-}
+const merge = (key, number, sha) => gh(`/pulls/${number}/merge`, key, { method: 'PUT', body: JSON.stringify({ merge_method: 'squash', sha }) });
 
-export const reject = (key, pr) => gh(`/pulls/${pr.number}`, key, { method: 'PATCH', body: JSON.stringify({ state: 'closed' }) }).then(() => tidy(key, pr));
-
-// An admin's own map, on a branch of its own with a pull request, so it waits
-// for review as everyone else's does.
-// → the pull request's number, or null when the shared map is the same already
-const BRANCH = 'map/';
-export async function submitMap(key, file, body) {
-  const path = `/contents/cars/${file}`, content = base64(body);
-  // The branch starts at the last commit that changed a map, not at main's newest: when that one
-  // changed a workflow file, GitHub makes a branch there only for a key that may change workflows
-  const [last, cur] = await Promise.all([gh('/commits?sha=main&path=cars&per_page=1', key), gh(`${path}?ref=main`, key)]);
-  if (!last || !last.length) throw new Error('that key cannot see the maps repo');
-  if (cur && cur.content && cur.content.replace(/\s/g, '') === content) return null;
-  const car = file.replace(/\.json$/, ''), branch = `${BRANCH}${car}-${Date.now()}`;
-  await gh('/git/refs', key, { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: last[0].sha }) });
+// The fixes go in by a pull request of their own, merged at once: the maps repo
+// takes nothing straight into main. at: the commit the reviewed map was merged as,
+// where their branch starts.
+async function saveFixes(key, pr, fixed, to, moved, at) {
+  const branch = `review-fixes/${pr.number}-${Date.now()}`, title = fixed !== null ? `Fixes to ${to} from review of #${pr.number}` : `${pr.file} saved as ${to} (#${pr.number})`;
+  await gh('/git/refs', key, { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: at }) });
   try {
-    await gh(path, key, { method: 'PUT', body: JSON.stringify({ message: `Map for ${car}`, content, branch, ...(cur ? { sha: cur.sha } : {}) }) });
-    return (await gh('/pulls', key, { method: 'POST', body: JSON.stringify({ title: `Map for ${car}`, head: branch, base: 'main' }) })).number;
-  } catch (err) { await tidy(key, { branch }); throw err; }
+    const on = (file) => gh(`/contents/${file}?ref=${encodeURIComponent(branch)}`, key);
+    const cur = await on(to);
+    let head = (await gh(`/contents/${to}`, key, { method: 'PUT', body: JSON.stringify({ message: title, content: base64(fixed !== null ? fixed : await text(pr.url)), branch, ...(cur ? { sha: cur.sha } : {}) }) })).commit.sha;
+    if (moved) head = (await gh(`/contents/${pr.file}`, key, { method: 'DELETE', body: JSON.stringify({ message: `Remove ${pr.file}: saved as ${to}`, sha: (await on(pr.file)).sha, branch }) })).commit.sha;
+    const { number } = await gh('/pulls', key, { method: 'POST', body: JSON.stringify({ title, head: branch, base: 'main' }) });
+    // GitHub takes a moment to work out that a new pull request can be merged, and refuses until it has
+    for (let left = 4; ; left--) {
+      try { await merge(key, number, head); break; } catch (err) { if (!left || err.status !== 405) throw err; await new Promise((r) => setTimeout(r, 1500)); }
+    }
+  } finally { // done with either way; left unmerged, its pull request closes with it
+    await gh(`/git/refs/heads/${branch}`, key, { method: 'DELETE' }).catch(() => {});
+  }
 }
-// the branch submitMap made is no use once its pull request is done with; anyone else's is left alone
-const tidy = (key, pr) => (pr.branch && pr.branch.startsWith(BRANCH) ? gh(`/git/refs/heads/${pr.branch}`, key, { method: 'DELETE' }).catch(() => {}) : null);
+
+export const reject = (key, pr) => gh(`/pulls/${pr.number}`, key, { method: 'PATCH', body: JSON.stringify({ state: 'closed' }) });
+
 function base64(s) {
   let bin = '';
   for (const b of new TextEncoder().encode(s)) bin += String.fromCharCode(b);

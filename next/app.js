@@ -1226,7 +1226,6 @@ async function reviewTemplate(name, files) {
   const pick = await ui.pickList({ title: `Which template is ${name}?`, empty: '', items: list.map((f, i) => ({ id: String(i), name: f.name })) });
   return pick === null ? null : list[+pick];
 }
-let sendingMap = false; // Share map, on its way to Review
 // presses of C, 1, 2 and 3 take turns: each sees the guide as the one before left it
 let guideQueue = Promise.resolve();
 const guideTurn = (f) => (guideQueue = guideQueue.then(f, f));
@@ -1783,24 +1782,12 @@ const actions = {
     try { await actions.loadMapText(await maplib.fetchMap(pick)); } catch (err) { ui.say('Could not load that map: ' + err.message, true); }
   },
   // the map saved under the car's name, then GitHub's upload page for it,
-  // which turns the upload into a pull request for anyone without write access.
-  // An admin's goes to Review from here (see maplib.submitMap)
-  async shareMap() {
+  // which turns the upload into a pull request, so it waits for review
+  shareMap() {
     const m = app.doc.regionMap;
     if (!m || !m.regions.length) { ui.say('Make a map first', true); return; }
     if (!app.doc.car) { ui.say('Link your paints folder and choose the car first, so the map gets the car\'s name', true); return; }
     const name = maplib.mapFileName(app.doc.car);
-    if (app.admin) {
-      if (sendingMap) return; // a second click while GitHub is still answering
-      sendingMap = true;
-      ui.say('Sending the map to Review…');
-      try {
-        const n = await maplib.submitMap(app.admin.key, name, JSON.stringify(m, null, 2));
-        ui.say(n ? `Sent to Review as #${n}. It is shared once you merge it there` : 'The shared map for this car is the same as this one');
-      } catch (err) { ui.say('Could not send the map: ' + err.message, true); }
-      sendingMap = false;
-      return;
-    }
     download(new Blob([JSON.stringify(m, null, 2)], { type: 'application/json' }), name);
     const tab = window.open(maplib.uploadPage, '_blank');
     if (tab) tab.opener = null;

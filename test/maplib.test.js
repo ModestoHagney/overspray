@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseZone, leagueName, openReviews, approve, reject, submitMap, listMaps } from '../next/maplib.js';
+import { parseZone, leagueName, openReviews, approve, signIn, listMaps } from '../next/maplib.js';
 
 const zone = (zones, extra = {}) => JSON.stringify({ format: 'overspray-zone', car: 'supercars-mustang', league: 'test', zones, ...extra });
 const box = [[10, 10], [110, 10], [110, 60], [10, 60]];
@@ -54,34 +54,32 @@ test('Merge asks GitHub for the commit that was reviewed, so one pushed since is
   assert.deepEqual(merge.body, { merge_method: 'squash', sha: 'abc123' });
 });
 
-test('an admin\'s map goes to a pull request, never straight into main', async () => {
-  const sent = fakeGitHub({ '/commits?sha=main&path=cars&per_page=1': [{ sha: 'm1' }], '/contents/cars/hyundaivelostern.json?ref=main': { sha: 'old', content: 'eA==' }, '/git/refs': {}, '/contents/cars/hyundaivelostern.json': {}, '/pulls': { number: 12 } });
-  assert.equal(await submitMap('key', 'hyundaivelostern.json', '{"é":1}'), 12);
-  const writes = sent.filter((r) => r.method !== 'GET');
-  assert.deepEqual(writes.map((r) => r.method), ['POST', 'PUT', 'POST']);
-  const branch = writes[1].body.branch;
-  assert.match(branch, /^map\/hyundaivelostern-\d+$/);
-  assert.equal(writes[0].body.ref, 'refs/heads/' + branch);
-  assert.equal(writes[0].body.sha, 'm1'); // the last commit that changed a map, never one that changed a workflow
-  assert.equal(writes[1].body.sha, 'old');
-  assert.equal(Buffer.from(writes[1].body.content, 'base64').toString(), '{"é":1}');
-  assert.deepEqual([writes[2].body.head, writes[2].body.base], [branch, 'main']);
+test('fixes made in review go in by a pull request of their own, never straight into main', async () => {
+  const c = { commit: { sha: 'c1' } };
+  const sent = fakeGitHub({ '/pulls/7': { merged: false }, '/pulls/7/merge': { sha: 'm7' }, '/git/refs': {}, '/contents/cars/a.json': c, '/pulls': { number: 8 }, '/pulls/8/merge': { sha: 'm8' } });
+  await approve('key', { number: 7, sha: 'abc', file: 'cars/a.json' }, '{"é":1}');
+  const writes = sent.filter((r) => r.method !== 'GET').map((r) => [r.method, r.url.replace(/.*overspray-maps/, ''), r.body]);
+  const branch = writes[2][2].branch;
+  assert.match(branch, /^review-fixes\/7-\d+$/);
+  assert.deepEqual(writes.map((w) => w.slice(0, 2)), [['PUT', '/pulls/7/merge'], ['POST', '/git/refs'], ['PUT', '/contents/cars/a.json'], ['POST', '/pulls'], ['PUT', '/pulls/8/merge'], ['DELETE', '/git/refs/heads/' + branch]]);
+  assert.deepEqual(writes[1][2], { ref: 'refs/heads/' + branch, sha: 'm7' });
+  assert.equal(Buffer.from(writes[2][2].content, 'base64').toString(), '{"é":1}');
+  assert.deepEqual(writes[4][2], { merge_method: 'squash', sha: 'c1' });
+  assert.ok(sent.every((r) => !r.body || r.body.branch !== 'main'));
 });
 
-test('a map the same as the shared one is not sent', async () => {
-  const sent = fakeGitHub({ '/commits?sha=main&path=cars&per_page=1': [{ sha: 'm1' }], '/contents/cars/a.json?ref=main': { sha: 'old', content: btoa('{"a":1}') + '\n' } });
-  assert.equal(await submitMap('key', 'a.json', '{"a":1}'), null);
-  assert.ok(sent.every((r) => r.method === 'GET'));
-});
-
-test('only the branch Share map made is removed once its pull request is done with', async () => {
-  const routes = { '/pulls/7': {}, '/git/refs/heads/map/a-1': {}, '/git/refs/heads/mine': {} };
-  let sent = fakeGitHub(routes);
-  await reject('key', { number: 7, branch: 'map/a-1' });
-  assert.deepEqual(sent.map((r) => r.method), ['PATCH', 'DELETE']);
-  sent = fakeGitHub(routes);
-  await reject('key', { number: 7, branch: 'mine' });
-  assert.deepEqual(sent.map((r) => r.method), ['PATCH']);
+// GitHub's answers to a key: what it may do is only told by trying
+const keyed = (refs, pulls) => {
+  globalThis.fetch = async (url, opts = {}) => {
+    const [status, body] = url.endsWith('/user') ? [200, { login: 'boss' }] : opts.method !== 'POST' ? [200, { permissions: { push: true } }] : url.endsWith('/git/refs') ? refs : pulls;
+    return { ok: status < 300, status, headers: new Map(), json: async () => body };
+  };
+};
+test('a key that cannot write is turned away at sign-in, whatever its owner may do', async () => {
+  const yes = [422, { message: 'Validation Failed' }], no = [403, { message: 'Resource not accessible by personal access token' }];
+  keyed(yes, yes);
+  assert.equal(await signIn('key'), 'boss');
+  for (const [a, b] of [[no, yes], [yes, no], [[404, {}], yes]]) { keyed(a, b); await assert.rejects(signIn('key'), /Contents and Pull requests/); }
 });
 
 test('the shared maps are asked for afresh, each version by its own address', async () => {
