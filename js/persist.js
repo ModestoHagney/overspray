@@ -87,6 +87,10 @@ export const moveOldLibrary = (merge, seen) => inStore('readwrite', (s) => {
   return got;
 }).then(() => {});
 
+// that kept record, or undefined; and letting it go once nothing in it is missing (see checkOldCopy)
+export const loadOldCopy = () => kvGet(OLD_LIB + '-old');
+export const dropOldCopy = () => inStore('readwrite', (s) => s.delete(OLD_LIB + '-old')).then(() => {});
+
 // A library file brought in, the same way: every new item's data and the list
 // that names them in one transaction. merge(list now) → { index, bodies } (moveIn).
 export const addToLibrary = (merge) => inStore('readwrite', (s) => {

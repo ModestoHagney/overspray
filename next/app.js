@@ -17,7 +17,7 @@ import { canvasToTGA, decodeTGA } from '../js/tga.js';
 import * as persist from '../js/persist.js';
 import { pack, unpack, tidy } from '../js/history.js';
 import { readKit, kitLayers } from '../js/logos.js';
-import { moveIn, textSum, libraryFile, readLibraryFile } from '../js/library.js';
+import { moveIn, leftBehind, withoutItems, textSum, libraryFile, readLibraryFile } from '../js/library.js';
 import { loadTemplate } from '../js/template.js';
 import { psdToLayers, xcfToLayers } from '../js/psd.js';
 import { saveToIracing, nextLivePart, paintFilenames, validCustid, exportPaintCanvas, paintsDir, carFolders, isPaintsFolder, matchCar, templateTarget } from '../js/iracing.js';
@@ -1064,6 +1064,36 @@ async function moveOldLibrary() {
   const made = {};
   for (const p of readLibrary(old).logos) if (p.id && typeof p.src === 'string' && !have.has(p.id)) made[p.id] = { thumb: await thumbOf(p.src), sum: textSum(p.src) };
   await persist.moveOldLibrary((now) => moveIn(old, readLibrary(now), made), old);
+}
+// The copy of the old library that move kept: let go once everything in it is
+// in the library too, each picture and set read to be sure.
+// → what the library is missing, for settleOldCopy to ask about, or null
+async function checkOldCopy() {
+  if (libStuck) return null;
+  const kept = await persist.loadOldCopy();
+  if (!kept) return null;
+  const old = readLibrary(kept), gone = new Set(), listed = new Set([...library.logos, ...library.sets].map((x) => x.id));
+  for (const x of [...old.logos, ...old.sets]) {
+    if (!listed.has(x.id)) continue;
+    const body = await persist.loadLibraryItem(x.id); // cannot be read: that throws, and the copy stays
+    if (!body || !(body.src || body.layers)) gone.add(x.id);
+  }
+  const left = leftBehind(old, library, gone), made = {};
+  if (!Object.values(left).some((l) => l.length)) { await persist.dropOldCopy(); return null; }
+  for (const x of left.logos) x.thumb = (made[x.id] = { thumb: await thumbOf(x.src), sum: textSum(x.src) }).thumb;
+  return { old, gone, left, made };
+}
+async function settleOldCopy({ old, gone, left, made }) {
+  try {
+    if (await ui.oldItems(left)) {
+      await persist.addToLibrary((now) => moveIn(old, withoutItems(readLibrary(now), gone), made));
+      library = readLibrary(await persist.loadLibraryIndex());
+      if (libTalk) libTalk.postMessage('saved');
+      ui.refresh();
+      ui.say('Put back in your library');
+    }
+    await persist.dropOldCopy();
+  } catch { libFull(); } // the copy stays, and is asked about again next time
 }
 // A shape brought in from outside (an icon, an SVG file) is kept in the
 // library, so it is there for Repeat and stamps too. One already kept (the
@@ -3452,7 +3482,7 @@ $('btn-live').addEventListener('click', actions.toggleLive);
 $('btn-zoom-in').addEventListener('click', () => actions.zoomBy(1.25));
 $('btn-zoom-out').addEventListener('click', () => actions.zoomBy(0.8));
 $('btn-fit').addEventListener('click', fit);
-new ResizeObserver(() => (app.workshop ? fit() : requestDraw())).observe($('stage')); // the shape's window follows the stage
+new ResizeObserver(() => (app.workshop || !$('empty').hidden ? fit() : requestDraw())).observe($('stage')); // the shape's window follows the stage, and the start screen's sheet its words
 
 // ---------- view choices ----------
 // What is shown, where the sheet sits and where the cards are: kept in this
@@ -3669,7 +3699,9 @@ async function boot() {
   resetHistory();
   ui.refresh();
   requestDraw();
+  const left = await checkOldCopy().catch(() => null); // not readable now: tried again next time
   $('splash').remove();
+  if (left) await settleOldCopy(left);
   offerNotes(newHere);
 }
 function applyStoredTheme(theme) {

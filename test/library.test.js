@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { moveIn, sameItems, textSum, itemKey, libraryFile, readLibraryFile } from '../js/library.js';
+import { moveIn, leftBehind, withoutItems, sameItems, textSum, itemKey, libraryFile, readLibraryFile } from '../js/library.js';
 
 const OLD = {
   logos: [{ id: 'g1', name: 'Sponsor', src: 'data:image/png;base64,AAAA' }, { id: 'g2', name: 'Number', src: 'data:image/png;base64,BBBB' }],
@@ -86,4 +86,26 @@ test('a file is checked item by item: web pictures, odd ids and broken shapes ar
   assert.deepEqual(got.shapes.map((x) => [x.id, x.shape]), [['s1', 'ellipse'], ['s3', 'rect'], ['s4', 'path']]);
   assert.deepEqual(got.shapes[2].pts, [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }]);
   assert.deepEqual(got.sets.map((x) => [x.id, x.thumb]), [['t1', '']]);
+});
+
+test('an old copy with everything in the library too has nothing left behind', () => {
+  const { index } = moveIn(OLD, EMPTY);
+  assert.deepEqual(leftBehind(OLD, index), EMPTY);
+});
+
+test('what the library is missing is found, in full, and nothing else', () => {
+  const { index } = moveIn(OLD, EMPTY);
+  const have = { ...index, logos: index.logos.slice(1), shapes: [], palettes: [] };
+  assert.deepEqual(leftBehind(OLD, have).logos.map((x) => [x.id, x.src]), [['g1', OLD.logos[0].src]]);
+  assert.deepEqual(leftBehind(OLD, have).shapes, OLD.shapes);
+  assert.deepEqual(leftBehind(OLD, have).palettes, OLD.palettes);
+  assert.deepEqual(leftBehind(OLD, have).sets, []);
+});
+
+test('a listed item with nothing behind it counts as missing, and putting it back lists it once', () => {
+  const { index } = moveIn(OLD, EMPTY), gone = new Set(['t1']);
+  assert.deepEqual(leftBehind(OLD, index, gone).sets, OLD.sets);
+  const back = moveIn(OLD, withoutItems(index, gone));
+  assert.deepEqual(back.index.sets.map((x) => x.id), ['t1']);
+  assert.deepEqual(back.bodies, { t1: { layers: OLD.sets[0].layers } });
 });
