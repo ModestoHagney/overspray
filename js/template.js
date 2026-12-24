@@ -108,6 +108,12 @@ function kitOf(kit) {
   return sets.length || boxes ? { sets, boxes } : null;
 }
 
+// A map is named after the template file it was made on, so that names its
+// template too. → the files (anything with a name) that are it: one, unless
+// the template is missing, renamed, or there twice
+const plainName = (s) => String(s || '').replace(/\.(psd|xcf)$/i, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+export const templatesNamed = (car, files) => (plainName(car) ? files.filter((f) => plainName(f.name) === plainName(car)) : []);
+
 // file: a template PSD or GIMP file (pieces and zones are read from it) or a plain
 // picture (linework only). map: the doc's current region map, or null.
 // fit: how well the map already there matches this template's panels (see

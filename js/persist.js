@@ -161,6 +161,30 @@ export async function pickBackupFolder() {
 export const getBackupFolder = () => kvGet('backupDir').then((d) => d || null);
 export const dropBackupFolder = () => kvSet('backupDir', null);
 
+// The folder of car templates the review page opens maps on (?review): only ever read.
+export async function pickTemplatesFolder() {
+  const dir = await window.showDirectoryPicker({ id: 'overspray-templates' });
+  await kvSet('templatesDir', dir);
+  return dir;
+}
+// ask: from a click, the browser is asked for access again when it has lapsed (null: refused)
+export async function getTemplatesFolder({ ask = false } = {}) {
+  const dir = await kvGet('templatesDir');
+  if (!dir || !ask) return dir || null;
+  let state = await dir.queryPermission({ mode: 'read' });
+  if (state === 'prompt') state = await dir.requestPermission({ mode: 'read' });
+  return state === 'granted' ? dir : null;
+}
+// the templates in it, and in folders inside it (a zip often unpacks into one of its own) → file handles
+export async function listTemplates(dir, deep = 3) {
+  const out = [];
+  for await (const entry of dir.values()) {
+    if (entry.kind === 'file') { if (/\.(psd|xcf)$/i.test(entry.name) && !entry.name.startsWith('._')) out.push(entry); }
+    else if (deep) out.push(...await listTemplates(entry, deep - 1));
+  }
+  return out;
+}
+
 export async function writeFileToFolder(dir, filename, blob) {
   const file = await dir.getFileHandle(filename, { create: true });
   const out = await file.createWritable();

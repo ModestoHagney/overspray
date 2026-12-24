@@ -726,18 +726,31 @@ export function initUI(app, actions, version) {
       part('No pair', singles.map((r) => row(r.id, r.name)));
   }
   // the shared map library: browse and share for everyone; review for admins
-  // (see maplib.js), only offered when the page was opened with ?admin
+  // (see maplib.js), on a page of its own (?review)
   function libraryHtml() {
     const rv = app.review;
     if (rv) {
       return `<div class="note">Reviewing ${esc(rv.pr.file.replace(/^cars\//, ''))} · #${rv.pr.number} by ${esc(rv.pr.by)}</div>` +
         (rv.zone ? '' : `<div class="seg"><button data-act="reviewOld" aria-pressed="${rv.side === 'old'}"${rv.old ? '' : ' disabled title="A new car: there is no map for it yet"'}>Old</button><button data-act="reviewNew" aria-pressed="${rv.side === 'new'}">New</button></div>`) +
         `<div class="acts"><button class="btn" data-act="reviewApprove" title="Merges it, with any fixes you made to New"${rv.busy ? ' disabled' : ''}>${rv.busy === 'merge' ? 'Merging…' : 'Merge'}</button><button class="btn" data-act="reviewReject" title="Closes the pull request without merging"${rv.busy ? ' disabled' : ''}>${rv.busy === 'reject' ? 'Closing…' : 'Reject'}</button></div>` +
-        '<div class="acts"><button class="btn" data-act="reviewStop" title="Back to this livery\'s own map; the pull request stays open">Stop</button></div>';
+        '<div class="acts"><button class="btn" data-act="reviewStop" title="The pull request stays open">Back to the list</button></div>';
     }
     return '<div class="acts"><button class="btn" data-act="browseMaps" title="Maps other people have made, ready to load">Browse maps…</button><button class="btn" data-act="shareMap" title="Send this map to the shared library, through GitHub">Share map…</button></div>' +
-      (app.admin ? '<div class="acts"><button class="btn" data-act="reviewMaps">Review maps…</button><button class="btn" data-act="adminSignOut">Sign out</button></div>'
-        : app.adminAsk ? '<div class="acts"><button class="btn" data-act="adminSignIn">Sign in to review…</button></div>' : '');
+      (app.admin ? '<div class="acts"><button class="btn" data-act="reviewMaps" title="Opens the review page in a new tab">Review maps…</button></div>' : '');
+  }
+  // the review page (?review): what is waiting, in place of the start screen's words
+  function drawReviews() {
+    document.body.classList.toggle('reviewlist', !app.review);
+    const name = (f) => f.replace(/^cars\/|\.json$/g, '').replace(/^zones\/(.+)\/(.+)$/, '$2 (exclusion zone, $1)');
+    const list = app.reviewsErr ? `<div class="note">Could not reach GitHub: ${esc(app.reviewsErr)}</div>`
+      : !app.reviews ? '<div class="note">Looking for maps to review…</div>'
+        : !app.reviews.length ? '<div class="note">Nothing waiting for review.</div>'
+          : `<div class="plist">${app.reviews.map((pr) => `<button type="button" data-review="${pr.number}"><span><b>${esc(name(pr.file))}</b><small>#${pr.number} by ${esc(pr.by)}</small></span></button>`).join('')}</div>`;
+    $('empty').innerHTML = `<div class="reviews"><h3>Maps to review</h3>` + (!app.admin
+      ? '<div class="note">For the people who approve shared maps.</div><div class="acts"><button class="btn main" data-act="adminSignIn">Sign in to review…</button></div>'
+      : `<div class="rfolder"><span class="note">${!actions.folders() ? 'Opening a map needs Chrome or Edge.' : app.templatesDir ? `Templates folder: ${esc(app.templatesDir)}` : 'Choose the folder your car templates (PSD files) are in. They are only read, never uploaded.'}</span>` +
+        `${actions.folders() ? `<button class="btn${app.templatesDir ? '' : ' main'}" data-act="pickTemplates">${app.templatesDir ? 'Change…' : 'Choose folder…'}</button>` : ''}</div>${list}` +
+        '<div class="acts"><button class="btn" data-act="loadReviews">Refresh</button><button class="btn" data-act="adminSignOut">Sign out</button></div>') + '</div>';
   }
   function pieceHtml() {
     const m = app.doc.regionMap, list = pieces(m);
@@ -786,7 +799,7 @@ export function initUI(app, actions, version) {
     if (inMap && cur) cur.scrollIntoView({ block: 'nearest' });
   }
   const refreshChrome = () => drawChrome();
-  const refresh = () => { drawChrome(); drawPanels(); };
+  const refresh = () => { drawChrome(); drawPanels(); if (app.reviewPage) drawReviews(); };
 
   // A slider and the box beside it are one control. A value typed in the box
   // moves the slider and is announced as the slider's own change, so nothing
@@ -1628,6 +1641,7 @@ export function initUI(app, actions, version) {
     if (!t || !t.closest('.drop')) closeMenus();
     if (!t || t.disabled) return;
     if (t.dataset.act !== undefined) { closeMenus(); return run(t.dataset.act); }
+    if (t.dataset.review) return actions.reviewOpen(+t.dataset.review);
     if (t.dataset.mode) return actions.setMode(t.dataset.mode);
     if (t.dataset.findef) { const [kind, key] = t.dataset.findef.split(/:(.*)/); return actions.finishDefault(kind, key); }
     if (t.dataset.fin) { const [kind, key] = t.dataset.fin.split(/:(.*)/); return actions.finishSelect(kind, key, e.shiftKey ? 'range' : (e.ctrlKey || e.metaKey) && 'add'); }
