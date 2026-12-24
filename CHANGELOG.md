@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.14.0 (24 Dec 2026)
+
+### New
+- Text, logos, flags, pictures and shapes on the Spec tab: what you add there changes only the shine, never the paint. A logo moves and resizes as one, and a double-click picks one part of it.
+- Turn off parts, Trim, Continue across edges and Mirrored work on the Spec tab too.
+- Patterns on the Spec tab: open Library › Patterns, pick one, click its panels, then give it any finish. Fade out blends it into the finish underneath.
+- Patterns can fade along the car, on Paint and Spec. Turn on the pattern's fade, choose Along the car, then click panels and set an arrow for the way it fades.
+- The list on the Spec tab has a Delete button for anything that's only in the shine.
+
+### Fixed
+- Car gradient is easier to set up: click the panels, click Set direction, then click where the arrow starts and where it points. The window tells you what to do next, and Help › Tutorials › Gradients follows the same steps.
+- Mirrored is now a switch under Place in Properties, the same on Paint and Spec.
+
 ## v0.13.0 (24 Dec 2026)
 
 ### New
