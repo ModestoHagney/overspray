@@ -143,7 +143,7 @@ export function initTools(app, env) {
     return g && ls.every(l => l.groupId === g) ? (app.doc.groups || []).find(x => x.id === g) || null : null;
   };
   const selMany = () => {
-    const ls = app.mode === 'paint' && app.tool === 'select' ? env.selectedLayers().filter(l => !l.locked && l.visible && !l.specOnly && !l.pattern && (l.type === 'fill' || isPic(l))) : [];
+    const ls = app.mode !== 'map' && app.tool === 'select' ? env.selectedLayers().filter(l => !l.locked && l.visible && !!l.specOnly === (app.mode === 'finish') && !l.pattern && (l.type === 'fill' || isPic(l))) : [];
     return ls.length > 1 ? ls : null;
   };
   function manyBox(ls) {
@@ -367,6 +367,7 @@ export function initTools(app, env) {
     const now = picPoint(l, 0, arcNow(l).end);
     l.x += end.x - now.x; l.y += end.y - now.y;
   }
+  const again = (hit) => lastPress.id === hit.id && performance.now() - lastPress.at < 450;
   let archPress = { id: null, at: 0 }; // the last press on that dot: two close together straighten it
 
   // the top layer under a doc point, on the layer itself or one of its Repeat's copies
@@ -527,7 +528,7 @@ export function initTools(app, env) {
     if (app.mode === 'finish') {
       const k = hit ? copyAt(hit, p) : -1, c = k > 0 && copyLook(hit.repeat, k).c; // a copy in one of the Repeat's other colours
       const more = e.shiftKey || e.ctrlKey || e.metaKey;
-      env.finishPick(hit, p, c ? hit.repeat.colors[c - 1] : null, more); // what the finish will apply to; Ctrl/Shift: as well
+      env.finishPick(hit, p, c ? hit.repeat.colors[c - 1] : null, more, hit && again(hit)); // what the finish will apply to; Ctrl/Shift: as well
       if (!hit || !hit.specOnly || more) return; // and only an area can be dragged here
     }
     const adding = e.shiftKey || e.ctrlKey || e.metaKey;
@@ -541,7 +542,7 @@ export function initTools(app, env) {
     }
     if (adding) { env.select(hit.id, true); return; } // joins the selection, or leaves it
     // a double click goes inside a group: this layer alone (pointer presses carry no click count, so it is kept here)
-    const twice = lastPress.id === hit.id && performance.now() - lastPress.at < 450;
+    const twice = again(hit);
     lastPress = twice ? { id: null, at: 0 } : { id: hit.id, at: performance.now() };
     if (twice && hit.groupId) { env.select(hit.id, false, true); return; }
     if (env.selectedLayers().some(l => l.id === hit.id)) { // one of several: they all move
@@ -734,6 +735,9 @@ export function initTools(app, env) {
       if (app.tool === 'piece') return 'Click panels to give them a finish · they share one area · G starts a new one';
       if (app.tool === 'pen') return draft && draft.length ? 'Enter to finish the area · Backspace undoes a point' : 'Click points round the area · Shift holds 45°';
       if (app.tool === 'shape') return 'Drag out the area';
+      if (app.tool === 'text') return 'Click where the text goes · it only changes the shine';
+      if (selMany()) return 'Drag to move it · white corners resize it · the round handle turns it · double-click a part to pick it alone';
+      if (selPic()) return 'Drag to move it · a corner resizes it · the round handle turns it · Delete removes it';
       if (selLayer() && selLayer().specOnly) return 'Drag the area to move it · Delete removes it';
       return 'Click a colour or a layer on the sheet, or pick one from the list';
     }
@@ -752,6 +756,29 @@ export function initTools(app, env) {
     if (app.workshop) return 'Draw with the tools on the left · Ctrl+S saves the shape';
     return 'Space-drag to pan · wheel to zoom';
   };
+
+  // Text or a picture that only changes the shine paints nothing, so its
+  // outline is shown here: the picture itself, all in one colour.
+  const tints = new WeakMap(); // a picture → itself in that colour
+  function tinted(ctx, l, colour) {
+    let t = tints.get(l.img);
+    if (!t || t.colour !== colour) {
+      const w = l.img.width, h = l.img.height, k = Math.min(1, 1024 / Math.max(w, h, 1)), c = document.createElement('canvas'); // big enough to see its shape by
+      c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+      const g = c.getContext('2d');
+      g.drawImage(l.img, 0, 0, c.width, c.height);
+      g.globalCompositeOperation = 'source-in';
+      g.fillStyle = colour; g.fillRect(0, 0, c.width, c.height);
+      tints.set(l.img, t = { colour, canvas: c });
+    }
+    const o = onScreen({ x: 0, y: 0 }), z = app.view.zoom, m = layerMatrix(l), w = l.img.width, h = l.img.height;
+    ctx.save();
+    ctx.translate(o.x, o.y); ctx.scale(z, z);
+    ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
+    ctx.globalAlpha = 0.5;
+    ctx.drawImage(t.canvas, -w / 2, -h / 2, w, h);
+    ctx.restore();
+  }
 
   // screen space: lines and handles stay the same size at any zoom
   function drawOverlay(ctx, accent) {
@@ -824,8 +851,9 @@ export function initTools(app, env) {
       for (const l of app.doc.layers) {
         if (!l.visible) continue;
         if (l.specOnly) {
+          if (isPic(l)) tinted(ctx, l, accent);
           edge(l);
-          ctx.fillStyle = accent; ctx.globalAlpha = 0.16; ctx.fill(); ctx.globalAlpha = 1;
+          if (!isPic(l)) { ctx.fillStyle = accent; ctx.globalAlpha = 0.16; ctx.fill(); ctx.globalAlpha = 1; }
           ctx.setLineDash([5, 4]); ctx.strokeStyle = accent; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
         }
         if (isTarget(l)) {
@@ -882,10 +910,13 @@ export function initTools(app, env) {
       ctx.strokeStyle = accent; ctx.lineWidth = 1.25; ctx.strokeRect(A.x, A.y, B.x - A.x, B.y - A.y);
     }
     // a Mirrored layer's other side, dashed, so the pair reads as one thing
-    const twin = app.tool === 'select' && selLayer() ? env.mirrorImage(selLayer()) : null;
-    if (twin) {
+    // (in the shine, all of a logo's parts: there is no paint to show the rest)
+    for (const l of app.tool !== 'select' ? [] : app.mode === 'finish' && many.length > 1 ? many : [selLayer()]) {
+      const twin = l && env.mirrorImage(l);
+      if (!twin) continue;
       if (isShape(twin)) path(twin.pts, true);
       else if (isRegionLayer(twin)) outline(corners(twin));
+      else if (twin.specOnly && isPic(twin)) { tinted(ctx, twin, accent); outline(layerCorners(twin)); } // nothing else shows where it is
       else ctx.beginPath();
       ctx.setLineDash([6, 4]); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3.5; ctx.stroke();
       ctx.strokeStyle = accent; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);

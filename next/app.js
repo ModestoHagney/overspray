@@ -30,7 +30,7 @@ import { searchIcons, iconShape, svgToShape } from './icons.js';
 import { loadFlags, findFlags, flagPicture } from './flags.js';
 import { findParts, withoutParts } from '../js/parts.js';
 import { traceImage, paintColours, specAreas, solidOutlines } from '../js/trace.js';
-import { finishSpec, finishList, withFinishes, setRule, clearRule, ruleFor, layerColour, layerColours, isArea, hasOwnFinish, readFinish, writeFinish, presetOf, FINISHES, SPARKLE, CARBON, liverySparkle, oneSparkle } from '../js/finish.js';
+import { finishSpec, finishList, withFinishes, setRule, clearRule, ruleFor, layerColour, layerColours, isArea, asArea, hasOwnFinish, readFinish, writeFinish, presetOf, FINISHES, SPARKLE, CARBON, liverySparkle, oneSparkle } from '../js/finish.js';
 import { initMap, syncGuide, guideLayer, guideParts, pairList, setGuidePink, GUIDE } from './map.js';
 import { initCarGradient } from './cargrad.js';
 import { startTour } from './tour.js';
@@ -680,15 +680,15 @@ function keepColours(pics) {
   return found.length;
 }
 // A spec map (red, green, blue: metallic, roughness, clearcoat) as Spec areas
-// in a group on top: one over the whole sheet with its main finish, and one
+// on top (in no group, so a click picks just the one): one over the whole sheet with its main finish, and one
 // for each other finish in it (see specAreas). → how many
 function specToAreas(src) {
   const { px, w, h } = pixelsOf(src, TRACE_PX), got = specAreas(px, w, h);
   if (!got) return 0;
-  const d = app.doc, gid = 'g' + newId(), kx = SIZE / w, ky = SIZE / h, r = (v) => Math.round(v * 100) / 100;
+  const d = app.doc, kx = SIZE / w, ky = SIZE / h, r = (v) => Math.round(v * 100) / 100;
   const area = (rgb, i) => {
     const f = writeFinish({ met: rgb[0], rough: rgb[1], clear: rgb[2] });
-    return Object.assign(createFillLayer(d.baseColor), { name: 'Spec ' + i, specOnly: true, finishOwn: true, material: f.material, matParams: f.params, groupId: gid }); // the base coat's colour: no new colour in the colour list
+    return Object.assign(createFillLayer(d.baseColor), { name: 'Spec ' + i, specOnly: true, finishOwn: true, material: f.material, matParams: f.params }); // the base coat's colour: no new colour in the colour list
   };
   const made = [Object.assign(area(got.base, 1), { rx: 0, ry: 0, rw: SIZE, rh: SIZE }), ...got.areas.map((a, i) => {
     const s = area(a.rgb, i + 2);
@@ -696,7 +696,6 @@ function specToAreas(src) {
     setShape(s, shapeMapped(a.pts, (q) => ({ x: r(q.x * kx), y: r(q.y * ky) })));
     return s;
   })];
-  d.groups = [...(d.groups || []), { id: gid, name: 'Spec map', collapsed: true }];
   d.layers.push(...made);
   return made.length;
 }
@@ -992,6 +991,14 @@ function putPattern(l, ids) {
     app.sel = l.id; app.sels = [];
   }
   change({ now: true });
+}
+// Layers just put on the sheet. On the Spec tab they are areas, and what the
+// Finish panel sets next: a logo's parts, or a saved group's, all together.
+function landed(made) {
+  if (app.mode !== 'finish') return;
+  for (const l of made) asArea(l, app.finishKind);
+  const ts = made.map(l => ({ kind: 'area', id: l.id }));
+  app.ftarget = ts.pop(); app.fmore = ts;
 }
 const canChange = () => app.mode !== 'finish' || isArea(actions.selected());
 let spaceHeld = false; // Space is down: a drag moves the sheet
@@ -1485,7 +1492,7 @@ const actions = {
   // from the Finishes list. how: 'add' (Ctrl) | 'range' (Shift)
   finishSelect(kind, key, how) {
     pickFinish(kind === 'colour' ? { kind, colour: key } : { kind, id: key }, how);
-    app.sel = kind === 'colour' || app.fmore.length ? null : key;
+    app.sel = kind === 'colour' || app.fmore.length ? null : key; app.sels = []; // one of a logo's parts, by itself
     requestDraw();
     ui.refresh();
   },
@@ -2508,6 +2515,7 @@ const actions = {
     l.x = Math.round(p.x); l.y = Math.round(p.y);
     regenerateText(l);
     app.doc.layers.push(l);
+    landed([l]);
     app.tool = 'select';
     app.sel = l.id;
     toolChanged();
@@ -2639,6 +2647,7 @@ const actions = {
     l.x = Math.round(Math.max(0, Math.min(SIZE, mid.x)));
     l.y = Math.round(Math.max(0, Math.min(SIZE, mid.y)));
     app.doc.layers.push(l);
+    landed([l]);
     actions.setTool('select');
     app.sel = l.id;
     change({ now: true });
@@ -2824,6 +2833,7 @@ const actions = {
       search: searchIcons, fetchIcon: iconShape,
       flags: { list: loadFlags, find: findFlags, picture: flagPicture },
       patternPicture: (id) => patternPicture(id, app.colour),
+      specOnly: app.mode === 'finish', // what is picked only changes the shine
       shapesOnly: !!app.workshop, // drawing a shape: only shapes can become part of it
     });
     if (!pick) return;
@@ -2888,6 +2898,7 @@ const actions = {
     for (const l of made) { l.id = newId(); l.groupId = gid; moveLayer(l, dx, dy); }
     app.doc.groups = [...(app.doc.groups || []), { id: gid, name: item.name, collapsed: true }];
     app.doc.layers.push(...made);
+    landed(made);
     ensureDocFonts();
     actions.setTool('select');
     app.sel = made[made.length - 1].id; app.sels = made.length > 1 ? made.map(l => l.id) : [];
@@ -2921,6 +2932,7 @@ const actions = {
       d.groups = [...(d.groups || []), { id: gid, name: k.name + ' logo', collapsed: true }];
     }
     d.layers.push(...made);
+    landed(made);
     ensureDocFonts();
     actions.setTool('select');
     app.sel = made[made.length - 1].id; app.sels = made.map(l => l.id);
@@ -2946,6 +2958,7 @@ const actions = {
     if (item.pts) setShape(l, moved(item.pts, x, y));
     else { l.rx = x; l.ry = y; l.rw = item.w; l.rh = item.h; }
     app.doc.layers.push(l);
+    landed([l]);
     actions.setTool('select');
     app.sel = l.id;
     change({ now: true });
@@ -3349,7 +3362,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === 's' && app.mode === 'paint') actions.setTool('stamp'); // S and U as Photoshop has them
   else if (k === 'b' && app.mode === 'paint') actions.setTool('band');
   else if (k === 'g') actions.setTool('piece');
-  else if (k === 't' && app.mode === 'paint') actions.setTool('text');
+  else if (k === 't') actions.setTool('text');
   else if (k === 'f') fit();
   else if (k === '+' || k === '=') actions.zoomBy(1.25);
   else if (k === '-') actions.zoomBy(0.8);
@@ -3367,7 +3380,7 @@ $('stage').addEventListener('drop', (e) => {
   if (/\.overspray$/i.test(f.name)) actions.openLiveryFile(f);
   else if (/\.(psd|xcf)$/i.test(f.name)) actions.loadTemplateFile(f);
   else if (/\.tga$/i.test(f.name)) actions.importPaint(f); // a TGA is a paint (the browser cannot show one as a logo anyway)
-  else if (app.mode === 'paint') actions.addImageFile(f, screenToDoc(...Object.values(local(e))));
+  else if (app.mode !== 'map') actions.addImageFile(f, screenToDoc(...Object.values(local(e))));
 });
 for (const [id, fn] of [['file-library', (f) => actions.loadLibraryFile(f)], ['file-image', (f) => actions.addImageFile(f)], ['file-paint', (f) => actions.importPaint(f)], ['file-livery', (f) => actions.openLiveryFile(f)], ['file-shape', (f) => actions.addShapeFile(f)], ['file-font', (f) => actions.uploadFont(f)]]) {
   $(id).addEventListener('change', (e) => {
@@ -3539,14 +3552,23 @@ async function boot() {
     motif: (key) => motifOf(key) || { kind: 'star' },
     created(layer) {
       if (app.mode !== 'finish') return;
-      layer.specOnly = true;
-      layer.finishOwn = true;
-      layer.material = app.finishKind;
+      asArea(layer, app.finishKind);
       layer.name = 'Area ' + (app.doc.layers.filter(isArea).length + 1);
       app.ftarget = { kind: 'area', id: layer.id }; app.fmore = [];
     },
     // Finish mode: a click on the sheet says what the finish applies to
-    finishPick(hit, p, colour = null, adding = false) { // colour: a Repeat copy's own, when one was clicked
+    finishPick(hit, p, colour = null, adding = false, alone = false) { // colour: a Repeat copy's own, when one was clicked; alone: not the rest of its logo
+      if (isArea(hit) && !adding && !alone) {
+        if (selectedLayers().includes(hit)) return; // picked already: this press moves it
+        const all = groupOf(hit.id);
+        if (all.length > 1) {
+          app.ftarget = { kind: 'area', id: hit.id }; app.fmore = all.filter(id => id !== hit.id).map(id => ({ kind: 'area', id }));
+          app.sel = hit.id; app.sels = all;
+          requestDraw();
+          ui.refresh();
+          return;
+        }
+      }
       let t = null;
       if (!hit) {
         const inSheet = p.x >= 0 && p.y >= 0 && p.x <= SIZE && p.y <= SIZE;
@@ -3558,7 +3580,7 @@ async function boot() {
           : { kind: 'layer', id: hit.id };
       }
       if (!(adding && !t)) pickFinish(t, adding && 'add'); // Ctrl or Shift on nothing changes nothing
-      app.sel = hit && !app.fmore.length ? hit.id : null;
+      app.sel = hit && !app.fmore.length ? hit.id : null; app.sels = [];
       requestDraw();
       ui.refresh();
     },

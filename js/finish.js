@@ -86,6 +86,8 @@ export const layerColour = (l) => hex(l.type === 'fill' || l.type === 'image' ? 
 // every colour it paints: its own, and its Repeat's extra ones
 export const layerColours = (l) => [...new Set([layerColour(l), ...((l.repeat && l.repeat.colors) || []).map(hex)])].filter(Boolean);
 export const isArea = (l) => !!l && !!l.specOnly;
+// …and any layer made into one: a drawn shape, text, a picture or a logo's parts, with this finish
+export const asArea = (l, material) => Object.assign(l, { specOnly: true, finishOwn: true, material: material || 'gloss', matParams: null });
 // a layer whose finish was set for itself
 // a car gradient is many colours, so it always has one of its own
 export const hasOwnFinish = (l) => !!l.finishOwn || !!l.car;
