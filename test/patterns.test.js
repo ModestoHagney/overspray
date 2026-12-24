@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => null }) };
 globalThis.fetch = async () => { throw new Error('offline'); };
-const { cleanPattern, withPanels, patternOutline, withPatternPanels, PATTERNS } = await import('../js/patterns.js');
+const { cleanPattern, cleanAlong, layBars, nextBar, linesFor, fadeEndsOn, withPanels, patternOutline, withPatternPanels, PATTERNS } = await import('../js/patterns.js');
 const { createDoc, createFillLayer, serializeDoc, deserializeDoc } = await import('../js/engine.js');
 const { asArea } = await import('../js/finish.js');
 const { mirrorLayer, withSeams } = await import('../js/mirror.js');
@@ -152,4 +152,42 @@ test('a pattern only in the shine is saved and comes back as one, its fade too',
   const back = (await deserializeDoc(JSON.parse(JSON.stringify(serializeDoc(doc))))).layers[0];
   assert.deepEqual([back.specOnly, back.material, back.pattern, back.fillType, back.color2, back.fadeFrom, back.fadeTo],
     [true, 'matte', l.pattern, 'linear', l.color + '00', l.fadeFrom, l.fadeTo]);
+});
+
+const arrow = (regions, x0, y0, x1, y1) => ({ regions, from: { x: x0, y: y0 }, to: { x: x1, y: y1 }, a: 0, b: 1 });
+test('arrows share the fade by length, one after another, and a new one goes on from the last', () => {
+  const ls = layBars([arrow(['a'], 0, 0, 300, 0), arrow(['b'], 0, 0, 0, 100)]);
+  assert.deepEqual(ls.map(l => [l.a, l.b]), [[0, 0.75], [0.75, 1]]);
+  const set = [{ ...ls[0], a: 0, b: 0.3 }], more = nextBar(set, arrow(['b'], 0, 0, 0, 100));
+  assert.ok(Math.abs(more.a - 0.3) < 1e-9 && Math.abs(more.b - 0.4) < 1e-9);
+  assert.equal(nextBar([{ ...ls[0], a: 0, b: 1 }], arrow(['b'], 0, 0, 0, 300)).b, 1); // no room left: it stays on the strip
+  assert.deepEqual(layBars([]), []);
+});
+
+test('a fade along the car: each panel by its arrow, a twin by its pair\'s, the rest left to the dots', () => {
+  const m = map(); regionById(m, 'b').mirror = 'd'; regionById(m, 'd').mirror = 'b';
+  const l = layer('hex-camo', ['a', 'b', 'c', 'd'], m);
+  l.along = cleanAlong({ on: true, lines: layBars([arrow(['a'], 100, 200, 500, 200), arrow(['b'], 800, 600, 800, 200)]) });
+  assert.equal(fadeEndsOn(m, l).size, 0); // no fade: nothing to follow
+  l.fillType = 'linear';
+  const ends = fadeEndsOn(m, l);
+  assert.deepEqual([...ends.keys()], ['a', 'b', 'd']);
+  assert.deepEqual(ends.get('a'), { p0: { x: 100, y: 200 }, p1: { x: 900, y: 200 } }); // half the fade on it, so the end lies as far again
+  assert.deepEqual(ends.get('b'), { p0: { x: 800, y: 1000 }, p1: { x: 800, y: 200 } });
+  l.along = { ...l.along, on: false };
+  assert.equal(fadeEndsOn(m, l).size, 0);
+  assert.deepEqual(linesFor(m, l.along.lines, ['d']).map(x => x.regions), [['b']]); // kept for its twin
+});
+
+test('the arrows are saved, follow a renamed panel, and nonsense is left out', async () => {
+  const doc = createDoc(); doc.regionMap = map();
+  const l = layer('hex-camo', ['a', 'b'], doc.regionMap);
+  l.fillType = 'linear'; l.along = cleanAlong({ on: true, set: true, lines: [{ ...arrow(['b'], 0, 0, 9, 0), a: 0.2, b: 0.6, color: '#e6194b' }] });
+  doc.layers.push(l);
+  renameRegion(doc.regionMap, regionById(doc.regionMap, 'b'), 'door', doc.layers);
+  const back = (await deserializeDoc(JSON.parse(JSON.stringify(serializeDoc(doc))))).layers[0];
+  assert.deepEqual(back.along, l.along);
+  assert.deepEqual(back.along.lines[0].regions, ['door']);
+  assert.deepEqual(cleanAlong({ on: 1, set: true, lines: [null, { regions: ['a'] }, { ...arrow(['a'], 0, 0, 1, 1), color: 'red"' }] }).lines, [arrow(['a'], 0, 0, 1, 1)]);
+  assert.equal(cleanAlong({ lines: 'x' }), undefined);
 });

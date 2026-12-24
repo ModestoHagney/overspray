@@ -34,7 +34,7 @@ import { finishSpec, finishList, withFinishes, setRule, clearRule, ruleFor, laye
 import { initMap, syncGuide, guideLayer, guideParts, pairList, setGuidePink, GUIDE } from './map.js';
 import { initCarGradient } from './cargrad.js';
 import { startTour } from './tour.js';
-import { cleanPattern, withPanels, patternOutline, patternKind, loadPattern, patternPicture } from '../js/patterns.js';
+import { cleanPattern, cleanAlong, layBars, nextBar, linesFor, withPanels, patternOutline, patternKind, loadPattern, patternPicture } from '../js/patterns.js';
 import { mirrorLayer, mirrorImage, withMirrors, withSeams, seamsOf, seamBase } from '../js/mirror.js';
 import { pointInPolygon, regionOutline, parseRegionMap, mapFit, regionById, renameRegion, setMirror, addTwins, setMirrorKind, MIRROR_NAMES } from '../js/regions.js';
 
@@ -973,6 +973,8 @@ function keepFadeOut(l) {
 async function patternReady(id) {
   try { await loadPattern(id); return true; } catch { ui.say('That pattern did not load. Check the internet connection and try again.', true); return false; }
 }
+// a pattern's fade along the car with these arrows: laid one after another until a bar is moved by hand (set)
+const alongWith = (was, lines, set = was.set) => cleanAlong({ on: was.on, set, lines: set && lines.length ? lines : layBars(lines) });
 // a pattern layer (or a new one, for the pattern being picked) put on these panels; on none, it goes
 function putPattern(l, ids) {
   const old = l && l.pattern, pattern = old ? withPanels(old, ids) : cleanPattern({ id: app.picking.id, panels: ids }), pts = pattern && patternOutline(app.doc.regionMap, ids);
@@ -991,6 +993,7 @@ function putPattern(l, ids) {
       landed([l]);
     }
     l.pattern = pattern;
+    if (l.along) l.along = alongWith(l.along, linesFor(app.doc.regionMap, l.along.lines, ids));
     setShape(l, pts);
     app.sel = l.id; app.sels = [];
   }
@@ -1658,6 +1661,7 @@ const actions = {
     carGrad.open(l.id);
     if (!(app.doc.regionMap && (app.doc.regionMap.carLines || []).length)) ui.say('Set panels to show it on the car');
   },
+  openAlong() { const l = actions.selected(); if (l && l.pattern && !l.locked && canChange() && !needTemplate()) { if (app.picking || app.trimming || app.tool !== 'select') actions.setTool('select'); carGrad.open(l.id); } },
   openCarGradient() { const l = actions.selected(); if (l && l.car) carGrad.open(l.id); },
   // the piece no longer placed on the car (Map › Place a piece)
   unplace() {
@@ -2019,12 +2023,26 @@ const actions = {
   },
   // ---- fades ----
   // A shape's fill fades from its colour to a second one, or to nothing.
-  // part: on | style ('linear' | 'radial') | to (a hex) | out (to nothing)
+  // part: on | style ('linear' | 'radial', or 'along' for a pattern) | to (a hex) | out (to nothing)
   setFade(part, value) {
     // every selected shape: together they fade as one. Of the areas only a pattern
     // has a fade: its finish wears off into the one under it
     const ls = selectedLayers().filter(l => l.type === 'fill' && (!isArea(l) || l.pattern));
     if (!ls.length || !canChange()) return;
+    if (part === 'style') {
+      for (const l of ls) if (l.pattern && (l.along || value === 'along')) {
+        // the first time, it starts with the car gradient's arrows, if this car has some on its panels
+        const car = l.along ? [] : linesFor(app.doc.regionMap, (app.doc.regionMap || {}).carLines || [], l.pattern.panels);
+        l.along = cleanAlong({ ...(l.along || { set: car.length > 0, lines: car }), on: value === 'along' });
+      }
+      if (value === 'along') {
+        for (const l of ls) if (l.pattern) l.fillType = 'linear';
+        aim(ls, false);
+        change({ now: true });
+        actions.openAlong();
+        return;
+      }
+    }
     for (const l of ls) {
       // switched on, it starts as the usual want: a smooth fade to nothing
       // (the engine's own default second colour means none has been chosen yet)
@@ -2272,8 +2290,12 @@ const actions = {
   duplicate() { const ls = selectedLayers(); if (ls.length) actions.paste(ls.map(cloneLayer)); },
   // one layer, from the x on its row in the Layers list
   removeLayer(id) {
-    if (app.mode !== 'paint' || !app.doc.layers.some(l => l.id === id)) return;
+    const gone = app.doc.layers.find(l => l.id === id);
+    if (!gone || app.mode === 'map' || (app.mode === 'finish' && !isArea(gone))) return;
+    if (app.picking && app.picking.layer === id) { app.picking = null; toolChanged(); }
     app.doc.layers = app.doc.layers.filter(l => l.id !== id);
+    app.fmore = app.fmore.filter(t => t.id !== id);
+    if (app.ftarget && app.ftarget.id === id) app.ftarget = app.fmore.pop() || null;
     if (app.sel === id) app.sel = null;
     app.sels = app.sels.filter(x => x !== id);
     pruneGroups();
@@ -3601,6 +3623,7 @@ async function boot() {
       return (l) => ids.includes(l.id) || (!isArea(l) && !hasOwnFinish(l) && layerColours(l).some(c => cols.includes(c)));
     },
     areas: () => areasShown,
+    arrowing: () => !!carGrad && carGrad.drawing() && !!carGrad.pattern(),
     mirrorImage: (l) => (l.mirrored && app.doc.regionMap ? mirrorImage(app.doc.regionMap, l) : null),
   });
   mapTools = initMap(app, {
@@ -3610,7 +3633,7 @@ async function boot() {
     pairPick: actions.pairPick, pairClose: actions.pairClose,
   });
   carGrad = initCarGradient(app, {
-    screenToDoc, docToScreen, requestDraw, say: ui.say,
+    screenToDoc, docToScreen, requestDraw, say: ui.say, refreshChrome: ui.refreshChrome,
     nextColour: (has) => nextMix(has),
     // live: while dragging; the save, undo step and paints folder follow once it is let go
     setBlocks(id, blocks, live) {
@@ -3620,11 +3643,21 @@ async function boot() {
       l.color = blocks.length ? [...blocks].sort((a, b) => a.from - b.from)[0].color : l.color; // its colour in the Layers list, finishes and palettes
       change(live ? { panels: false } : { now: true });
     },
-    setLines(lines, live, msg) {
+    // set: a bar was moved by hand (a pattern's are laid out by themselves until then)
+    setLines(lines, live, msg, set) {
       if (!app.doc.regionMap) return;
-      app.doc.regionMap.carLines = lines;
+      const l = carGrad.pattern();
+      if (l) l.along = alongWith(l.along, lines, set || l.along.set);
+      else app.doc.regionMap.carLines = lines;
       change(live ? { panels: false } : { now: true });
       if (msg) ui.say(msg);
+    },
+    // a pattern's new arrow, on the end of the others
+    addLine(id, lines, line) {
+      const l = app.doc.layers.find(x => x.id === id);
+      if (!l || !l.along) return;
+      l.along = alongWith(l.along, [...lines, l.along.set && lines.length ? nextBar(lines, line) : line]);
+      change({ now: true });
     },
   });
   ensureDocFonts();

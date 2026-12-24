@@ -360,8 +360,15 @@ export function initUI(app, actions, version) {
   const field = (label, html) => `<label class="field"><span>${label}</span>${html}</label>`;
   // Across, or from the middle: which way the fade line runs. Shown with
   // the paint's fade.
-  const fadeWay = (l) => `<div class="seg"><button data-fade="linear" aria-pressed="${fadeStyleOf(l) === 'linear'}">Across</button><button data-fade="radial" aria-pressed="${fadeStyleOf(l) === 'radial'}">From the middle</button></div>`;
-  const aimNote = '<div class="note">Drag the two dots on the shape to aim it</div>';
+  // A pattern can also fade along arrows drawn on its panels.
+  const alongOn = (l) => !!l.pattern && !!l.along && l.along.on;
+  const fadeWay = (l) => {
+    const now = alongOn(l) ? 'along' : fadeStyleOf(l);
+    return `<div class="seg">${[['linear', 'Across', ''], ['radial', 'From the middle', ''], ...(l.pattern ? [['along', 'Along the car', 'Draw arrows on the panels: the fade follows them, from the first to the last']] : [])]
+      .map(([k, name, tip]) => `<button data-fade="${k}" aria-pressed="${k === now}"${tip ? ` title="${tip}"` : ''}>${name}</button>`).join('')}</div>`;
+  };
+  const aimHtml = (l) => (!alongOn(l) ? `<div class="note">Drag the two dots ${l.pattern ? '' : 'on the shape '}to aim it</div>`
+    : `<div class="acts"><button class="btn full" data-act="openAlong" title="Which way each panel fades, and which part of the fade it gets">Edit arrows… · ${l.along.lines.length}</button></div>`);
   // A shape's paint can fade to a second colour, or to nothing.
   // `l`: the shape whose settings show (the first, when several are selected).
   function fadeHtml(l) {
@@ -373,7 +380,7 @@ export function initUI(app, actions, version) {
       (l.stops || []).map((o, k) => `<div class="with">${slider(`f-stop-${k}`, 1, 99, o.at * 100, `Colour ${k + 2}`, 'How far along the fade this colour sits')}<input id="f-stop-c${k}" data-fstop="${k}" type="color" value="${esc(hexOf(o.color) || '#ffffff')}" aria-label="Colour ${k + 2} of the fade"><button type="button" class="icon" data-fstopdrop="${k}" title="Take this colour out" aria-label="Take colour ${k + 2} out">${svg('close')}</button></div>`).join('') +
       ((l.stops || []).length < 8 ? '<div class="acts"><button class="btn" data-act="addFadeColour" title="Add a colour for the fade to pass through on the way">Add a colour</button></div>' : '') +
       field('Fades to', `<span class="pair"><input id="f-fade-to" type="color" value="${esc(out ? '#ffffff' : hexOf(l.color2 || '') || '#ffffff')}"${out ? ' disabled' : ''} aria-label="The colour it fades to"><label class="inline"><input id="f-fade-out" type="checkbox"${out ? ' checked' : ''}>Nothing</label></span>`) +
-      aimNote);
+      aimHtml(l));
   }
   // A pattern layer's Properties, and what shows while its panels are being
   // picked. l: null until the first panel is. The Finish panel has the same
@@ -389,12 +396,12 @@ export function initUI(app, actions, version) {
   }
   // its fade on the Spec tab: there is no second colour to fade to, only the finish under it
   const shineFade = (l) => `<label class="switch" title="This finish wears off into the one under it">Fade out<input id="f-fade" type="checkbox"${l.fillType !== 'solid' ? ' checked' : ''}></label>` +
-    (l.fillType === 'solid' ? '' : fadeWay(l) + aimNote.replace('on the shape to aim', 'to aim'));
+    (l.fillType === 'solid' ? '' : fadeWay(l) + aimHtml(l));
   function patternHtml(l) {
     const picking = app.picking;
     return colourHead(l ? `<input id="f-name" class="pname" type="text" value="${esc(l.name)}" title="Its name in the Layers list" aria-label="Name">` : `<span class="pname">${esc(patternKind(picking.id).name)}</span>`) +
       (picking ? pickingHtml() : choosePanels(l)) +
-      (!l ? '' : patternKinds(l) + fadeHtml(l).replace('on the shape to aim', 'to aim') + patternSliders(l) +
+      (!l ? '' : patternKinds(l) + fadeHtml(l) + patternSliders(l) +
         slider('f-opacity', 0, 100, (l.opacity ?? 1) * 100, 'Opacity') +
         field('Blend', `<select id="f-blend" title="Multiply darkens what is under it, for a texture such as worn cardboard">${opt('', 'Normal', !l.blend)}${opt('multiply', 'Multiply', l.blend === 'multiply')}</select>`) +
         (picking ? '' : `<div class="acts">${trimButtons(l)}${trimClear(l)}</div>`));
@@ -613,7 +620,9 @@ export function initUI(app, actions, version) {
       // already the default: nothing to put back
       const plain = f.material === 'gloss' && !f.params;
       const reset = plain ? '' : `<button class="eye" data-findef="${f.kind}:${esc(key)}" title="Back to Gloss, the default" aria-label="Reset this finish to Gloss">${svg('reset')}</button>`;
-      return `<div class="row${on ? ' sel' : ''}" data-fin="${f.kind}:${esc(key)}"><span class="sw" style="${sw}"></span><span class="name">${what}</span>${reset}</div>`;
+      // only what is in the shine alone: deleting a painted layer from here would take its paint too
+      const del = f.kind === 'area' ? `<button class="rowx" data-del="${esc(key)}" title="Delete" aria-label="Delete ${esc(f.name)}">${svg('close')}</button>` : '';
+      return `<div class="row${on ? ' sel' : ''}" data-fin="${f.kind}:${esc(key)}"><span class="sw" style="${sw}"></span><span class="name">${what}</span>${del}${reset}</div>`;
     });
     return rows.join('');
   }
