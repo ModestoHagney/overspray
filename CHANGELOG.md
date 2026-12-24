@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.13.0 (24 Dec 2026)
+
+### New
+- Carbon: on the Spec tab, pick a colour or layer and turn on Carbon, for a twill or forged weave over any finish. It has Size and Contrast, and Show in paint shades the weave into the paint too. For bare carbon, use near-black paint with a little Show in paint.
+- Each panel's weave sits at its own slight angle, so it looks like a separate piece. For twill, turn on Weave across panels to run it from panel to panel wherever the car's map has linked edges.
+- Library › Logos keeps the ready-made logos in one place. Click one to change its colours and add it to your livery.
+- The Overspray logo is in there: the logo and name together, just the name, or just the logo.
+
+### Fixed
+- Pictures and text made much smaller stay smooth instead of going jagged.
+- With Live on, changing Sparkle's Brightness on the Spec tab now updates the paint on the car straight away.
+
 ## v0.12.0 (24 Dec 2026)
 
 ### New
