@@ -214,7 +214,7 @@ function tintPanels(g, mask, laid, p, style, own) {
 // look: a word for that style, so the same is not made again. own: Map(panel id
 // → its style), for the panels that fade their own way.
 export function drawPattern(ctx, layer, style, look, own = null) {
-  const on = layer.patternOn, got = on && kept(on, layer.pattern, style, look);
+  const on = layer.patternOn, got = on && kept(on, layer.pattern, own && own.size ? null : style, look); // (null: more than one style, so it cannot be drawn in it at once)
   if (!got || !got.mask) return;
   if (got.look !== look) {
     const c = got.tint || Object.assign(document.createElement('canvas'), { width: SIZE, height: SIZE }), g = c.getContext('2d', { willReadFrequently: true });

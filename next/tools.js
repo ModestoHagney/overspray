@@ -21,7 +21,7 @@ import { SIZE, createFillLayer, isRegionLayer, toLocal, layerCorners, layerMatri
 import { bounds, flatten, contains, moved, mapped, segmentAt, midOf, bendTo, insertAt, removeAt, snapAngle, nextIndex, SHAPES, aspect, boxOutline, placed, joined } from '../js/shapes.js';
 import { regionOutline, snapToOutline, trimShape, growOutline, pointInPolygon } from '../js/regions.js';
 import { drawLayer, clipPolys, fadeStyleOf, repeatOffsets, copyLook, repeatAim } from '../js/engine.js';
-import { fadesAlong, fadeEndsOn } from '../js/patterns.js';
+import { fadesAlong } from '../js/patterns.js';
 import { pieceAt } from '../js/mirror.js';
 
 const GRAB = 9;        // px: how close counts as "on" a point or dot
@@ -93,10 +93,8 @@ export function initTools(app, env) {
   const selPic = () => { const l = selLayer(); return isPic(l) && editable(l) ? l : null; };
   // The fade line on show: the selected shape's, or with several selected the
   // first one's that has one. They share it: dragging a dot moves it for them all.
-  // On the Spec tab only a pattern has one: its finish fades out.
-  const fadeMates = () => (app.mode === 'map' || env.arrowing() ? [] : env.selectedLayers().filter(l => hasAim(l) && dotsCount(l) && !l.locked && l.visible && (app.mode === 'paint' || (l.specOnly && l.pattern))));
-  // a pattern fading along the car: the dots are for its panels with no arrow, if there are any
-  const dotsCount = (l) => { if (!fadesAlong(l)) return true; const has = fadeEndsOn(app.doc.regionMap, l); return l.pattern.panels.some(id => !has.has(id)); };
+  // On the Spec tab only a pattern has one: its finish fades out. One that fades along the car has arrows, and no dots.
+  const fadeMates = () => (app.mode === 'map' ? [] : env.selectedLayers().filter(l => hasAim(l) && !fadesAlong(l) && !l.locked && l.visible && (app.mode === 'paint' || (l.specOnly && l.pattern))));
   const selFade = () => fadeMates()[0] || null;
   // the selected layer's Repeat, when its copies fade out or shrink: two dots of its own aim that.
   // ponytail: the dots stay put when the layer turns; turn them with it if that's ever missed
@@ -734,7 +732,7 @@ export function initTools(app, env) {
   const hint = () => {
     if (app.tool === 'hand') return 'Drag to move the sheet · wheel zooms · H or Esc puts it down';
     if (app.trimming) return 'Click panels to show it in · click again to take one out · Enter or click off the sheet when done';
-    if (env.arrowing()) return 'Drag across a panel the way it should fade · Shift holds 15° · Esc when done';
+    if (env.arrowStep()) return env.arrowStep(); // the fade's window is open
     if (app.picking) return 'Click panels to put the pattern on · click again to take one off · Esc when done';
     if (app.mode === 'finish') {
       if (app.tool === 'piece') return 'Click panels to give them a finish · they share one area · G starts a new one';

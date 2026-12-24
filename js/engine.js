@@ -3,7 +3,7 @@
 import { parseRegionMap } from './regions.js';
 import { SHAPES, placed, flatten, contains } from './shapes.js';
 import { weaveIn, weaveOver, carbonSpec, carbonTone } from './carbon.js';
-import { cleanPattern, cleanAlong, loadPattern, drawPattern, patternKind } from './patterns.js';
+import { cleanPattern, cleanAlong, fadesAlong, loadPattern, drawPattern, patternKind } from './patterns.js';
 
 export const SIZE = 2048; // iRacing paints are 2048 px square
 
@@ -941,7 +941,8 @@ function drawLayerContent(ctx, layer, pre = null) {
     }
     if (layer.pattern) {
       const ends = [...((layer.patternOn && layer.patternOn.fades) || [])]; // the panels its fade follows an arrow on
-      drawPattern(ctx, layer, fillPaintStyle(ctx, layer, rx, ry, rw, rh), JSON.stringify([rx, ry, rw, rh, layer.color, layer.fillType, layer.color2, layer.gradAngle, layer.fadeFrom, layer.fadeTo, fadeStops(layer), ends]),
+      // …and with no arrow on it yet, a panel is solid
+      drawPattern(ctx, layer, fadesAlong(layer) ? layer.color : fillPaintStyle(ctx, layer, rx, ry, rw, rh), JSON.stringify([rx, ry, rw, rh, layer.color, layer.fillType, layer.color2, layer.gradAngle, layer.fadeFrom, layer.fadeTo, fadeStops(layer), fadesAlong(layer), ends]),
         new Map(ends.map(([id, { p0, p1 }]) => [id, fillPaintStyle(ctx, { ...layer, fillType: 'linear', fadeFrom: p0, fadeTo: p1 }, rx, ry, rw, rh)])));
     }
     else {

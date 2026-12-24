@@ -104,10 +104,10 @@ const TUTORIALS = {
       { need: again, at: () => q('.cgwin .cg-strip'), text: '<b>The strip</b> stands for the car, front to back. Each panel takes the colours of its own stretch of it.' },
       { need: again, at: () => q('.cgwin .cg-blocks'), text: '<b>Its colours.</b> Drag one to move it, drag its ends to make it longer or shorter, and click it to change the colour. A gap between two colours fades; colours that touch meet at a sharp edge.' },
       { need: again, at: () => q('.cgwin [data-cg="add"]'), text: '<b>Add a colour.</b> One more, in the widest gap.' },
-      { need: again, at: () => q('.cgwin [data-cg="pick"]'), text: '<b>Set panels.</b> Says where each panel sits along the car. Click it.', done: () => !!q('.cgwin [data-cg="pick"][aria-pressed="true"]') },
-      { need: again, at: () => q('.cgwin [data-cg="pick"]'), start: () => { lines = lineCount(); }, // beside the window, so the sheet stays in view
-        text: 'Click panels on the sheet (Shift+click adds one, or drag a box round them). Then drag an arrow across them, from the front of the car to the back.', done: () => lineCount() > lines },
-      { need: again, at: () => q('.cgwin .cg-lines'), text: '<b>A bar</b> for the panels you picked, in their colour on the sheet. Drag it to where they sit under the strip, and drag its ends to stretch it. Hover a bar to see its panels.' },
+      { need: again, at: () => shown(q('.cgwin [data-cg="pick"]'), q('.cgwin .cg-step')), start: () => { lines = lineCount(); }, // beside the window, so the sheet stays in view
+        text: '<b>Add panels</b> starts a group, if one is not started already. Then click the panels that go together on the sheet. Click one again to drop it.', done: () => !!q('.cgwin [data-cg="aim"]:not([disabled])') },
+      { need: again, at: () => q('.cgwin .cg-acts'), text: '<b>Set direction.</b> Click it, then click the sheet twice: where the arrow starts, at the front of the car, and where it points, towards the back. Shift locks the angle.', done: () => lineCount() > lines },
+      { need: again, at: () => q('.cgwin .cg-lines'), text: '<b>A bar</b> for the group, with the same number and arrow as on the sheet. Drag it to where the panels sit under the strip, and drag its ends to stretch it. Click it to change its panels.' },
       { at: () => null, text: '<b>That is the car gradient.</b> The panel lines are saved with the car\'s map, so every car gradient on this car uses them. <b>Edit gradient…</b> in Properties opens the window again.' },
     ];
   },

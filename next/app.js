@@ -1659,7 +1659,6 @@ const actions = {
     app.sel = l.id; app.sels = [];
     change({ now: true });
     carGrad.open(l.id);
-    if (!(app.doc.regionMap && (app.doc.regionMap.carLines || []).length)) ui.say('Set panels to show it on the car');
   },
   openAlong() { const l = actions.selected(); if (l && l.pattern && !l.locked && canChange() && !needTemplate()) { if (app.picking || app.trimming || app.tool !== 'select') actions.setTool('select'); carGrad.open(l.id); } },
   openCarGradient() { const l = actions.selected(); if (l && l.car) carGrad.open(l.id); },
@@ -3317,7 +3316,7 @@ cv.addEventListener('pointerdown', (e) => {
     cv.classList.add('panning');
   } else if (e.button === 0) {
     cv.setPointerCapture(e.pointerId);
-    onSheet().down(e, local(e));
+    (carGrad && carGrad.holds(local(e)) ? carGrad : onSheet()).down(e, local(e));
   }
 });
 cv.addEventListener('pointermove', (e) => {
@@ -3623,7 +3622,7 @@ async function boot() {
       return (l) => ids.includes(l.id) || (!isArea(l) && !hasOwnFinish(l) && layerColours(l).some(c => cols.includes(c)));
     },
     areas: () => areasShown,
-    arrowing: () => !!carGrad && carGrad.drawing() && !!carGrad.pattern(),
+    arrowStep: () => (carGrad ? carGrad.step() : ''),
     mirrorImage: (l) => (l.mirrored && app.doc.regionMap ? mirrorImage(app.doc.regionMap, l) : null),
   });
   mapTools = initMap(app, {
