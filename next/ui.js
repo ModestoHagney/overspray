@@ -731,6 +731,7 @@ export function initUI(app, actions, version) {
     const rv = app.review;
     if (rv) {
       return `<div class="note">Reviewing ${esc(rv.pr.file.replace(/^cars\//, ''))} · #${rv.pr.number} by ${esc(rv.pr.by)}</div>` +
+        (actions.savedAs(rv.pr.file) ? `<div class="note">Will be saved as ${esc(actions.savedAs(rv.pr.file))}</div>` : '') +
         (rv.zone ? '' : `<div class="seg"><button data-act="reviewOld" aria-pressed="${rv.side === 'old'}"${rv.old ? '' : ' disabled title="A new car: there is no map for it yet"'}>Old</button><button data-act="reviewNew" aria-pressed="${rv.side === 'new'}">New</button></div>`) +
         `<div class="acts"><button class="btn" data-act="reviewApprove" title="Merges it, with any fixes you made to New"${rv.busy ? ' disabled' : ''}>${rv.busy === 'merge' ? 'Merging…' : 'Merge'}</button><button class="btn" data-act="reviewReject" title="Closes the pull request without merging"${rv.busy ? ' disabled' : ''}>${rv.busy === 'reject' ? 'Closing…' : 'Reject'}</button></div>` +
         '<div class="acts"><button class="btn" data-act="reviewStop" title="The pull request stays open">Back to the list</button></div>';
@@ -745,8 +746,8 @@ export function initUI(app, actions, version) {
     const list = app.reviewsErr ? `<div class="note">Could not reach GitHub: ${esc(app.reviewsErr)}</div>`
       : !app.reviews ? '<div class="note">Looking for maps to review…</div>'
         : !app.reviews.length ? '<div class="note">Nothing waiting for review.</div>'
-          : `<div class="plist">${app.reviews.map((pr) => `<button type="button" data-review="${pr.number}"><span><b>${esc(name(pr.file))}</b><small>#${pr.number} by ${esc(pr.by)}</small></span></button>`).join('')}</div>`;
-    $('empty').innerHTML = `<div class="reviews"><h3>Maps to review</h3>` + (!app.admin
+          : `<div class="plist">${app.reviews.map((pr) => `<button type="button" data-review="${pr.number}"><span><b>${esc(name(pr.file))}</b><small>#${pr.number} by ${esc(pr.by)}${actions.savedAs(pr.file) ? ` · Will be saved as ${esc(actions.savedAs(pr.file))}` : ''}</small></span></button>`).join('')}</div>`;
+    $('empty').innerHTML = `<div class="reviews"><h3>Maps to review</h3>` + (app.reviewKept ? `<div class="rfolder"><span class="note">Your own paint for ${esc(app.reviewKept.car)} is still to go back on the car.</span><button class="btn main" data-act="putBackNow">Put it back</button></div>` : '') + (!app.admin
       ? '<div class="note">For the people who approve shared maps.</div><div class="acts"><button class="btn main" data-act="adminSignIn">Sign in to review…</button></div>'
       : `<div class="rfolder"><span class="note">${!actions.folders() ? 'Opening a map needs Chrome or Edge.' : app.templatesDir ? `Templates folder: ${esc(app.templatesDir)}` : 'Choose the folder your car templates (PSD files) are in. They are only read, never uploaded.'}</span>` +
         `${actions.folders() ? `<button class="btn${app.templatesDir ? '' : ' main'}" data-act="pickTemplates">${app.templatesDir ? 'Change…' : 'Choose folder…'}</button>` : ''}</div>${list}` +

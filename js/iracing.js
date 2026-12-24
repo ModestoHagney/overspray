@@ -122,6 +122,40 @@ let queue = Promise.resolve();
 // again, unless something else (Trading Paints, say) has changed it since.
 const written = new Map();
 const sumOf = async (blob) => new Uint8Array(await crypto.subtle.digest('SHA-1', await blob.arrayBuffer())).join();
+// Reviewing a map shows it on the car, in the place of the driver's own paint:
+// what is there first is kept, and goes back after.
+// → [{ name, blob }], blob null for a file that was not there
+export async function keepPaint(dir, names) {
+  const files = [];
+  for (const name of names.filter(Boolean)) {
+    let blob = null;
+    try { blob = new Blob([await (await (await dir.getFileHandle(name)).getFile()).arrayBuffer()]); } catch (err) { if (err.name !== 'NotFoundError') throw err; } // there but not readable: never taken for missing
+    files.push({ name, blob });
+  }
+  return files;
+}
+// when each of them was last written from here → { [name]: its last-changed time }; kept too, for a tab closed before they go back
+export const paintStamps = (car, files) => Object.fromEntries(files.map(({ name }) => [name, written.get(`${car}/${name}`)?.at]).filter(([, at]) => at));
+// Only a file that is still as it was written from here goes back: one never
+// written needs nothing, and one something else has changed since is newer.
+// It waits its turn behind a save under way. → the names left alone as changed
+export function putPaintBack(dir, car, files, at = {}) {
+  const run = queue.then(async () => {
+    const changed = [];
+    for (const { name, blob } of files) {
+      const key = `${car}/${name}`, ours = written.get(key)?.at || at[name];
+      if (!ours) continue;
+      const now = await persist.readFileFromFolder(dir, name);
+      if (now && now.lastModified !== ours) { changed.push(name); continue; }
+      if (blob) await persist.writeFileToFolder(dir, name, blob);
+      else if (now) await dir.removeEntry(name);
+      written.delete(key);
+    }
+    return changed;
+  });
+  queue = run.catch(() => {});
+  return run;
+}
 export function saveToIracing(...args) {
   const run = queue.then(() => writeLivery(...args));
   queue = run.catch(() => {});
