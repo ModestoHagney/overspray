@@ -55,20 +55,21 @@ test('Merge asks GitHub for the commit that was reviewed, so one pushed since is
 });
 
 test('an admin\'s map goes to a pull request, never straight into main', async () => {
-  const sent = fakeGitHub({ '/git/ref/heads/main': { object: { sha: 'm1' } }, '/contents/cars/hyundaivelostern.json?ref=main': { sha: 'old', content: 'eA==' }, '/git/refs': {}, '/contents/cars/hyundaivelostern.json': {}, '/pulls': { number: 12 } });
+  const sent = fakeGitHub({ '/commits?sha=main&path=cars&per_page=1': [{ sha: 'm1' }], '/contents/cars/hyundaivelostern.json?ref=main': { sha: 'old', content: 'eA==' }, '/git/refs': {}, '/contents/cars/hyundaivelostern.json': {}, '/pulls': { number: 12 } });
   assert.equal(await submitMap('key', 'hyundaivelostern.json', '{"é":1}'), 12);
   const writes = sent.filter((r) => r.method !== 'GET');
   assert.deepEqual(writes.map((r) => r.method), ['POST', 'PUT', 'POST']);
   const branch = writes[1].body.branch;
   assert.match(branch, /^map\/hyundaivelostern-\d+$/);
   assert.equal(writes[0].body.ref, 'refs/heads/' + branch);
+  assert.equal(writes[0].body.sha, 'm1'); // the last commit that changed a map, never one that changed a workflow
   assert.equal(writes[1].body.sha, 'old');
   assert.equal(Buffer.from(writes[1].body.content, 'base64').toString(), '{"é":1}');
   assert.deepEqual([writes[2].body.head, writes[2].body.base], [branch, 'main']);
 });
 
 test('a map the same as the shared one is not sent', async () => {
-  const sent = fakeGitHub({ '/git/ref/heads/main': { object: { sha: 'm1' } }, '/contents/cars/a.json?ref=main': { sha: 'old', content: btoa('{"a":1}') + '\n' } });
+  const sent = fakeGitHub({ '/commits?sha=main&path=cars&per_page=1': [{ sha: 'm1' }], '/contents/cars/a.json?ref=main': { sha: 'old', content: btoa('{"a":1}') + '\n' } });
   assert.equal(await submitMap('key', 'a.json', '{"a":1}'), null);
   assert.ok(sent.every((r) => r.method === 'GET'));
 });
