@@ -980,6 +980,7 @@ function putPattern(l, ids) {
     app.doc.layers = app.doc.layers.filter(x => x !== l);
     app.picking.layer = null;
     app.sel = null; app.sels = [];
+    app.ftarget = null; app.fmore = [];
     pruneGroups();
   } else {
     if (!l) {
@@ -987,6 +988,7 @@ function putPattern(l, ids) {
       l.shape = 'path'; l.name = patternKind(pattern.id).name;
       app.doc.layers.push(l);
       app.picking.layer = l.id;
+      landed([l]);
     }
     l.pattern = pattern;
     setShape(l, pts);
@@ -1493,6 +1495,7 @@ const actions = {
   },
   // from the Finishes list. how: 'add' (Ctrl) | 'range' (Shift)
   finishSelect(kind, key, how) {
+    if (app.picking) { app.picking = null; toolChanged(); } // done with that pattern's panels
     pickFinish(kind === 'colour' ? { kind, colour: key } : { kind, id: key }, how);
     app.sel = kind === 'colour' || app.fmore.length ? null : key; app.sels = []; // one of a logo's parts, by itself
     requestDraw();
@@ -2018,7 +2021,9 @@ const actions = {
   // A shape's fill fades from its colour to a second one, or to nothing.
   // part: on | style ('linear' | 'radial') | to (a hex) | out (to nothing)
   setFade(part, value) {
-    const ls = selectedLayers().filter(l => l.type === 'fill' && !isArea(l)); // every selected shape: together they fade as one
+    // every selected shape: together they fade as one. Of the areas only a pattern
+    // has a fade: its finish wears off into the one under it
+    const ls = selectedLayers().filter(l => l.type === 'fill' && (!isArea(l) || l.pattern));
     if (!ls.length || !canChange()) return;
     for (const l of ls) {
       // switched on, it starts as the usual want: a smooth fade to nothing
@@ -2038,13 +2043,15 @@ const actions = {
   // ---- patterns ----
   // A pattern is a layer of its own, on the panels picked for it (see
   // js/patterns.js). Chosen in the Library: the pointer then picks its panels,
-  // and the layer is made with the first one.
+  // and the layer is made with the first one. On the Spec tab it is an area:
+  // only the shine takes the pattern.
   async startPattern(id) {
     if (needTemplate()) return;
     if (!await patternReady(id)) return;
-    if (app.mode !== 'paint') actions.setMode('paint');
+    if (app.mode === 'map') actions.setMode('paint');
     actions.setTool('select');
     app.sel = null; app.sels = [];
+    app.ftarget = null; app.fmore = [];
     app.picking = { id, layer: null };
     toolChanged(); requestDraw(); ui.refresh();
     ui.say(`${patternKind(id).name}: click the panels to put it on`);
@@ -2053,7 +2060,7 @@ const actions = {
   choosePanels() {
     const l = actions.selected();
     if (app.picking) return actions.endPicking();
-    if (!l || !l.pattern || l.locked || app.mode !== 'paint' || needTemplate()) return;
+    if (!l || !l.pattern || l.locked || app.mode === 'map' || !canChange() || needTemplate()) return;
     actions.setTool('select');
     app.picking = { id: l.pattern.id, layer: l.id };
     toolChanged(); requestDraw(); ui.refresh();

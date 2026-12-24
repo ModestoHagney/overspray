@@ -6,6 +6,7 @@ globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext:
 globalThis.fetch = async () => { throw new Error('offline'); };
 const { cleanPattern, withPanels, patternOutline, withPatternPanels, PATTERNS } = await import('../js/patterns.js');
 const { createDoc, createFillLayer, serializeDoc, deserializeDoc } = await import('../js/engine.js');
+const { asArea } = await import('../js/finish.js');
 const { mirrorLayer, withSeams } = await import('../js/mirror.js');
 const { parseRegionMap, renameRegion, regionById } = await import('../js/regions.js');
 const { layPanels, fitPattern, readShapes } = await import('../js/patternfit.js');
@@ -139,4 +140,16 @@ test('a pattern is saved and comes back, follows a renamed panel, and nonsense i
   assert.equal(cleanPattern({ id: 'blobby', panels: [] }), null); // from before patterns were layers of their own: a plain shape
   assert.equal(cleanPattern({ id: 'nothing', panels: ['a'] }), null);
   assert.deepEqual([cleanPattern({ id: 'blobby', panels: ['a'], size: 1e9 }).size, cleanPattern({ id: 'blobby', panels: ['a'], size: 'x' }).size], [300, 100]);
+});
+
+test('a pattern only in the shine is saved and comes back as one, its fade too', async () => {
+  const doc = createDoc(); doc.regionMap = map();
+  const l = asArea(layer('hex-camo', ['a', 'b'], doc.regionMap), 'matte');
+  Object.assign(l, { fillType: 'linear', color2: l.color + '00', fadeFrom: { x: 100, y: 200 }, fadeTo: { x: 500, y: 200 } });
+  doc.layers.push(l);
+  const painted = withPatternPanels(doc).layers[0]; // still an area once it is laid on its panels, so the paint leaves it out
+  assert.ok(painted.specOnly && painted.patternOn);
+  const back = (await deserializeDoc(JSON.parse(JSON.stringify(serializeDoc(doc))))).layers[0];
+  assert.deepEqual([back.specOnly, back.material, back.pattern, back.fillType, back.color2, back.fadeFrom, back.fadeTo],
+    [true, 'matte', l.pattern, 'linear', l.color + '00', l.fadeFrom, l.fadeTo]);
 });

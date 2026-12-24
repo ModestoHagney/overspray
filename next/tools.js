@@ -92,7 +92,8 @@ export function initTools(app, env) {
   const selPic = () => { const l = selLayer(); return isPic(l) && editable(l) ? l : null; };
   // The fade line on show: the selected shape's, or with several selected the
   // first one's that has one. They share it: dragging a dot moves it for them all.
-  const fadeMates = () => (app.mode === 'paint' ? env.selectedLayers().filter(l => hasAim(l) && !l.locked && l.visible) : []);
+  // On the Spec tab only a pattern has one: its finish fades out.
+  const fadeMates = () => (app.mode === 'map' ? [] : env.selectedLayers().filter(l => hasAim(l) && !l.locked && l.visible && (app.mode === 'paint' || (l.specOnly && l.pattern))));
   const selFade = () => fadeMates()[0] || null;
   // the selected layer's Repeat, when its copies fade out or shrink: two dots of its own aim that.
   // ponytail: the dots stay put when the layer turns; turn them with it if that's ever missed
@@ -738,6 +739,7 @@ export function initTools(app, env) {
       if (app.tool === 'text') return 'Click where the text goes · it only changes the shine';
       if (selMany()) return 'Drag to move it · white corners resize it · the round handle turns it · double-click a part to pick it alone';
       if (selPic()) return 'Drag to move it · a corner resizes it · the round handle turns it · Delete removes it';
+      if (selLayer() && selLayer().specOnly && selLayer().pattern) return `${selFade() ? 'Drag the two dots to aim the fade · Shift holds 45°' : 'Choose panels puts it on more, or takes some off'} · Delete removes it`;
       if (selLayer() && selLayer().specOnly) return 'Drag the area to move it · Delete removes it';
       return 'Click a colour or a layer on the sheet, or pick one from the list';
     }
@@ -848,8 +850,9 @@ export function initTools(app, env) {
         else ctx.beginPath();
       };
       const isTarget = env.finishTargets(), areas = env.areas();
-      shine(ctx, areas.filter(l => !isPic(l)), accent, 0.16);
-      shine(ctx, areas.filter(isPic), accent, 0.5); // stronger: letters are thin
+      const thin = (l) => isPic(l) || !!l.pattern;
+      shine(ctx, areas.filter(l => !thin(l)), accent, 0.16);
+      shine(ctx, areas.filter(thin), accent, 0.5); // stronger: letters and a pattern's lines are thin
       for (const l of app.doc.layers) {
         if (!l.visible) continue;
         if (l.specOnly) {

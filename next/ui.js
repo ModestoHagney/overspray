@@ -376,18 +376,25 @@ export function initUI(app, actions, version) {
       aimNote);
   }
   // A pattern layer's Properties, and what shows while its panels are being
-  // picked. l: null until the first panel is.
+  // picked. l: null until the first panel is. The Finish panel has the same
+  // parts for a pattern that is only in the shine.
+  const pickingHtml = () => '<div class="note">Click panels to put the pattern on. Click one again to take it off.</div><div class="acts"><button class="btn" data-act="allPanels" title="Every panel with a linked edge">All panels</button><button class="btn main" data-act="endPicking" title="Esc does the same">Done</button></div>';
+  const choosePanels = (l) => `<div class="acts"><button class="btn full" data-act="choosePanels" title="Click panels on the sheet to add them or take them out"${l.locked ? ' disabled' : ''}>Choose panels · ${l.pattern.panels.length}</button></div>`;
+  const patternKinds = (l) => field('Pattern', `<select id="f-pat" title="Another pattern on the same panels"${l.locked ? ' disabled' : ''}>${PATTERNS.map((k) => opt(k.id, k.name, l.pattern.id === k.id)).join('')}</select>`);
+  function patternSliders(l) {
+    const s = (k, label, title) => slider(`f-pat-${k}`, ...PATTERN_LIMITS[k], l.pattern[k], label, title);
+    return '<label class="switch" title="The gaps take the colour or finish, and the shapes are left see-through">Reverse<input id="f-pat-reverse" type="checkbox"' + (l.pattern.reverse ? ' checked' : '') + (l.locked ? ' disabled' : '') + '></label>' +
+      s('size', 'Pattern size', 'How big the pattern is') + s('turn', 'Pattern turn', 'Which way the pattern runs, on the largest panel. The others follow it') +
+      `<div class="two">${s('dx', 'X', 'Slides the pattern across the largest panel')}${s('dy', 'Y', 'Slides the pattern down the largest panel')}</div>`;
+  }
+  // its fade on the Spec tab: there is no second colour to fade to, only the finish under it
+  const shineFade = (l) => `<label class="switch" title="This finish wears off into the one under it">Fade out<input id="f-fade" type="checkbox"${l.fillType !== 'solid' ? ' checked' : ''}></label>` +
+    (l.fillType === 'solid' ? '' : fadeWay(l) + aimNote.replace('on the shape to aim', 'to aim'));
   function patternHtml(l) {
-    const picking = app.picking, p = l && l.pattern, off = l && l.locked ? ' disabled' : '';
-    const s = (k, label, title) => slider(`f-pat-${k}`, ...PATTERN_LIMITS[k], p[k], label, title);
+    const picking = app.picking;
     return colourHead(l ? `<input id="f-name" class="pname" type="text" value="${esc(l.name)}" title="Its name in the Layers list" aria-label="Name">` : `<span class="pname">${esc(patternKind(picking.id).name)}</span>`) +
-      (picking ? '<div class="note">Click panels to put the pattern on. Click one again to take it off.</div><div class="acts"><button class="btn" data-act="allPanels" title="Every panel with a linked edge">All panels</button><button class="btn main" data-act="endPicking" title="Esc does the same">Done</button></div>'
-        : `<div class="acts"><button class="btn full" data-act="choosePanels" title="Click panels on the sheet to add them or take them out"${off}>Choose panels · ${p.panels.length}</button></div>`) +
-      (!l ? '' : field('Pattern', `<select id="f-pat" title="Another pattern on the same panels"${off}>${PATTERNS.map((k) => opt(k.id, k.name, p.id === k.id)).join('')}</select>`) +
-        fadeHtml(l).replace('on the shape to aim', 'to aim') +
-        '<label class="switch" title="The gaps take the colour, and the shapes are left see-through">Reverse<input id="f-pat-reverse" type="checkbox"' + (p.reverse ? ' checked' : '') + off + '></label>' +
-        s('size', 'Pattern size', 'How big the pattern is') + s('turn', 'Pattern turn', 'Which way the pattern runs, on the largest panel. The others follow it') +
-        `<div class="two">${s('dx', 'X', 'Slides the pattern across the largest panel')}${s('dy', 'Y', 'Slides the pattern down the largest panel')}</div>` +
+      (picking ? pickingHtml() : choosePanels(l)) +
+      (!l ? '' : patternKinds(l) + fadeHtml(l).replace('on the shape to aim', 'to aim') + patternSliders(l) +
         slider('f-opacity', 0, 100, (l.opacity ?? 1) * 100, 'Opacity') +
         field('Blend', `<select id="f-blend" title="Multiply darkens what is under it, for a texture such as worn cardboard">${opt('', 'Normal', !l.blend)}${opt('multiply', 'Multiply', l.blend === 'multiply')}</select>`) +
         (picking ? '' : `<div class="acts">${trimButtons(l)}${trimClear(l)}</div>`));
@@ -630,7 +637,7 @@ export function initUI(app, actions, version) {
   }
   function finishHtml() {
     const t = app.ftarget, d = app.doc;
-    if (!t) return '<div class="note">Click a colour or a layer on the sheet</div>';
+    if (!t) return app.picking ? pickingHtml() : '<div class="note">Click a colour or a layer on the sheet</div>';
     const layer = t.kind === 'colour' ? null : d.layers.find((l) => l.id === t.id);
     const now = actions.finishNow() || { material: 'gloss', params: null };
     const f = readFinish(now.material, now.params), preset = presetOf(f);
@@ -649,7 +656,8 @@ export function initUI(app, actions, version) {
     const others = finishList(d).filter((o) => !(o.kind === t.kind && (o.kind === 'colour' ? o.colour === t.colour : o.id === t.id)));
     const same = !others.length ? '' : field('Same as', `<select id="fn-same" title="Take the finish another colour or layer has, exactly">${opt('', 'Choose…', true)}${others.map((o) =>
       opt(`${o.kind}:${o.kind === 'colour' ? o.colour : o.id}`, `${o.kind === 'colour' ? o.colour.toUpperCase() : o.name} · ${finishLabel(o.material, o.params)}`, false)).join('')}</select>`);
-    return (words ? textHtml(layer) + slider('f-outlineWidth', 0, 30, layer.outlineWidth || 0, 'Outline', 'Thickens the letters') + '<hr class="rule">' : '') +
+    const pattern = lone && layer.pattern ? layer : null, onPanels = held.length > 0 && held.every((l) => l.pattern); // a pattern's place is the panels it is on
+    return (app.picking ? pickingHtml() + '<hr class="rule">' : '') + (words ? textHtml(layer) + slider('f-outlineWidth', 0, 30, layer.outlineWidth || 0, 'Outline', 'Thickens the letters') + '<hr class="rule">' : '') +
       '<canvas id="f-tile" class="ftile" width="472" height="300" aria-hidden="true"></canvas>' +
       `<div class="ftarget"><span id="f-target">${label}</span><b id="f-label"></b></div>` + scope +
       `<div class="finishes">${FINISHES.map((k) => `<button data-finish="${k}" aria-pressed="${k === preset}" title="${FINISH_TIPS[k]}">${finishName(k)}</button>`).join('')}</div>` +
@@ -662,8 +670,9 @@ export function initUI(app, actions, version) {
       (!f.carbon ? '' : `<div class="seg"><button data-weave="0" aria-pressed="${!f.carbon.weave}" title="Woven strands, stepping diagonally">Twill</button><button data-weave="1" aria-pressed="${!!f.carbon.weave}" title="Short chips pressed together, lying every way">Forged</button></div>` +
         slider('fn-c-size', ...CARBON_SIZE, f.carbon.size, 'Size', 'How wide a strand is, in pixels of the sheet', 0.5) + slider('fn-c-contrast', 0, 100, f.carbon.contrast, 'Contrast', 'How differently the strands shine') + slider('fn-c-show', 0, 100, f.carbon.show, 'Show in paint', areas ? NOT_PAINT : 'Shades the weave into the paint too, so it shows in the shade. For bare carbon: near-black paint, and a little of this', 1, areas) +
         (f.carbon.weave ? '' : `<label class="switch" title="On: the weave runs on from panel to panel over their linked edges. Off: each panel looks like a piece of its own.">Weave across panels<input id="fn-c-across" type="checkbox"${f.carbon.across ? ' checked' : ''}></label>`)) +
+      (!pattern ? '' : '<hr class="rule"><div class="sub">Pattern</div>' + (app.picking ? '' : choosePanels(pattern)) + patternKinds(pattern) + shineFade(pattern) + patternSliders(pattern)) +
       // where it shows on the car, at the bottom so the finishes stay put
-      (areas && layer && held.length === many ? '<hr class="rule"><div class="sub">Place</div>' + onCarHtml(held, layer, lone && layer.type === 'image' ? partsBtn() : '') : '');
+      (areas && layer && held.length === many && !app.picking ? '<hr class="rule"><div class="sub">Place</div>' + (onPanels ? `<div class="acts">${trimButtons(layer)}${trimClear(held.find((x) => trimCount(x)) || layer)}</div>` : onCarHtml(held, layer, lone && layer.type === 'image' ? partsBtn() : '')) : '');
   }
 
   // ---------- Map mode's two panels ----------
@@ -1309,7 +1318,7 @@ export function initUI(app, actions, version) {
   // sets, whose finds come in as shapes. search(query) → { ids, capped, draw(ids) };
   // fetchIcon(find) → the shape made from one.
   // shapesOnly: pictures are left out (a shape is being drawn, and only shapes can join it)
-  // specOnly: opened on the Spec tab, where only a thing's outline counts: no colours to set, and no patterns yet
+  // specOnly: opened on the Spec tab, where only a thing's outline counts: no colours to set
   // kits: logo kits (js/logos.js), all under Logos; kitFont(kit) puts a kit's font on the page for its preview
   async function library(lib, { remove, search, fetchIcon, flags, patternPicture, shapesOnly = false, specOnly = false, kits = [], kitFont = () => {} }) {
     let tab = shapesOnly ? (lib.shapes.length ? 'shapes' : 'search') : lib.logos.length ? 'logos' : lib.shapes.length ? 'shapes' : 'search', picked = null;
@@ -1378,7 +1387,7 @@ export function initUI(app, actions, version) {
     const show = () => { if (tab === 'search' && $('lib-found')) { $('lib-only').innerHTML = filters(); $('lib-found').innerHTML = results(); } };
     const draw = () => {
       const sets = shapesOnly ? [] : lib.sets || []; // several layers saved as one: not something a shape can be drawn from
-      const tabs = [['logos', `Your pictures${lib.logos.length ? ' · ' + lib.logos.length : ''}`], ['shapes', `Your shapes${lib.shapes.length + sets.length ? ' · ' + (lib.shapes.length + sets.length) : ''}`], ...(shapesOnly || specOnly ? [] : [['patterns', 'Patterns']]), ['search', 'Search icons'], ...(shapesOnly ? [] : [['flags', 'Flags']]), ...(shapesOnly || !kits.length ? [] : [['kits', 'Logos']])].filter(([k]) => !shapesOnly || k !== 'logos');
+      const tabs = [['logos', `Your pictures${lib.logos.length ? ' · ' + lib.logos.length : ''}`], ['shapes', `Your shapes${lib.shapes.length + sets.length ? ' · ' + (lib.shapes.length + sets.length) : ''}`], ...(shapesOnly ? [] : [['patterns', 'Patterns']]), ['search', 'Search icons'], ...(shapesOnly ? [] : [['flags', 'Flags']]), ...(shapesOnly || !kits.length ? [] : [['kits', 'Logos']])].filter(([k]) => !shapesOnly || k !== 'logos');
       const side = tab === 'logos' ? '<button type="button" class="btn" data-lib="file:">Picture from a file…</button>'
         : tab === 'shapes' ? (shapesOnly ? '' : '<button type="button" class="btn main" data-lib="draw:" title="A blank page and the drawing tools: what you draw is saved here as one shape">Draw a shape</button>') +
           `<button type="button" class="btn" data-lib="shapefile:" title="What the file fills becomes a shape: it takes a colour and works as a stamp or a repeat's shape">Shape from an SVG file…</button>` : '';
