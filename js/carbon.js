@@ -4,7 +4,9 @@
 // in the spec map for which way a strand runs; this stands in for it.
 // Every panel is a piece of its own: the weave follows how the panels meet on
 // the car, turned a little by a different amount on each, and twins are mirror
-// images. No canvas here, so it runs under node --test.
+// images. With Weave across panels on, it is not turned: it runs on over linked
+// edges as well as it can without being bent.
+// No canvas here, so it runs under node --test.
 
 import { laidOut } from './patterns.js';
 import { placedAt } from './patternfit.js';
@@ -96,11 +98,12 @@ export function carbonPlaces(laid) {
   return out;
 }
 const after = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]]; // n first, then m
+const acrossPanels = (p) => p.across === 1 && p.weave !== 1; // forged lies every way as it is: it has no such choice
 // The weave in a box of the sheet → { v, e }, a value a pixel. laid: the car's
 // panels side by side (see patternfit.js layPanels), or null: straight across.
 export function weaveIn(p, x0, y0, w, h, laid = null) {
   const { N, fine, v, e } = tileOf(p.weave === 1 ? 1 : 0, Math.max(1, Math.round(p.scale * 2) / 2)), V = new Uint8Array(w * h), E = new Uint8Array(w * h);
-  const on = laid && nearest(laid), flat = [1, 0, 0, 1, 0, 0], at = laid && carbonPlaces(laid), ms = laid ? [flat, ...laid.ids.map(id => at.get(id))] : [flat];
+  const on = laid && nearest(laid), flat = [1, 0, 0, 1, 0, 0], at = laid && (acrossPanels(p) ? placedAt(laid, { size: 100, turn: 0, dx: 0, dy: 0 }) : carbonPlaces(laid)), ms = laid ? [flat, ...laid.ids.map(id => at.get(id))] : [flat];
   const wrap = (u) => { u %= N; return u < 0 ? u + N : u; };
   const a = new Uint16Array(w), b = new Uint16Array(w); // a row's four spots a pixel, added up: a turned strand has a soft edge
   for (let y = 0; y < h; y++) {
@@ -128,7 +131,7 @@ export function weaveIn(p, x0, y0, w, h, laid = null) {
 const sheets = new Map(); // key → { v, e }
 export function weaveOver(p, map) {
   const ids = map ? map.regions.filter(r => r.points && !r.kind).map(r => r.id).slice(0, 255) : [];
-  const { laid, n } = ids.length ? laidOut(map, ids) : { laid: null, n: 0 }, key = `${p.weave}|${p.scale}|${n}`, had = sheets.get(key);
+  const { laid, n } = ids.length ? laidOut(map, ids) : { laid: null, n: 0 }, key = `${p.weave}|${p.scale}|${acrossPanels(p)}|${n}`, had = sheets.get(key);
   if (had) { sheets.delete(key); sheets.set(key, had); return had; }
   if (sheets.size > 2) sheets.delete(sheets.keys().next().value); // 8 MB each
   const made = weaveIn(p, 0, 0, SIZE, SIZE, laid);

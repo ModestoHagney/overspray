@@ -67,7 +67,7 @@ test('a finish has carbon or sparkle, reads back as written, and is named by its
 });
 
 test('carbon is kept when the livery is saved, on a layer, the base coat and a colour', async () => {
-  const d = createDoc(), l = createFillLayer('#ff0000'), w = writeFinish({ met: 0, rough: 51, clear: 0, carbon: { weave: 1, size: 5, contrast: 60, show: 20 } });
+  const d = createDoc(), l = createFillLayer('#ff0000'), w = writeFinish({ met: 0, rough: 51, clear: 0, carbon: { weave: 1, size: 5, contrast: 60, show: 20, across: 1 } });
   l.finishOwn = true; l.material = d.baseMaterial = w.material; l.matParams = w.params; d.baseMatParams = w.params;
   d.layers.push(l); d.finishRules = [{ color: '#00ff00', ...w }];
   const back = await deserializeDoc(JSON.parse(JSON.stringify(serializeDoc(d))));
@@ -86,4 +86,24 @@ test('a weave wider than there is now comes down to the widest', () => {
   assert.equal(resolveParams('carbon', { scale: 14 }).scale, 5);
   assert.equal(readFinish('carbon', { scale: 14 }).carbon.size, 5);
   assert.equal(writeFinish({ met: 0, rough: 51, clear: 0, carbon: { ...CARBON, size: 0 } }).params.scale, 1);
+});
+
+test('Weave across panels: twill runs on over a linked edge, and without it does not', () => {
+  // (the join is half way through a strand, not on the line between two)
+  // b lies a quarter turn round from a: a's right edge is b's top edge
+  const box = (x, y, w, h) => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
+  const region = (id, x, y, w, h) => ({ id, name: id, x, y, w, h, points: box(x, y, w, h) });
+  const map = parseRegionMap({ format: 'overspray-regions/1', car: 't', regions: [region('a', 96, 96, 486, 240), region('b', 800, 600, 240, 240)],
+    links: [{ a: { region: 'a', from: { x: 582, y: 96 }, to: { x: 582, y: 336 } }, b: { region: 'b', from: { x: 1040, y: 600 }, to: { x: 800, y: 600 } } }] });
+  const laid = layPanels(map, ['a', 'b']);
+  const same = (over) => {
+    const q = p({ scale: 12, ...over }), A = weaveIn(q, 581, 96, 1, 240, laid).v, B = weaveIn(q, 800, 600, 240, 1, laid).v;
+    let n = 0;
+    for (let i = 0; i < 240; i++) if ((A[i] > 127) === (B[239 - i] > 127)) n++;
+    return n;
+  };
+  assert.ok(same({ across: 1 }) > 170, `${same({ across: 1 })} of 240`); // a strand's own edge can fall on the join: not all of them
+  assert.ok(same({ across: 0 }) < 170, `${same({ across: 0 })} of 240`);
+  const f = (across) => weaveIn(p({ weave: 1, scale: 4, across }), 100, 100, 60, 60, laid).v;
+  assert.deepEqual(f(1), f(0)); // forged takes no notice
 });

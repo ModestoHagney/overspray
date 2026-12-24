@@ -26,10 +26,10 @@ export const MATERIALS = {
   velvet:   { label: 'Velvet',   met: 204, rough: 255, clear: 0 },
   flake:    { label: 'Flake',    met: 160, rough: 45,  clear: 0, tex: 'flake', density: 18, contrast: 100 },
   glitter:  { label: 'Glitter',  met: 170, rough: 60,  clear: 0, tex: 'glitter', density: 30, scale: 4, contrast: 100 },
-  // a weave over the finish (see carbon.js): weave 0 twill, 1 forged; scale how wide a strand is; show how much of it is in the paint too
-  carbon:   { label: 'Carbon',   met: 0,   rough: 0,   clear: 0, tex: 'carbon', weave: 0, scale: 2, contrast: 45, show: 0 },
+  // a weave over the finish (see carbon.js): weave 0 twill, 1 forged; scale how wide a strand is; show how much of it is in the paint too; across 1: twill runs on from panel to panel
+  carbon:   { label: 'Carbon',   met: 0,   rough: 0,   clear: 0, tex: 'carbon', weave: 0, scale: 2, contrast: 45, show: 0, across: 0 },
 };
-const SPARKLE_KNOBS = ['density', 'scale', 'contrast', 'weave', 'show'];
+const SPARKLE_KNOBS = ['density', 'scale', 'contrast', 'weave', 'show', 'across'];
 
 // a finish's numbers, as a new object a layer can change
 export function defaultParams(key) {
@@ -1533,7 +1533,7 @@ export function cleanFinishRules(rules) {
       const out = { color: r.color.toLowerCase(), material: r.material };
       // the finish's own numbers, when it has been tweaked or carries sparkle
       const p = {};
-      for (const k of ['met', 'rough', 'clear', 'density', 'scale', 'contrast', 'bright', 'weave', 'show']) if (r.params && Number.isFinite(r.params[k])) p[k] = r.params[k];
+      for (const k of ['met', 'rough', 'clear', 'density', 'scale', 'contrast', 'bright', 'weave', 'show', 'across']) if (r.params && Number.isFinite(r.params[k])) p[k] = r.params[k];
       if (Object.keys(p).length) out.params = p;
       return out;
     })
