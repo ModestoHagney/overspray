@@ -3632,7 +3632,7 @@ async function boot() {
     pairPick: actions.pairPick, pairClose: actions.pairClose,
   });
   carGrad = initCarGradient(app, {
-    screenToDoc, docToScreen, requestDraw, say: ui.say, refreshChrome: ui.refreshChrome,
+    screenToDoc, docToScreen, requestDraw, say: ui.say, refreshChrome: ui.refreshChrome, choosePanels: actions.choosePanels,
     nextColour: (has) => nextMix(has),
     // live: while dragging; the save, undo step and paints folder follow once it is let go
     setBlocks(id, blocks, live) {

@@ -3,13 +3,13 @@
 // back, and each panel takes the stretch of the strip its car line covers
 // (map.carLines, see regions.js carLineEnds and mirror.js withCarLines).
 // Here the colours are dragged along the strip, and the car lines are made one
-// group of panels at a time: Add panels, click its panels on the sheet, Set
+// group of panels at a time: Add group, click its panels on the sheet, Set
 // direction, and two clicks place its arrow. Its bar under the strip, with the
 // same arrow on it, says where the group sits on the car. The lines belong to
 // the car's map, so every car gradient uses them.
 // A pattern's fade along the car (patterns.js layer.along) uses the same window
 // with no colours in it: the arrows are the pattern's own, and only its panels
-// can be picked.
+// can be picked (Choose panels puts it on more).
 
 import { carStops, SIZE } from '../js/engine.js';
 import { regionById, carLinesWithTwins } from '../js/regions.js';
@@ -40,6 +40,7 @@ export function initCarGradient(app, env) {
   let picking = false;  // a group's panels are being picked on the sheet
   let picked = [];      // the panels picked, by id
   let editing = -1;     // the bar whose group is open to change, or -1: a new group
+  let kept = null;      // the open group's colour, to find it again if choosing panels takes a group before it away
   let aim = null;       // Set direction: { from, to } of the arrow being placed, from null until its first click
   let sheet = null;     // on the sheet while the mouse is down: { kind: 'end' | 'pick' | 'aim', … }
   let hover = -1;       // the bar the mouse is over: its panels show on the sheet
@@ -59,12 +60,15 @@ export function initCarGradient(app, env) {
   const lines = () => (pattern() ? pattern().along.lines : (map() && map().carLines) || []);
   // the panels that can be picked: the whole car's, or the pattern's
   const mine = () => { const l = pattern(), all = pieces(map()); return l ? all.filter((r) => l.pattern.panels.includes(r.id)) : all; };
+  // Choose panels: the pattern is being put on panels, or taken off, by the sheet's own tools
+  const choosing = () => !!app.picking && !!pattern();
   const names = (ids) => ids.map((id) => (regionById(map(), id) || { name: id }).name).join(', ');
-  const state = () => JSON.stringify([layer().car, layer().along, layer().pattern && layer().pattern.panels, lines(), picking, picked, editing, aim && !!aim.from, fresh]);
+  const state = () => JSON.stringify([layer().car, layer().along, layer().pattern && layer().pattern.panels, lines(), picking, picked, editing, aim && !!aim.from, fresh, choosing()]);
   // what to do next, in the window and in the bar at the bottom
-  const step = () => (aim ? (aim.from ? 'Click where it points · Shift locks the angle' : 'Click where the arrow starts')
+  const step = () => (choosing() ? 'Click panels to put the pattern on, or take it off'
+    : aim ? (aim.from ? 'Click where it points · Shift locks the angle' : 'Click where the arrow starts')
     : picking ? (editing < 0 ? 'Click the panels that fade together' : `Click panels to add them to ${editing + 1}, or to drop them`)
-    : !map() ? 'Open a blank template first' : lines().length ? 'Drag a bar to fine-tune it. Click it to change its panels' : 'Add panels to show it on the car');
+    : !map() ? 'Open a blank template first' : lines().length ? 'Drag a bar to fine-tune it. Click it to change its panels' : 'Add group, then click panels, to show it on the car');
 
   const button = (k, label, on, title, more = '') => `<button class="btn${more}" data-cg="${k}"${on ? '' : ' disabled'} title="${title}">${label}</button>`;
   function render() {
@@ -87,9 +91,10 @@ export function initCarGradient(app, env) {
       `<div class="cg-step" role="status">${step()}</div>` +
       '<div class="cg-acts">' + (bl ? `<button class="btn" data-cg="add"${bl.length >= 12 ? ' disabled' : ''}>Add a colour</button>` : '') +
       // always the same buttons in the same places, greyed when they do nothing: none comes as a surprise
-      button('pick', aim ? 'Back to panels' : 'Add panels', !!m && (!picking || !!aim || editing >= 0), !m ? 'Open a blank template first' : aim ? 'Change which panels are picked' : 'Start the next group of panels', !lines().length && !picking ? ' cue' : '') +
-      button('aim', aim ? 'Placing arrow…' : 'Set direction', picked.length > 0, picked.length ? 'Two clicks on the sheet: where the arrow starts, and where it points' : 'Click a panel first', aim ? ' main' : '') +
-      button('done', editing >= 0 && !aim ? 'Done' : 'Cancel', picking, editing >= 0 && !aim ? 'Finished with this group' : 'Leave it as it was', ' end') + '</div>';
+      (bl ? '' : button('choose', choosing() ? 'Done choosing' : 'Choose panels', !aim, choosing() ? 'Back to the fade' : 'Which panels the pattern is on', choosing() ? ' main' : '')) +
+      button('pick', aim ? 'Back to panels' : 'Add group', !!m && !choosing() && (!picking || !!aim || editing >= 0), !m ? 'Open a blank template first' : aim ? 'Change which panels are picked' : 'Start the next group of panels', !lines().length && !picking ? ' cue' : '') +
+      button('aim', aim ? 'Placing arrow…' : 'Set direction', picked.length > 0 && !choosing(), picked.length ? 'Two clicks on the sheet: where the arrow starts, and where it points' : 'Click a panel first', aim ? ' main' : '') +
+      button('done', editing >= 0 && !aim ? 'Done' : 'Cancel', picking && !choosing(), editing >= 0 && !aim ? 'Finished with this group' : 'Leave it as it was', ' end') + '</div>';
     shown = state();
     // moved by hand and grown since: kept on screen
     if (el.style.top && el.style.top !== 'auto') el.style.top = Math.max(0, Math.min(parseFloat(el.style.top), $stage().clientHeight - el.offsetHeight)) + 'px';
@@ -103,8 +108,9 @@ export function initCarGradient(app, env) {
   function sync() {
     if (el.hidden || drag) return;
     const l = layer(); // a pattern's goes with its panel, on either tab: another layer picked, or its fade changed, and it closes
-    if (!l || app.mode === 'map' || (l.car ? app.mode !== 'paint' : app.sel !== layerId || app.picking || app.trimming)) { close(); return; }
+    if (!l || app.mode === 'map' || (l.car ? app.mode !== 'paint' : app.sel !== layerId || (app.picking && app.picking.layer !== layerId) || app.trimming)) { close(); return; }
     picked = map() ? picked.filter((id) => regionById(map(), id) && (l.car || l.pattern.panels.includes(id))) : [];
+    if (editing >= 0 && choosing()) { const at = lines().findIndex((cl) => cl.color === kept); editing = at < 0 ? lines().length : at; }
     if (editing >= lines().length) { editing = -1; picking = false; picked = []; aim = null; } // its group went with an undo
     if (editing >= 0) picked = [...lines()[editing].regions];
     if (!picked.length) aim = null;
@@ -161,6 +167,7 @@ export function initCarGradient(app, env) {
     render();
   }
   function openGroup(k) {
+    if (choosing()) return;
     if (k === editing) { idle(); return; } // clicked again: done with it
     picking = true; editing = k; picked = [...lines()[k].regions]; aim = null; fresh = -1;
     render(); requestDraw(); env.refreshChrome();
@@ -285,6 +292,7 @@ export function initCarGradient(app, env) {
     if (!t) return;
     if (t.dataset.cg === 'close') return close();
     if (t.dataset.cg === 'add') return addColour();
+    if (t.dataset.cg === 'choose') { kept = editing >= 0 ? lines()[editing].color : null; env.choosePanels(); return; }
     if (t.dataset.cg === 'pick' && aim) { aim = null; render(); requestDraw(); env.refreshChrome(); return; } // back to picking, with the same panels
     if (t.dataset.cg === 'pick') { idle(); picking = true; fresh = -1; render(); requestDraw(); env.refreshChrome(); return; }
     if (t.dataset.cg === 'aim') { aim = { from: null, to: null }; // pressed again: its first click over again
@@ -351,7 +359,7 @@ export function initCarGradient(app, env) {
     if (L.kind === 'end') { if (L.moved) env.setLines(copy(), false); return; }
     let ids;
     if (apart(L.from, L.to) < 6) { // a click puts a panel in, or takes it out again
-      if (!L.id) { if (L.off) env.say('The pattern isn\'t on that panel. Add it with Choose panels'); requestDraw(); return; }
+      if (!L.id) { if (L.off) env.say('The pattern isn\'t on that panel. Choose panels puts it there'); requestDraw(); return; }
       ids = picked.includes(L.id) ? picked.filter((id) => id !== L.id) : [...picked, L.id];
     } else { // a box: the panels whose middle is inside it join
       const x0 = Math.min(L.from.x, L.to.x), x1 = Math.max(L.from.x, L.to.x), y0 = Math.min(L.from.y, L.to.y), y1 = Math.max(L.from.y, L.to.y);
@@ -361,7 +369,7 @@ export function initCarGradient(app, env) {
     setPicked(ids);
   }
   function key(e) {
-    if (el.hidden) return false;
+    if (el.hidden || choosing()) return false;
     if (picking && picked.length && (e.key === 'Delete' || e.key === 'Backspace')) { if (editing >= 0) takeOff(editing); else setPicked([]); return true; }
     if (e.key === 'Enter' && picking && editing >= 0 && !aim) { idle(); return true; }
     if (e.key !== 'Escape' || !(picking || aim)) return false;
@@ -399,7 +407,7 @@ export function initCarGradient(app, env) {
     ctx.save();
     const twinArrow = (cl) => { ctx.setLineDash([6, 4]); arrow(cl, cl.color || accent, 1.5); ctx.setLineDash([]); };
     const mineIs = (ls[editing] && ls[editing].color) || lineColour(ls); // the open group's colour, or the one the new group will have
-    if (picking) {
+    if (choosing()) { /* the arrows alone: the panels are the sheet's own to show */ } else if (picking) {
       for (const cl of ls) for (const id of cl.regions) tint(regionById(m, id), cl.color || accent, 0.3, 1.5);
       twins.forEach(twin);
       for (const r of mine()) {
@@ -445,8 +453,8 @@ export function initCarGradient(app, env) {
     open, close, sync, key, drawOverlay, pattern,
     isOpen: () => !el.hidden,
     // the sheet is this window's while a group is open, and for a press on the end of an arrow (holds)
-    drawing: () => !el.hidden && (picking || !!aim || !!sheet),
-    holds: (s) => !el.hidden && !!endAt(s),
+    drawing: () => !el.hidden && !choosing() && (picking || !!aim || !!sheet),
+    holds: (s) => !el.hidden && !choosing() && !!endAt(s),
     step: () => (el.hidden ? '' : step()),
     down, move, up: upSheet,
   };
