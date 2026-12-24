@@ -736,10 +736,12 @@ export function linkLength(map, link) {
 // The same link on the other side of the car: each side carried to its
 // panel's twin (or, for a panel with no twin, across its own centreline) and
 // landed on that panel's edge. Null when a side's panel has neither, or when
-// the result is already in the map (a link that spans the centreline is its
-// own twin).
+// the result is already in the map, or is the link itself: a whole edge across
+// the centreline is its own twin. An outline is never drawn quite even, so that
+// one lands a few px off, more on a long edge: a tenth of its length is let by.
 export function twinLink(map, link) {
   const out = carriedLink(map, link);
+  if (out && sameLink(link, out, Math.max(2, Math.min(30, linkLength(map, link) * 0.1)))) return null;
   return out && !(map.links || []).some(l => sameLink(l, out, 2)) ? out : null;
 }
 // every link that has no twin yet but could have one now (after a pairing or a

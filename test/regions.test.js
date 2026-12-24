@@ -827,3 +827,17 @@ test('renameRegion repoints a layer set to Continue across edges from that panel
   renameRegion(map, regionById(map, 'door_l'), 'Driver Door', layers);
   assert.deepEqual(layers.map(l => l.continues), ['driver_door', 'door_r', undefined]);
 });
+
+test('a whole edge across the centreline gets no second link over it, even when its outline is a little uneven; half of it still gets its twin', () => {
+  const pts = (...q) => q.map(([x, y]) => ({ x, y })), center = (y) => ({ a: { x: 400, y }, b: { x: 600, y } });
+  const map = { regions: [
+    { id: 'hood', name: 'hood', x: 400, y: 400, w: 200, h: 200, points: pts([400, 400], [600, 404], [600, 600], [400, 600]), center: center(600) },
+    { id: 'nose', name: 'nose', x: 400, y: 100, w: 200, h: 100, points: pts([400, 100], [600, 100], [600, 200], [400, 200]), center: center(100) },
+  ], links: [] };
+  const link = (x) => ({ a: { region: 'hood', from: { x: 400, y: 400 }, to: { x, y: 400 + (x - 400) / 50 } }, b: { region: 'nose', from: { x: 400, y: 200 }, to: { x, y: 200 } } });
+  assert.equal(twinLink(map, link(600)), null);
+  map.links = [link(600)];
+  assert.deepEqual(addTwins(map), []);
+  map.links = [link(500)];
+  assert.equal(addTwins(map).length, 1);
+});
