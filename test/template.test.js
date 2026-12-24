@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 globalThis.document = {
   createElement: () => ({ width: 0, height: 0, getContext: () => null }),
 };
-const { templateRegions } = await import('../js/template.js');
+const { templateRegions, templatesNamed } = await import('../js/template.js');
 const { NAME_PLATE_RE, HEADLIGHT_RE } = await import('../js/psd.js');
 
 const square = (x, y, s = 100) => [{ x, y }, { x: x + s, y }, { x: x + s, y: y + s }, { x, y: y + s }];
@@ -51,4 +51,12 @@ test('name plates: the names kits give them, and not the names near them', () =>
 test('headlight tape: only the crosses, not the tape other kits have on the body', () => {
   assert.ok(HEADLIGHT_RE.test('X tape'));
   for (const name of ['Tape', 'Tape Color', 'Hoodpin Tape', 'Spoiler Tape', 'Headlight Blackout']) assert.ok(!HEADLIGHT_RE.test(name), name);
+});
+
+test('a shared map finds its template by name, whatever the case, spaces or ending', () => {
+  const files = ['Hyundai Veloster N.psd', 'Pro2 Stadium Truck.psd', 'pro2 stadium truck.PSD', 'Hyundai Elantra N.psd'].map((name) => ({ name }));
+  assert.deepEqual(templatesNamed('Hyundai Veloster N', files).map((f) => f.name), ['Hyundai Veloster N.psd']);
+  assert.equal(templatesNamed('Pro2 Stadium Truck', files).length, 2);
+  assert.deepEqual(templatesNamed('Hyundai Veloster', files), []);
+  assert.deepEqual(templatesNamed('', files), []);
 });

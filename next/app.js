@@ -18,7 +18,7 @@ import * as persist from '../js/persist.js';
 import { pack, unpack, tidy } from '../js/history.js';
 import { readKit, kitLayers } from '../js/logos.js';
 import { moveIn, leftBehind, withoutItems, textSum, libraryFile, readLibraryFile } from '../js/library.js';
-import { loadTemplate } from '../js/template.js';
+import { loadTemplate, templatesNamed } from '../js/template.js';
 import { psdToLayers, xcfToLayers } from '../js/psd.js';
 import { saveToIracing, nextLivePart, paintFilenames, validCustid, exportPaintCanvas, paintsDir, carFolders, isPaintsFolder, matchCar, templateTarget } from '../js/iracing.js';
 import { initUI } from './ui.js';
@@ -87,13 +87,18 @@ export const app = {
   fmore: [],                          // more targets picked with Ctrl or Shift: a change to ftarget's finish goes on them too
   finishKind: 'matte',                // the finish a newly drawn area starts with
   // the shared map library's admin, if signed in: { key, login }; asked for
-  // only when the page is opened with ?admin, so nobody else sees it
+  // only on the review page, so nobody else sees it
   admin: null,
-  adminAsk: /[?&]admin\b/.test(location.search),
+  // opened with ?review (or ?admin, as it was): nothing but the shared maps waiting for review.
+  // No livery is open there, and nothing on it is saved to this browser
+  reviewPage: /[?&](review|admin)\b/.test(location.search),
+  reviews: null,                      // the review page's list (see maplib.openReviews); null until GitHub answers
+  reviewsErr: '',
+  reviewBusy: false,                  // one of them is being opened
+  templatesDir: '',                   // the name of the folder their templates come from
   // making exclusion zones: only when the page is opened with ?zones, so nobody makes one by accident
   zonesAsk: /[?&]zones\b/.test(location.search),
-  // a shared map being reviewed: { pr, prev (this livery's own map, put
-  // back after), old, next (the maps; old is null for a new car), text, side }
+  // the shared map being reviewed: { pr, old, next (the maps; old is null for a new car), text, side }, or { pr, zone: true }
   review: null,
 };
 let ui = null, tools = null, mapTools = null, carGrad = null;
@@ -371,7 +376,7 @@ function draw() {
     ctx.closePath();
   };
   if (app.mode === 'map') {
-    if (mapTools) mapTools.drawOverlay(ctx, getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#1f5fe0');
+    if (mapTools && !(app.review && app.review.zone)) mapTools.drawOverlay(ctx, getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#1f5fe0');
     $('zoom-readout').textContent = Math.round(app.view.zoom * 100) + '%';
     $('empty').hidden = !!(doc.template || doc.layers.length);
     return;
@@ -632,7 +637,7 @@ async function runSave() {
   // while the pairing list is open, the guide on the car (pink panels) is only for looking: not saved, not an undo step
   // ponytail: a guide that was on before pairing is left out too while it is open; C puts it back after a reload
   const data = serializeDoc(pairGuide === null ? app.doc : { ...app.doc, layers: app.doc.layers.filter(l => l !== guideLayer(app.doc)) });
-  if (app.workshop) { capture(data); return; } // a shape being drawn: it has undo steps, but it is never saved as the livery nor sent to the car
+  if (app.workshop || app.reviewPage) { capture(data); return; } // a shape being drawn: it has undo steps, but it is never saved as the livery nor sent to the car
   const json = JSON.stringify(data); // stringify before capture, which is free to intern
   capture(data);
   if (!app.projectId && (app.doc.layers.length || app.doc.template)) { // something in it: kept from now on
@@ -732,7 +737,7 @@ const liveSoon = () => {
 };
 async function liveTick(attempt = 0) {
   clearTimeout(liveRetry);
-  if (!app.live || app.workshop) return; // a shape being drawn is not the livery
+  if (!app.live || app.workshop || app.reviewPage) return; // a shape being drawn is not the livery
   if (liveBusy) { liveAgain = true; return; }
   const part = app.mode === 'finish' && liveWants.spec ? 'spec' : nextLivePart(liveWants);
   if (!part) return;
@@ -876,7 +881,6 @@ const safeName = () => (app.doc.name || 'livery').replace(/[^\w.-]+/g, '_');
 
 // → false (and nothing changes) when another tab has that livery open
 async function setDoc(doc, projectId) {
-  if (app.review) await actions.reviewStop(); // a review is of the livery it started on: that one gets its own map back first
   await flush();
   if (projectId && !await claim(projectId)) return false;
   if (!projectId) { if (letGo) letGo(); letGo = heldId = null; }
@@ -1211,6 +1215,17 @@ async function endShape(keep) {
   if (item) ui.say(`${item.name} is in Your shapes`);
 }
 
+// the template file a map under review goes on: the one it is named after, or else picked by hand, nearest names first
+// ponytail: a pick is not remembered; keep it by car if some template never matches
+async function reviewTemplate(name, files) {
+  const same = templatesNamed(name, files);
+  if (same.length === 1) return same[0];
+  if (!files.length) { ui.say('There are no templates (PSD files) in that folder. Unzip them first', true); return null; }
+  const from = same.length ? same : files, score = new Map(matchCar(name, from.map(f => f.name)).ranked.map(x => [x.folder, x.score]));
+  const list = from.slice().sort((a, b) => score.get(b.name) - score.get(a.name) || a.name.localeCompare(b.name));
+  const pick = await ui.pickList({ title: `Which template is ${name}?`, empty: '', items: list.map((f, i) => ({ id: String(i), name: f.name })) });
+  return pick === null ? null : list[+pick];
+}
 let sendingMap = false; // Share map, on its way to Review
 // presses of C, 1, 2 and 3 take turns: each sees the guide as the one before left it
 let guideQueue = Promise.resolve();
@@ -1910,40 +1925,60 @@ const actions = {
       app.admin = { key, login: await maplib.signIn(key) };
       persist.saveSetting('mapsKey', key).catch(() => {});
       ui.say(`Signed in as ${app.admin.login}`);
-    } catch (err) { ui.say('Could not sign in: ' + err.message, true); }
-    ui.refresh();
+    } catch (err) { ui.say('Could not sign in: ' + err.message, true); return; }
+    await actions.loadReviews();
   },
+  folders: () => persist.fsSupported(), // whether this browser can read a folder
   adminSignOut() {
     app.admin = null;
+    app.reviews = null;
     persist.saveSetting('mapsKey', null).catch(() => {});
     ui.refresh();
   },
-  async reviewMaps() {
-    if (!app.admin) return actions.adminSignIn();
-    let list;
-    ui.say('Looking for maps to review…');
-    try { list = await maplib.openReviews(app.admin.key); } catch (err) { ui.say('Could not reach GitHub: ' + err.message, true); return; }
-    const num = await ui.pickList({ title: 'Maps waiting for review', empty: 'Nothing waiting for review.',
-      items: list.map(pr => ({ id: String(pr.number), name: pr.file.replace(/^cars\/|\.json$/g, '').replace(/^zones\/(.+)\/(.+)$/, '$2 (exclusion zone, $1)'), note: `#${pr.number} by ${pr.by}` })) });
-    const pr = list.find(x => String(x.number) === num);
-    if (!pr) return;
+  // the review page, in a tab of its own
+  reviewMaps() { window.open(location.pathname + '?review', '_blank', 'noopener'); },
+  async loadReviews() {
+    app.reviews = null; app.reviewsErr = '';
+    ui.refresh();
+    if (!app.admin) return;
+    try { app.reviews = await maplib.openReviews(app.admin.key); } catch (err) { app.reviewsErr = err.message; }
+    ui.refresh();
+  },
+  async pickTemplates() {
+    try { app.templatesDir = (await persist.pickTemplatesFolder()).name; } catch { return; } // cancelled
+    ui.refresh();
+  },
+  // one from the list: its own template is found and opened, with the map on it
+  async reviewOpen(num) {
+    const pr = (app.reviews || []).find(x => x.number === num);
+    if (!pr || app.reviewBusy) return;
+    app.reviewBusy = true;
     try {
-      const { next, now } = await maplib.reviewMaps(app.admin.key, pr);
-      if (pr.file.startsWith('zones/')) { // an exclusion zone: shown over the sheet, to merge or reject as it is
-        const z = maplib.parseZone(next);
-        app.review = { pr, zone: true, prev: app.doc.regionMap, prevZone: app.zone, side: 'new' };
-        app.zone = { league: z.league, file: maplib.carFile(pr.file).split('/').pop(), path: zonePath(z.zones), zones: z.zones, on: true, for: zoneCar() };
-        actions.redraw();
-        return;
-      }
-      const prev = app.doc.regionMap;
-      const map = await actions.loadMapText(next);
-      if (!map) return;
+      const dir = await persist.getTemplatesFolder({ ask: true }); // first, while the click still counts
+      if (!dir) { ui.say('Choose your templates folder first, and allow Overspray to read it'); return; }
+      ui.say('Opening the map…');
+      const [{ next, now }, files] = await Promise.all([maplib.reviewMaps(app.admin.key, pr), persist.listTemplates(dir)]);
+      const zone = pr.file.startsWith('zones/') ? maplib.parseZone(next) : null, carFile = maplib.carFile(pr.file).split('/').pop();
+      const text = zone ? await maplib.carMap(app.admin.key, carFile) : next; // a zone does not name its template: the car's shared map does
+      if (text && text.length > MAP_FILE_MAX) throw new Error('the file is too big for a map');
+      const map = text ? parseRegionMap(JSON.parse(text)) : null, name = map ? map.car : carFile.replace(/\.json$/, '');
+      const file = await reviewTemplate(name, files);
+      if (!file) return;
+      const t = await loadTemplate(await file.getFile(), null), doc = newDoc();
+      doc.template = t.template;
+      doc.regionMap = map || t.regionMap;
       let old = null;
-      try { old = now && parseRegionMap(JSON.parse(now)); } catch { /* an unreadable old map: nothing to compare */ }
-      app.review = { pr, prev, old, next: map, text: JSON.stringify(map), side: 'new' };
+      if (!zone) try { old = now && parseRegionMap(JSON.parse(now)); } catch { /* an unreadable old map: nothing to compare */ }
+      await setDoc(doc, null);
+      app.review = zone ? { pr, zone: true, side: 'new' } : { pr, old, next: map, text: JSON.stringify(map), side: 'new' };
+      if (zone) app.zone = { league: zone.league, file: carFile, path: zonePath(zone.zones), zones: zone.zones, on: true, for: zoneCar() }; // over the sheet, to merge or reject as it is
+      actions.setMode('map');
       ui.refresh();
-    } catch (err) { ui.say('Could not load that pull request: ' + err.message, true); }
+      const fit = mapFit(t.regionMap, map);
+      if (fit !== null && fit < FIT_OK) ui.say(misfit(fit, 'This map'), true);
+      else ui.say('Opened on ' + file.name);
+    } catch (err) { ui.say('Could not open that map: ' + err.message, true); }
+    finally { app.reviewBusy = false; }
   },
   // Old / New: which map is on the sheet (and on the car, with the guide on).
   // Fixes go on New; Old is only for looking at.
@@ -1982,16 +2017,12 @@ const actions = {
     } catch (err) { ui.say('Could not close it: ' + err.message, true); }
     r.busy = false; ui.refresh();
   },
-  // back to this livery's own map
+  // back to the list
   async reviewStop() {
-    const r = app.review;
-    if (!r) return;
-    app.review = null;
-    app.doc.regionMap = r.prev;
-    if (r.zone) app.zone = r.prevZone;
-    app.piece = null;
-    await actions.mapChanged();
-    ui.refresh();
+    if (!app.review) return;
+    app.review = null; app.zone = null;
+    await setDoc(newDoc(), null);
+    await actions.loadReviews();
   },
 
   // Flip: the selection turns over, left to right or top to bottom
@@ -3448,7 +3479,7 @@ $('stage').addEventListener('dragover', (e) => e.preventDefault());
 $('stage').addEventListener('drop', (e) => {
   e.preventDefault();
   const f = e.dataTransfer.files[0];
-  if (!f) return;
+  if (!f || app.reviewPage) return;
   // a kit's PSD or GIMP file is a template; any other picture dropped on the sheet is a logo
   if (/\.overspray$/i.test(f.name)) actions.openLiveryFile(f);
   else if (/\.(psd|xcf)$/i.test(f.name)) actions.loadTemplateFile(f);
@@ -3523,7 +3554,7 @@ function offerNotes(newHere) {
   else $('btn-news').hidden = !$('btn-update').hidden; // one or the other: Update now leads to the notes too
 }
 function saveView() {
-  if (!ui) return;
+  if (!ui || app.reviewPage) return;
   const view = aside ? aside.view : app.view; // drawing a shape: the livery's view, not the shape window's
   try { localStorage.setItem(VIEW_KEY, JSON.stringify({ show: app.show, mapShow: app.mapShow, view, panels: ui.layout() })); } catch { /* not kept this time */ }
 }
@@ -3560,7 +3591,8 @@ async function boot() {
   app.custid = (await within(persist.loadSetting('custid')).catch(() => '')) || '';
   const mapsKey = await within(persist.loadSetting('mapsKey')).catch(() => null);
   if (mapsKey) app.admin = { key: mapsKey, login: '' }; // checked by GitHub on its first use
-  app.live = !!(await within(persist.loadSetting('liveSync')).catch(() => false)) && persist.fsSupported();
+  if (app.reviewPage) { document.body.classList.add('reviewpage'); app.templatesDir = ((await within(persist.getTemplatesFolder()).catch(() => null)) || {}).name || ''; }
+  else app.live = !!(await within(persist.loadSetting('liveSync')).catch(() => false)) && persist.fsSupported();
   if (app.live) {
     // After a reload the browser wants a click before it lets the page write
     // to the folder again. Say so on the button, instead of looking live and
@@ -3574,7 +3606,7 @@ async function boot() {
   }
   let busy = false; // the last livery is open in another tab: this one starts a new livery
   splashSay('Loading your livery…');
-  try {
+  if (!app.reviewPage) try {
     let id = null;
     try { id = sessionStorage.getItem(TAB_KEY); } catch { /* blocked: the last one saved */ }
     id = id || (await within(persist.loadSetting('next-project')).catch(() => null)) || null;
@@ -3712,6 +3744,7 @@ async function boot() {
   resetHistory();
   ui.refresh();
   requestDraw();
+  if (app.reviewPage) { $('splash').remove(); await actions.loadReviews(); return; }
   const left = await checkOldCopy().catch(() => null); // not readable now: tried again next time
   $('splash').remove();
   if (left) await settleOldCopy(left);

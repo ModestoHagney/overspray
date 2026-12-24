@@ -114,6 +114,12 @@ export async function reviewMaps(key, pr) {
   return { next, now: cur ? await text(cur.download_url) : null };
 }
 
+// a car's shared map, as text, or null when it has none
+export async function carMap(key, file) {
+  const cur = await gh(`/contents/cars/${file}?ref=main`, key);
+  return cur ? text(cur.download_url) : null;
+}
+
 // merge it; then, when the admin changed the map, write their fixes on top.
 // A copy the browser named "car (1).json" goes over the car's own file instead.
 // Merged already (a second try after the fixes failed to save): only the fixes are written.
