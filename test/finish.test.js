@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 globalThis.document = {
   createElement: () => ({ width: 0, height: 0, getContext: () => null }),
 };
-const { finishSpec, baseSpec, layerColour, withFinishes, setRule, clearRule, finishList, ruleFor, readFinish, writeFinish, finishLabel, presetOf, SPARKLE, oneSparkle, liverySparkle } = await import('../js/finish.js');
+const { finishSpec, baseSpec, layerColour, withFinishes, setRule, clearRule, finishList, ruleFor, readFinish, writeFinish, finishLabel, presetOf, SPARKLE, asArea, isArea, oneSparkle, liverySparkle } = await import('../js/finish.js');
 const finishOf = (doc, layer) => finishSpec(doc, layer).material;
 const baseFinish = (doc) => baseSpec(doc).material;
 const { createDoc, createFillLayer, serializeDoc, deserializeDoc, cleanFinishRules } = await import('../js/engine.js');
@@ -207,4 +207,21 @@ test('a Gloss base coat with its sliders moved passes its numbers on, with no la
   assert.equal(shown.baseMaterial, 'gloss');
   assert.deepEqual(shown.baseMatParams, { met: 0, rough: 20, clear: 255 });
   assert.equal(d.baseMatParams, null, 'the doc itself is left as it is');
+});
+
+test('text made an area keeps its words, stays out of the colours, and comes back an area', async () => {
+  const d = doc();
+  const text = asArea({ ...createFillLayer('#00ff00'), name: 'Sponsor' }, 'chrome');
+  d.layers.push(text);
+  assert.ok(isArea(text));
+  assert.equal(finishOf(d, text), 'chrome');
+  setRule(d, '#00ff00', 'matte'); // a rule for its colour leaves it alone
+  assert.equal(finishOf(d, text), 'chrome');
+  const list = finishList(d);
+  assert.ok(!list.some(o => o.colour === '#00ff00'));
+  assert.deepEqual(list.filter(o => o.kind === 'area').map(o => o.name), ['Sponsor']);
+  d.layers = [text];
+  const back = (await deserializeDoc(JSON.parse(JSON.stringify(serializeDoc(d))))).layers[0];
+  assert.ok(isArea(back) && back.finishOwn);
+  assert.equal(back.material, 'chrome');
 });

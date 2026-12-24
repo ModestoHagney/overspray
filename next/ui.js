@@ -108,6 +108,8 @@ const FINISH_TOOLS = [
   ['hand', 'Hand (H)'],
   ['pen', 'Draw an area (P)'],
   ['shape', 'Area from a shape (U)'],
+  ['text', 'Text in the shine (T)'],
+  ['image', 'Library: logos, pictures and shapes in the shine'],
   ['piece', 'A whole panel (G). Panels you click share an area. Pick it again for a new one'],
 ];
 // tools and Properties controls that need the template's panels: greyed out without one
@@ -128,11 +130,12 @@ const WEIGHT_NAMES = { 100: 'Thin', 200: 'Extra light', 300: 'Light', 400: 'Regu
 // A slider as one bar that fills up: its name inside on the left, its value
 // on the right. Dragged anywhere along it (Shift: slowly), or clicked to type.
 // The range input underneath holds the value and is what the panels listen to;
-// it still takes the arrow keys.
-const slider = (id, min, max, v, label, title = '', step = 1) => {
+// it still takes the arrow keys. off: greyed out.
+const slider = (id, min, max, v, label, title = '', step = 1, off = false) => {
+  const dis = off ? ' disabled' : '';
   const n = Math.round(v / step) * step;
-  return `<div class="fillbar" style="--p:${((n - min) / (max - min)) * 100}%"${title ? ` title="${title}"` : ''}><input id="${id}" type="range" min="${min}" max="${max}" step="${step}" value="${n}" aria-label="${label}">` +
-    `<span class="bname">${label}</span><input class="nbox" data-for="${id}" type="number" min="${min}" max="${max}" step="${step}" value="${n}" aria-label="${label}: exact value" tabindex="-1"></div>`;
+  return `<div class="fillbar" style="--p:${((n - min) / (max - min)) * 100}%"${title ? ` title="${title}"` : ''}><input id="${id}" type="range" min="${min}" max="${max}" step="${step}" value="${n}" aria-label="${label}"${dis}>` +
+    `<span class="bname">${label}</span><input class="nbox" data-for="${id}" type="number" min="${min}" max="${max}" step="${step}" value="${n}" aria-label="${label}: exact value" tabindex="-1"${dis}></div>`;
 };
 // a picture's Curve, as far as one of its shape can bend
 const curveSlider = (l) => { const f = l.flat || l.img, m = f ? mostBend(f.naturalWidth || f.width, f.naturalHeight || f.height) : 180; return slider('f-curve', -m, m, l.curve || 0, 'Curve', 'Or pull the blue dot under it on the sheet'); };
@@ -522,22 +525,9 @@ export function initUI(app, actions, version) {
     }
     const isText = l.type === 'text', isPic = isText || l.type === 'image';
     const fx = l.fx || {};
-    // this livery's fonts first: the Google fonts added to it, the uploaded ones, the
-    // others its text uses; then the rest. Each under a heading when it has any.
-    const google = [...new Set(app.doc.googleFonts || [])], uploaded = (app.doc.customFonts || []).map((f) => f.name).filter((f) => !google.includes(f));
-    const used = [...new Set(app.doc.layers.filter((x) => x.type === 'text' && x.font).map((x) => x.font))].filter((f) => !google.includes(f) && !uploaded.includes(f));
-    const mine = [...google, ...uploaded, ...used], rest = [...new Set([...TEXT_FONTS, ...GOOGLE_FONTS])].filter((f) => !mine.includes(f));
-    for (const list of [google, uploaded, used, rest]) list.sort((a, b) => a.localeCompare(b)); // A to Z within each heading
-    const fontOpts = (list, label) => (!list.length ? '' : (mine.length ? section(label) : '') + list.map((f) => opt(f, f, f === l.font)).join(''));
-    const weights = isText ? actions.fontWeights(l.font) : [];
-    const weight = weights.length < 2 ? '' : field('Weight', `<select id="f-fontWeight">${weights.map((w) => opt(w, WEIGHT_NAMES[w], w === (l.fontWeight || 400))).join('')}</select>`);
     const lined = isText && String(l.text || '').includes('\n'); // settings that only mean something with several lines
     // the colour and name, then for text what it says and in what
-    const head = colourHead(`<input id="f-name" class="pname" type="text" value="${esc(l.name)}" title="Its name in the Layers list" aria-label="Name">`) + (!isText ? '' :
-      field('Text', `<textarea id="f-text" rows="2" spellcheck="false" title="Enter starts a new line">${esc(l.text)}</textarea>`) +
-      field('Font', `<select id="f-font">${fontOpts(google, 'Google fonts added')}${fontOpts(uploaded, 'Uploaded fonts')}${fontOpts(used, 'Used in this livery')}${fontOpts(rest, 'All fonts')}${section('Add a font')}<option class="act" value="__google">Google font by name…</option><option class="act" value="__upload">Upload a font file…</option></select>`) +
-      weight +
-      slider('f-fontSize', 40, 400, l.fontSize || 160, 'Size'));
+    const head = colourHead(`<input id="f-name" class="pname" type="text" value="${esc(l.name)}" title="Its name in the Layers list" aria-label="Name">`) + (isText ? textHtml(l) : '');
     const inPieces = Array.isArray(l.pts) && l.pts.some((q) => q.m);
     const place = l.locked ? '' : posBoxes() +
       (isPic ? slider('f-rotation', -180, 180, Math.round(l.rotation || 0), 'Turn') :
@@ -570,6 +560,22 @@ export function initUI(app, actions, version) {
       `<button class="btn" data-act="ownColours" title="Take the colour off again"${off(l.type === 'image' && l.color && !l.keepColour)}>Original colours</button>` +
       `<button class="btn full" data-act="partsOff" title="For a flat-colour picture such as a flag or logo: click the parts to leave out. It stays one picture, and they can be turned on again."${off(l.type === 'image')}>Turn off parts…</button></div>`;
     return head + fold('f-place', 'Place', place) + fold('f-look', 'Look', look) + (l.specOnly ? '' : repeatHtml(l)) + fold('f-shape', 'Shape', turnInto);
+  }
+  // what a text layer says, and in what font: in Properties, and at the top of the Finish panel for text in the shine
+  function textHtml(l) {
+    // this livery's fonts first: the Google fonts added to it, the uploaded ones, the
+    // others its text uses; then the rest. Each under a heading when it has any.
+    const google = [...new Set(app.doc.googleFonts || [])], uploaded = (app.doc.customFonts || []).map((f) => f.name).filter((f) => !google.includes(f));
+    const used = [...new Set(app.doc.layers.filter((x) => x.type === 'text' && x.font).map((x) => x.font))].filter((f) => !google.includes(f) && !uploaded.includes(f));
+    const mine = [...google, ...uploaded, ...used], rest = [...new Set([...TEXT_FONTS, ...GOOGLE_FONTS])].filter((f) => !mine.includes(f));
+    for (const list of [google, uploaded, used, rest]) list.sort((a, b) => a.localeCompare(b)); // A to Z within each heading
+    const fontOpts = (list, label) => (!list.length ? '' : (mine.length ? section(label) : '') + list.map((f) => opt(f, f, f === l.font)).join(''));
+    const weights = actions.fontWeights(l.font);
+    const weight = weights.length < 2 ? '' : field('Weight', `<select id="f-fontWeight">${weights.map((w) => opt(w, WEIGHT_NAMES[w], w === (l.fontWeight || 400))).join('')}</select>`);
+    return field('Text', `<textarea id="f-text" rows="2" spellcheck="false" title="Enter starts a new line">${esc(l.text)}</textarea>`) +
+      field('Font', `<select id="f-font">${fontOpts(google, 'Google fonts added')}${fontOpts(uploaded, 'Uploaded fonts')}${fontOpts(used, 'Used in this livery')}${fontOpts(rest, 'All fonts')}${section('Add a font')}<option class="act" value="__google">Google font by name…</option><option class="act" value="__upload">Upload a font file…</option></select>`) +
+      weight +
+      slider('f-fontSize', 40, 400, l.fontSize || 160, 'Size');
   }
   // the folds left open stay open while the panel is redrawn, and next visit
   const openFolds = new Set(['f-place']);
@@ -623,6 +629,12 @@ export function initUI(app, actions, version) {
     const now = actions.finishNow() || { material: 'gloss', params: null };
     const f = readFinish(now.material, now.params), preset = presetOf(f);
     const many = app.fmore.length + 1;
+    const areas = [t, ...app.fmore].every((x) => x.kind === 'area'), held = actions.selectedLayers();
+    // an area is not in the paint, so what shows there does nothing for it. Brightness is the
+    // whole livery's, so it stays while something painted has Sparkle too
+    const NOT_PAINT = 'This only changes the shine, so there is no paint of its own to show in';
+    const noBright = areas && !finishList(d).some((o) => o.kind !== 'area' && readFinish(o.material, o.params).sparkle);
+    const words = many === 1 && t.kind === 'area' && layer && layer.type === 'text' && app.sel === layer.id;
     const label = many > 1 ? `${many} picked` : t.kind === 'colour' ? `<span class="dot" style="background:${esc(t.colour)}"></span>Everything this colour` : t.kind === 'area' ? esc(layer ? layer.name : 'Area') : `Just ${esc(layer ? layer.name : 'this layer')}`;
     // a shape or text can be finished with its whole colour, or by itself
     const canScope = many === 1 && ((t.kind === 'colour' && t.layerId) || (t.kind === 'layer' && layer && !layer.car && layerColour(layer)));
@@ -631,19 +643,20 @@ export function initUI(app, actions, version) {
     const others = finishList(d).filter((o) => !(o.kind === t.kind && (o.kind === 'colour' ? o.colour === t.colour : o.id === t.id)));
     const same = !others.length ? '' : field('Same as', `<select id="fn-same" title="Take the finish another colour or layer has, exactly">${opt('', 'Choose…', true)}${others.map((o) =>
       opt(`${o.kind}:${o.kind === 'colour' ? o.colour : o.id}`, `${o.kind === 'colour' ? o.colour.toUpperCase() : o.name} · ${finishLabel(o.material, o.params)}`, false)).join('')}</select>`);
-    return '<canvas id="f-tile" class="ftile" width="472" height="300" aria-hidden="true"></canvas>' +
-      `<div class="ftarget">${label}<b id="f-label"></b></div>` + scope +
+    return (words ? textHtml(layer) + slider('f-outlineWidth', 0, 30, layer.outlineWidth || 0, 'Outline', 'Thickens the letters') + '<hr class="rule">' : '') +
+      '<canvas id="f-tile" class="ftile" width="472" height="300" aria-hidden="true"></canvas>' +
+      `<div class="ftarget"><span id="f-target">${label}</span><b id="f-label"></b></div>` + scope +
       `<div class="finishes">${FINISHES.map((k) => `<button data-finish="${k}" aria-pressed="${k === preset}" title="${FINISH_TIPS[k]}">${finishName(k)}</button>`).join('')}</div>` +
       same +
       slider('fn-met', 0, 255, f.met, 'Metallic') + slider('fn-rough', 0, 255, f.rough, 'Roughness') + slider('fn-clear', 0, 255, f.clear, 'Clearcoat') +
       `<div class="acts"><button class="btn" data-act="resetFinish" title="Put the three sliders back"${preset ? ' disabled' : ''}>Reset</button></div>` +
       `<label class="switch" title="Specks or chips that catch the light, over this finish">Sparkle<input id="fn-sparkle" type="checkbox"${f.sparkle ? ' checked' : ''}></label>` +
-      (!f.sparkle ? '' : slider('fn-amount', 1, 60, f.sparkle.amount, 'Amount') + slider('fn-size', 1, 12, f.sparkle.size, 'Size') + slider('fn-strength', 0, 100, f.sparkle.strength, 'Strength') + slider('fn-bright', 0, 100, f.sparkle.bright, 'Brightness', 'Each fleck also lightens the paint under it, so it shows bright even when it has nothing to mirror')) +
+      (!f.sparkle ? '' : slider('fn-amount', 1, 60, f.sparkle.amount, 'Amount') + slider('fn-size', 1, 12, f.sparkle.size, 'Size') + slider('fn-strength', 0, 100, f.sparkle.strength, 'Strength') + slider('fn-bright', 0, 100, f.sparkle.bright, 'Brightness', noBright ? NOT_PAINT : 'Each fleck also lightens the paint under it, so it shows bright even when it has nothing to mirror', 1, noBright)) +
       `<label class="switch" title="A carbon weave in the shine, over whatever paint is there">Carbon<input id="fn-carbon" type="checkbox"${f.carbon ? ' checked' : ''}></label>` +
       (!f.carbon ? '' : `<div class="seg"><button data-weave="0" aria-pressed="${!f.carbon.weave}" title="Woven strands, stepping diagonally">Twill</button><button data-weave="1" aria-pressed="${!!f.carbon.weave}" title="Short chips pressed together, lying every way">Forged</button></div>` +
-        slider('fn-c-size', ...CARBON_SIZE, f.carbon.size, 'Size', 'How wide a strand is, in pixels of the sheet', 0.5) + slider('fn-c-contrast', 0, 100, f.carbon.contrast, 'Contrast', 'How differently the strands shine') + slider('fn-c-show', 0, 100, f.carbon.show, 'Show in paint', 'Shades the weave into the paint too, so it shows in the shade. For bare carbon: near-black paint, and a little of this') +
+        slider('fn-c-size', ...CARBON_SIZE, f.carbon.size, 'Size', 'How wide a strand is, in pixels of the sheet', 0.5) + slider('fn-c-contrast', 0, 100, f.carbon.contrast, 'Contrast', 'How differently the strands shine') + slider('fn-c-show', 0, 100, f.carbon.show, 'Show in paint', areas ? NOT_PAINT : 'Shades the weave into the paint too, so it shows in the shade. For bare carbon: near-black paint, and a little of this', 1, areas) +
         (f.carbon.weave ? '' : `<label class="switch" title="On: the weave runs on from panel to panel over their linked edges. Off: each panel looks like a piece of its own.">Weave across panels<input id="fn-c-across" type="checkbox"${f.carbon.across ? ' checked' : ''}></label>`)) +
-      (t.kind === 'area' && layer && many === 1 ? `<label class="switch" title="The same area on the twin panel too, or across the centreline">Mirrored<input id="f-mirrored" type="checkbox"${layer.mirrored ? ' checked' : ''}></label>` : '');
+      (areas && layer && held.length === many ? `<label class="switch" title="The same area on the twin panel too, or across the centreline">Mirrored<input id="f-mirrored" type="checkbox"${held.some((x) => x.mirrored) ? ' checked' : ''}></label>` : '');
   }
 
   // ---------- Map mode's two panels ----------
@@ -727,7 +740,7 @@ export function initUI(app, actions, version) {
     const n = new Map();
     const add = (c) => { const h = hexOf(c || ''); if (h) n.set(h, (n.get(h) || 0) + 1); };
     add(app.doc.baseColor);
-    for (const l of app.doc.layers) if (l.visible) add(layerColour(l));
+    for (const l of app.doc.layers) if (l.visible && !isArea(l)) add(layerColour(l)); // an area paints nothing
     // in the order they sit in the livery (base coat, then back to front), so
     // a swatch does not jump about when a colour is used more or less
     return [...n.keys()].slice(0, max);
@@ -848,7 +861,10 @@ export function initUI(app, actions, version) {
     if (m && layer) {
       const v = t.type === 'range' ? +t.value : t.value;
       actions.setProp((m[1] ? 'fx.' : '') + m[2], v);
-      if (m[2] === 'text') { const nm = $('f-name'); if (nm) nm.value = layer.name; const row = panels.layers.querySelector(`[data-layer="${CSS.escape(layer.id)}"] .name`); if (row) row.textContent = layer.name; }
+      if (m[2] === 'text') { const nm = $('f-name'); if (nm) nm.value = layer.name; const row = panels.layers.querySelector(`[data-layer="${CSS.escape(layer.id)}"] .name`); if (row) row.textContent = layer.name;
+        const fin = panels.layers.querySelector(`[data-fin="${CSS.escape('area:' + layer.id)}"] .name`), of = $('f-target');
+        if (fin) fin.textContent = `${layer.name} · ${finishLabel(layer.material, layer.matParams)}`;
+        if (of) of.textContent = layer.name; }
       return;
     }
     if (t.id === 'f-opacity' && layer) {
@@ -1286,8 +1302,9 @@ export function initUI(app, actions, version) {
   // sets, whose finds come in as shapes. search(query) → { ids, capped, draw(ids) };
   // fetchIcon(find) → the shape made from one.
   // shapesOnly: pictures are left out (a shape is being drawn, and only shapes can join it)
+  // specOnly: opened on the Spec tab, where only a thing's outline counts: no colours to set, and no patterns yet
   // kits: logo kits (js/logos.js), all under Logos; kitFont(kit) puts a kit's font on the page for its preview
-  async function library(lib, { remove, search, fetchIcon, flags, patternPicture, shapesOnly = false, kits = [], kitFont = () => {} }) {
+  async function library(lib, { remove, search, fetchIcon, flags, patternPicture, shapesOnly = false, specOnly = false, kits = [], kitFont = () => {} }) {
     let tab = shapesOnly ? (lib.shapes.length ? 'shapes' : 'search') : lib.logos.length ? 'logos' : lib.shapes.length ? 'shapes' : 'search', picked = null;
     let query = '', hits = null, found = null, shown = 0, state = ''; // hits: what the last search matched; found: those drawn so far; state: '' | 'busy' | a message
     let only = '', ticket = 0; // only: the one set shown, or '' for all of them; ticket: which search or page is the latest
@@ -1322,7 +1339,7 @@ export function initUI(app, actions, version) {
       const st = kitNow(kit), k = kitVariant(kit, st.variant);
       return `<div class="kit"><div class="kitview" role="img" aria-label="${esc(k.name)} logo as it will be added">${kitArt(kit, 440, 330, true)}</div>` +
         `<div class="kitside"><button type="button" class="btn" data-kitopen="" title="All the logos" style="align-self:flex-start">← Back</button>${!k.variants ? '' : `<div class="kitforms" role="group" aria-label="What to add">${k.variants.map((v, i) => `<button type="button" class="btn" data-kitform="${i}" aria-pressed="${i === st.variant}">${esc(v.name)}</button>`).join('')}</div>`}${k.words.map((t, i) => `<label class="kitfield"><input type="text" data-kitword="${i}" value="${esc(st.texts[i])}" spellcheck="false" autocomplete="off" aria-label="${t.service ? 'Service' : 'Name'}"></label>`).join('')}` +
-        (k.locked ? '<div class="note">This logo keeps its own colours.</div>' : k.colours.filter((c) => k.parts.some((p) => p.colour === c.key) || k.words.some((t) => t.colour === c.key)).map((c) => `<div class="kitcol"><span>${esc(c.name)}</span><span class="kitpick"><button type="button" class="eye" data-kitundo="${esc(c.key)}" title="Back to ${c.hex}" aria-label="Reset ${esc(c.name)} colour">${svg('reset')}</button><input type="color" id="kit-c-${esc(c.key)}" data-kitcol="${esc(c.key)}" value="${st.colours[c.key]}" aria-label="${esc(c.name)} colour"></span></div>`).join('') +
+        (specOnly ? '<div class="note">Only its outline is used here: it changes the shine, not the paint.</div>' : k.locked ? '<div class="note">This logo keeps its own colours.</div>' : k.colours.filter((c) => k.parts.some((p) => p.colour === c.key) || k.words.some((t) => t.colour === c.key)).map((c) => `<div class="kitcol"><span>${esc(c.name)}</span><span class="kitpick"><button type="button" class="eye" data-kitundo="${esc(c.key)}" title="Back to ${c.hex}" aria-label="Reset ${esc(c.name)} colour">${svg('reset')}</button><input type="color" id="kit-c-${esc(c.key)}" data-kitcol="${esc(c.key)}" value="${st.colours[c.key]}" aria-label="${esc(c.name)} colour"></span></div>`).join('') +
         '<button type="button" class="btn" data-kitreset style="align-self:flex-start">Reset colours</button>') +
         '<button type="button" class="btn main" data-kitadd style="margin-top:auto">Add to livery</button></div></div>';
     };
@@ -1354,7 +1371,7 @@ export function initUI(app, actions, version) {
     const show = () => { if (tab === 'search' && $('lib-found')) { $('lib-only').innerHTML = filters(); $('lib-found').innerHTML = results(); } };
     const draw = () => {
       const sets = shapesOnly ? [] : lib.sets || []; // several layers saved as one: not something a shape can be drawn from
-      const tabs = [['logos', `Your pictures${lib.logos.length ? ' · ' + lib.logos.length : ''}`], ['shapes', `Your shapes${lib.shapes.length + sets.length ? ' · ' + (lib.shapes.length + sets.length) : ''}`], ...(shapesOnly ? [] : [['patterns', 'Patterns']]), ['search', 'Search icons'], ...(shapesOnly ? [] : [['flags', 'Flags']]), ...(shapesOnly || !kits.length ? [] : [['kits', 'Logos']])].filter(([k]) => !shapesOnly || k !== 'logos');
+      const tabs = [['logos', `Your pictures${lib.logos.length ? ' · ' + lib.logos.length : ''}`], ['shapes', `Your shapes${lib.shapes.length + sets.length ? ' · ' + (lib.shapes.length + sets.length) : ''}`], ...(shapesOnly || specOnly ? [] : [['patterns', 'Patterns']]), ['search', 'Search icons'], ...(shapesOnly ? [] : [['flags', 'Flags']]), ...(shapesOnly || !kits.length ? [] : [['kits', 'Logos']])].filter(([k]) => !shapesOnly || k !== 'logos');
       const side = tab === 'logos' ? '<button type="button" class="btn" data-lib="file:">Picture from a file…</button>'
         : tab === 'shapes' ? (shapesOnly ? '' : '<button type="button" class="btn main" data-lib="draw:" title="A blank page and the drawing tools: what you draw is saved here as one shape">Draw a shape</button>') +
           `<button type="button" class="btn" data-lib="shapefile:" title="What the file fills becomes a shape: it takes a colour and works as a stamp or a repeat's shape">Shape from an SVG file…</button>` : '';

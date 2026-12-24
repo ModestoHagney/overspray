@@ -235,6 +235,7 @@ dialog input[type="text"], dialog select { width: 100%; min-width: 0; padding: 4
 /* a slider: one bar that fills up, name on the left, value on the right */
 .fillbar { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 30px; margin: 4px 6px; padding: 0 4px 0 10px; border: 1px solid var(--line); border-radius: 6px; box-sizing: border-box; overflow: hidden; cursor: ew-resize; user-select: none; touch-action: none;
   background: linear-gradient(color-mix(in srgb, var(--accent) 28%, transparent), color-mix(in srgb, var(--accent) 28%, transparent)) 0 0 / var(--p, 0%) 100% no-repeat, var(--bar); }
+.fillbar:has(input:disabled) { opacity: .45; cursor: default; }
 .fillbar input[type="range"] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .fillbar:focus-within { outline: 1px solid var(--muted); outline-offset: -1px; }
 .bname { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
