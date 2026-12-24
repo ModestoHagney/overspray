@@ -392,6 +392,8 @@ dialog.lib .dbody { height: 60vh; } /* the same size whichever tab is open */
 .kitart > * { position: absolute; }
 .kitpart { -webkit-mask-size: 100% 100%; mask-size: 100% 100%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; } /* the mask's address is on the element: a url() in a CSS variable would be read from this file's folder */
 .kitword { line-height: 1; white-space: nowrap; }
+.kitforms { display: flex; flex-direction: column; gap: 4px; }
+.kitforms .btn[aria-pressed="true"], .kitforms .btn[aria-pressed="true"]:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--fg); }
 .kitside { width: 200px; display: flex; flex-direction: column; gap: 8px; }
 dialog .dbody .kitfield { display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bar); color: var(--muted); }
 dialog .dbody .kitfield:focus-within { border-color: var(--accent); }

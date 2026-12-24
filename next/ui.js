@@ -11,7 +11,7 @@ import { MIRROR_NAMES } from '../js/regions.js';
 import { renderTile } from './preview.js';
 import { initPicker, esc } from './picker.js';
 import { carCss } from './cargrad.js';
-import { kitColours } from '../js/logos.js';
+import { kitColours, kitVariant } from '../js/logos.js';
 import { partAt, partsIn, withoutParts } from '../js/parts.js';
 
 const $ = (id) => document.getElementById(id);
@@ -638,6 +638,9 @@ export function initUI(app, actions, version) {
       `<div class="acts"><button class="btn" data-act="resetFinish" title="Put the three sliders back"${preset ? ' disabled' : ''}>Reset</button></div>` +
       `<label class="switch" title="Specks or chips that catch the light, over this finish">Sparkle<input id="fn-sparkle" type="checkbox"${f.sparkle ? ' checked' : ''}></label>` +
       (!f.sparkle ? '' : slider('fn-amount', 1, 60, f.sparkle.amount, 'Amount') + slider('fn-size', 1, 12, f.sparkle.size, 'Size') + slider('fn-strength', 0, 100, f.sparkle.strength, 'Strength') + slider('fn-bright', 0, 100, f.sparkle.bright, 'Brightness', 'Each fleck also lightens the paint under it, so it shows bright even when it has nothing to mirror')) +
+      `<label class="switch" title="A carbon weave in the shine, over whatever paint is there">Carbon<input id="fn-carbon" type="checkbox"${f.carbon ? ' checked' : ''}></label>` +
+      (!f.carbon ? '' : `<div class="seg"><button data-weave="0" aria-pressed="${!f.carbon.weave}" title="Woven strands, stepping diagonally">Twill</button><button data-weave="1" aria-pressed="${!!f.carbon.weave}" title="Short chips pressed together, lying every way">Forged</button></div>` +
+        slider('fn-c-size', 3, 14, f.carbon.size, 'Size', 'How wide a strand is, in pixels of the sheet') + slider('fn-c-contrast', 0, 100, f.carbon.contrast, 'Contrast', 'How differently the strands shine') + slider('fn-c-show', 0, 100, f.carbon.show, 'Show in paint', 'Shades the weave into the paint too, so it shows in the shade. For bare carbon: near-black paint, and a little of this')) +
       (t.kind === 'area' && layer && many === 1 ? `<label class="switch" title="The same area on the twin panel too, or across the centreline">Mirrored<input id="f-mirrored" type="checkbox"${layer.mirrored ? ' checked' : ''}></label>` : '');
   }
 
@@ -823,6 +826,8 @@ export function initUI(app, actions, version) {
     const t = e.target;
     const layer = app.doc.layers.find((x) => x.id === app.sel);
     // Finish mode's sliders: the finish's numbers; the preview follows in place
+    const weave = /^fn-c-(size|contrast|show)$/.exec(t.id || '');
+    if (weave) { actions.setCarbon(weave[1], +t.value); drawTile(); return; }
     const fn = /^fn-(met|rough|clear|amount|size|strength|bright)$/.exec(t.id || '');
     if (fn) { actions.tweakFinish(fn[1], +t.value); drawTile(); return; }
     if (t.id === 'f-fade-to') { actions.setFade('to', t.value); return; }
@@ -983,6 +988,7 @@ export function initUI(app, actions, version) {
   }, true);
   panels.props.addEventListener('change', (e) => {
     const id = e.target.id;
+    if (id === 'fn-carbon') return actions.setCarbon('on', e.target.checked);
     if (id === 'fn-sparkle') return actions.tweakFinish('sparkle', e.target.checked);
     if (id === 'fn-same') { if (e.target.value) actions.copyFinish(e.target.value); return; }
     if (/^fn-/.test(id)) return refresh(); // a slider let go: Reset comes or goes, the list's name updates
@@ -1296,16 +1302,16 @@ export function initUI(app, actions, version) {
     // a logo kit's tab: the logo as it will come in, its words as typed and a colour per part
     const kitAt = {}; // kit id → { texts, colours }: kept while the library is open
     const kitOf = () => kits.find((k) => 'kit:' + k.id === tab);
-    const kitNow = (k) => (kitAt[k.id] ||= { texts: k.words.map((t) => t.text), colours: kitColours(k) });
-    const kitBody = (k) => {
-      const st = kitNow(k), s = Math.min(440 / k.w, 330 / k.h);
+    const kitNow = (k) => (kitAt[k.id] ||= { variant: 0, texts: k.words.map((t) => t.text), colours: kitColours(k) });
+    const kitBody = (kit) => {
+      const st = kitNow(kit), k = kitVariant(kit, st.variant), s = Math.min(440 / k.w, 330 / k.h);
       const vars = k.colours.map((c) => `--k-${esc(c.key)}:${st.colours[c.key]}`).join(';');
       const word = (t, i) => `<div class="kitword" id="kit-w${i}" style="${Number.isFinite(t.right) ? `right:${k.w - t.right}px` : `left:${t.left}px`};top:${t.top}px;font:${k.italic ? 'italic ' : ''}${k.weight || 400} ${t.size}px '${esc(k.font)}';color:var(--k-${esc(t.colour)})">${esc(st.texts[i])}</div>`;
       return `<div class="kit"><div class="kitview" role="img" aria-label="${esc(k.name)} logo as it will be added"><div style="width:${k.w * s}px;height:${k.h * s}px"><div class="kitart" id="kit-art" style="width:${k.w}px;height:${k.h}px;transform:scale(${s});${vars}">` +
         k.parts.map((p) => `<div class="kitpart" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px;-webkit-mask-image:url('logos/${esc(k.id)}/${esc(p.file)}');mask-image:url('logos/${esc(k.id)}/${esc(p.file)}');background:var(--k-${esc(p.colour)})"></div>`).join('') +
         k.words.map(word).join('') + '</div></div></div>' +
-        `<div class="kitside">${k.words.map((t, i) => `<label class="kitfield"><input type="text" data-kitword="${i}" value="${esc(st.texts[i])}" spellcheck="false" autocomplete="off" aria-label="${t.service ? 'Service' : 'Name'}"></label>`).join('')}` +
-        k.colours.map((c) => `<div class="kitcol"><span>${esc(c.name)}</span><span class="kitpick"><button type="button" class="eye" data-kitundo="${esc(c.key)}" title="Back to ${c.hex}" aria-label="Reset ${esc(c.name)} colour">${svg('reset')}</button><input type="color" id="kit-c-${esc(c.key)}" data-kitcol="${esc(c.key)}" value="${st.colours[c.key]}" aria-label="${esc(c.name)} colour"></span></div>`).join('') +
+        `<div class="kitside">${!k.variants ? '' : `<div class="kitforms" role="group" aria-label="What to add">${k.variants.map((v, i) => `<button type="button" class="btn" data-kitform="${i}" aria-pressed="${i === st.variant}">${esc(v.name)}</button>`).join('')}</div>`}${k.words.map((t, i) => `<label class="kitfield"><input type="text" data-kitword="${i}" value="${esc(st.texts[i])}" spellcheck="false" autocomplete="off" aria-label="${t.service ? 'Service' : 'Name'}"></label>`).join('')}` +
+        k.colours.filter((c) => k.parts.some((p) => p.colour === c.key) || k.words.some((t) => t.colour === c.key)).map((c) => `<div class="kitcol"><span>${esc(c.name)}</span><span class="kitpick"><button type="button" class="eye" data-kitundo="${esc(c.key)}" title="Back to ${c.hex}" aria-label="Reset ${esc(c.name)} colour">${svg('reset')}</button><input type="color" id="kit-c-${esc(c.key)}" data-kitcol="${esc(c.key)}" value="${st.colours[c.key]}" aria-label="${esc(c.name)} colour"></span></div>`).join('') +
         '<button type="button" class="btn" data-kitreset style="align-self:flex-start">Reset colours</button>' +
         '<button type="button" class="btn main" data-kitadd style="margin-top:auto">Add to livery</button></div></div>';
     };
@@ -1361,7 +1367,7 @@ export function initUI(app, actions, version) {
       acts.innerHTML = side; // this tab's own buttons sit in the bottom bar, so the tabs keep one row
       if (tab === 'search') $('lib-q').focus();
       if (tab === 'flags') { $('flag-q').focus(); openFlags(); }
-      if (kitOf()) kitFont(kitOf());
+      if (kitOf() && kitOf().words.length) kitFont(kitOf());
       if (tab === 'patterns') drawPics();
     };
     const offline = 'The search could not be reached. It needs an internet connection.';
@@ -1397,9 +1403,10 @@ export function initUI(app, actions, version) {
       const t = e.target.closest('button');
       if (!t) return;
       if (t.dataset.libtab) { tab = t.dataset.libtab; draw(); return; }
+      if (t.dataset.kitform) { kitNow(kitOf()).variant = +t.dataset.kitform; draw(); return; }
       if (t.dataset.kitundo) { const k = kitOf(); kitNow(k).colours[t.dataset.kitundo] = kitColours(k)[t.dataset.kitundo]; draw(); return; }
       if (t.dataset.kitreset !== undefined) { kitNow(kitOf()).colours = kitColours(kitOf()); draw(); return; }
-      if (t.dataset.kitadd !== undefined) { const k = kitOf(); picked = { kind: 'kit', item: k, ...kitNow(k) }; dlg.close('ok'); return; }
+      if (t.dataset.kitadd !== undefined) { const k = kitOf(); const st = kitNow(k); picked = { kind: 'kit', item: kitVariant(k, st.variant), texts: st.texts, colours: st.colours }; dlg.close('ok'); return; }
       if (t.dataset.only !== undefined) { only = t.dataset.only; found = null; shown = 0; if (hits) { state = 'busy'; show(); page(); } else show(); return; } // the same finds, narrowed: nothing is searched again
       if (t.dataset.more !== undefined) { t.disabled = true; page(); return; }
       if (t.dataset.pattern) { picked = { kind: 'pattern', item: PATTERNS.find((p) => p.id === t.dataset.pattern) }; dlg.close('ok'); return; }
@@ -1559,6 +1566,7 @@ export function initUI(app, actions, version) {
     if (t.dataset.scope) return actions.finishScope(t.dataset.scope);
     if (t.dataset.plate) return actions.plateBackground(t.dataset.plate);
     if (t.dataset.fade) return actions.setFade('style', t.dataset.fade);
+    if (t.dataset.weave) return actions.setCarbon('weave', +t.dataset.weave);
     if (t.dataset.repsdrop !== undefined) return actions.dropRepeatShape(+t.dataset.repsdrop);
     if (t.dataset.repcdrop !== undefined) return actions.dropRepeatColour(+t.dataset.repcdrop);
     if (t.dataset.fstopdrop !== undefined) return actions.dropFadeColour(+t.dataset.fstopdrop);

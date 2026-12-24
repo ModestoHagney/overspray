@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readKit, kitColours, kitLayers } from '../js/logos.js';
+import { readKit, kitColours, kitVariant, kitLayers } from '../js/logos.js';
 
 const jim = () => readKit(JSON.parse(readFileSync(new URL('../logos/jim/logo.json', import.meta.url))), 'jim');
 const measure = (text, size) => text.length * size / 2; // any fixed width will do
@@ -48,4 +48,12 @@ test('a name typed in place of the kit\'s still ends where the kit says', () => 
   assert.equal(ls[2].text, "Bob's");
   assert.equal(ls[2].x + measure("Bob's", 135) / 2, ox + 318);
   assert.equal(ls[3].text, 'Fencing');
+});
+
+test('a kit in more than one form gives the parts of the one asked for', () => {
+  const kit = readKit(JSON.parse(readFileSync(new URL('../logos/overspray/logo.json', import.meta.url))), 'overspray');
+  assert.deepEqual(kit.variants.map((v) => v.name), ['Logo and name', 'Just the name', 'Just the logo']);
+  assert.equal(kitLayers(kitVariant(kit, 1), {}, { x: 0, y: 0 }, measure).length, 1);
+  const bad = { name: 'X', colours: [{ key: 'a', hex: '#000000' }], variants: [{ name: 'One', w: 1, h: 1, parts: [{ file: 'a.png', colour: 'zz', x: 0, y: 0, w: 1, h: 1 }] }] };
+  assert.throws(() => readKit(bad, 'x'), /part/);
 });

@@ -1,7 +1,8 @@
 // Logo kits: a logo kept as one picture per colour plus its words, so each
 // colour can be changed without redrawing anything (logos/<kit>/logo.json,
 // listed in logos/index.json). Positions are in the kit's own pixels, which
-// go onto the sheet one to one.
+// go onto the sheet one to one. A kit can come in more than one form (the logo
+// with its name, the name alone): `variants`, each with a size and parts of its own.
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const num = (v) => Number.isFinite(v);
@@ -10,6 +11,11 @@ const num = (v) => Number.isFinite(v);
 export function readKit(data, id) {
   const bad = (what) => { throw new Error(`Logo kit ${id}: ${what}`); };
   if (!data || typeof data.name !== 'string' || !data.name) bad('no name');
+  if (data.variants) {
+    if (!Array.isArray(data.variants) || !data.variants.length || data.variants.some((v) => !v || !v.name)) bad('a variant has no name');
+    const { variants, ...rest } = data, each = variants.map((v) => readKit({ ...rest, w: v.w, h: v.h, parts: v.parts }, id));
+    return { ...each[0], variants: variants.map((v, i) => ({ name: v.name, w: v.w, h: v.h, parts: each[i].parts })) };
+  }
   if (!num(data.w) || !num(data.h)) bad('no size');
   const colours = Array.isArray(data.colours) ? data.colours : [];
   if (!colours.length || colours.some((c) => !c || !c.key || !HEX.test(c.hex))) bad('a colour is missing its key or hex');
@@ -21,6 +27,8 @@ export function readKit(data, id) {
   return { ...data, id, colours, parts, words, font: data.font || 'Arial Black' };
 }
 
+// the kit in one of its forms
+export const kitVariant = (kit, i) => (kit.variants && kit.variants[i] ? { ...kit, ...kit.variants[i], name: kit.name } : kit);
 // the colours a kit starts in: { key: hex }
 export const kitColours = (kit) => Object.fromEntries(kit.colours.map((c) => [c.key, c.hex]));
 
