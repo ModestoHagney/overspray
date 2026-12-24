@@ -125,9 +125,10 @@ body.workshop .docname { display: none; }
 .empty .btn, .empty a { pointer-events: auto; }
 .empty p.small { font-size: 13px; }
 .empty a { color: var(--accent); }
-/* tutorials: orange, so they never look like the app's own blue buttons */
-.btn.tour { background: #f28c28; border-color: #f28c28; color: #1d1206; font-weight: 500; pointer-events: auto; }
-.btn.tour:hover:not(:disabled) { background: #f28c28; filter: brightness(1.08); }
+/* tutorials and updates: orange, so they never look like the app's own blue buttons */
+.btn.tour, .btn.news { background: #f28c28; border-color: #f28c28; color: #1d1206; font-weight: 500; pointer-events: auto; }
+.btn.tour:hover:not(:disabled), .btn.news:hover:not(:disabled) { background: #f28c28; filter: brightness(1.08); }
+#btn-news { margin-right: 10px; box-shadow: 0 0 14px 4px #f28c28; }
 .tour-dim { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .6); pointer-events: none; }
 .tour-spot { position: fixed; z-index: 50; border: 2px solid #f28c28; border-radius: 8px; pointer-events: none; }
 .tour-bubble { position: fixed; z-index: 51; width: 320px; max-width: calc(100vw - 16px); padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--fg); box-shadow: 0 4px 16px var(--shade); font-size: 13px; }

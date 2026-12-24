@@ -7,6 +7,7 @@
 
 import { isRegionLayer, clipPolys, paintsAny, newId, repeatAxes, repeatOffsets, layerCorners } from './engine.js';
 import { contains } from './shapes.js';
+import { withPatternPanels, mirroredPattern, clearOf } from './patterns.js';
 import { MIRROR_KINDS, regionAt, regionById, centerLine, mirrorAcross, mirrorPointKind, guessMirrorKind, trimShape, regionOutline, growOutline, carriedOnto, placeMatrix, carLineEnds, carLinesWithTwins } from './regions.js';
 
 // the piece (not one of the kit's number / sponsor zones) at a point
@@ -55,6 +56,11 @@ export function withMirrors(doc) {
 export function mirrorImage(map, layer) {
   const { copy } = mirrorLayer(map, layer);
   if (!copy) return null;
+  if (layer.pattern && isPath(layer)) {
+    const pts = clearOf(copy.pts, layer.pts);
+    if (!pts) return null;
+    copy.pts = pts;
+  }
   copy.id = layer.id + '~m'; // steady from one paint to the next
   copy.mirrored = false;
   return copy;
@@ -118,7 +124,7 @@ export const seamBase = (id) => String(id).replace(/~[sp]\d+(\.\d+)?$/, '');
 // pieces, for a drag.
 // A shadow is carried along with its layer (carry.of, see the engine's shadowed).
 export function withSeams(doc, rough = false) {
-  doc = withCarLines(doc);
+  doc = withPatternPanels(withCarLines(doc));
   if (!doc.regionMap || !doc.layers.some(l => l.continues)) return doc;
   const map = doc.regionMap, layers = [];
   const trims = new Map(), trimTo = (r) => { if (!trims.has(r)) trims.set(r, [growOutline(regionOutline(r), 3)]); return trims.get(r); };
@@ -213,6 +219,7 @@ export function mirrorLayer(map, sel) {
   if ((sel.type === 'image' || sel.type === 'text') && !sel.mirrorFlip) copy.flipH = !copy.flipH;
   // a fade's two points go across with the shape
   if (sel.fadeFrom && sel.fadeTo) { copy.fadeFrom = pt(sel.fadeFrom); copy.fadeTo = pt(sel.fadeTo); }
+  if (sel.pattern) copy.pattern = mirroredPattern(map, sel.pattern, pt, kind, mid ? mid.angle : null);
   if (isPath(sel)) {
     // a free shape is its points: carry each across and it is the mirror
     // image, with nothing left to flip

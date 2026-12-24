@@ -22,6 +22,7 @@ import { bounds, flatten, contains, moved, mapped, segmentAt, midOf, bendTo, ins
 import { regionOutline, snapToOutline, trimShape, growOutline, pointInPolygon } from '../js/regions.js';
 import { clipPolys, fadeStyleOf, repeatOffsets, copyLook, repeatAim } from '../js/engine.js';
 import { pieceAt } from '../js/mirror.js';
+import { movedPattern } from '../js/patterns.js';
 
 const GRAB = 9;        // px: how close counts as "on" a point or dot
 const EDGE = 6;        // px: how close counts as "on" a line
@@ -59,7 +60,7 @@ export function setShape(layer, pts) {
 
 // A ready-made box is drawn from its box, which cannot turn or flip: from here
 // on it is an outline like any other shape (a flip it carried goes into the outline)
-function toOutline(l) {
+export function toOutline(l) {
   const cx = l.rx + l.rw / 2, cy = l.ry + l.rh / 2, fh = !!l.flipH, fv = !!l.flipV;
   const pts = mapped(boxOutline(l.shape, l.rx, l.ry, l.rw, l.rh), q => ({ x: fh ? 2 * cx - q.x : q.x, y: fv ? 2 * cy - q.y : q.y }));
   l.shape = 'path'; l.flipH = l.flipV = false;
@@ -67,6 +68,7 @@ function toOutline(l) {
 }
 
 export function moveLayer(l, dx, dy) {
+  if (l.pattern && (dx || dy)) l.pattern = movedPattern(l.pattern, q => ({ x: q.x + dx, y: q.y + dy }));
   if (isShape(l)) l.pts = moved(l.pts, dx, dy);
   if (l.fadeFrom && l.fadeTo) { // a fade's two points belong to the shape
     l.fadeFrom = { x: l.fadeFrom.x + dx, y: l.fadeFrom.y + dy };
@@ -162,7 +164,7 @@ export function initTools(app, env) {
   // a turn begins: about the middle of the box b round the layers, from where the pointer is now
   const spinFrom = (ls, p, b) => ({
     kind: 'spin', c: b.c, a0: Math.atan2(p.y - b.c.y, p.x - b.c.x), t0: b.t, many: ls.length > 1, group: ls.length > 1 ? groupOfMany(ls) : null,
-    layers: ls.map(l => ({ l, pts0: null, fade0: l.fadeFrom && l.fadeTo ? [{ ...l.fadeFrom }, { ...l.fadeTo }] : null, turn0: l.turn || 0, x0: l.x, y0: l.y, r0: l.rotation || 0 })),
+    layers: ls.map(l => ({ l, pts0: null, fade0: l.fadeFrom && l.fadeTo ? [{ ...l.fadeFrom }, { ...l.fadeTo }] : null, pattern0: l.pattern, turn0: l.turn || 0, x0: l.x, y0: l.y, r0: l.rotation || 0 })),
   });
   // a turn, ang radians from where the layers were when it began
   function spinBy(drag, ang) {
@@ -175,7 +177,7 @@ export function initTools(app, env) {
         if (isBox(l)) toOutline(l);
         d.pts0 = structuredClone(l.pts);
       }
-      reshape(l, d, f);
+      reshape(l, d, f, deg);
       l.turn = (d.turn0 + deg) % 360;
     }
     if (drag.many) manyTurn.t = drag.t0 + ang;
@@ -193,7 +195,7 @@ export function initTools(app, env) {
       min: Math.max(0.02, ...sizes.map(s => 0.01 / s)), max: Math.min(Infinity, ...sizes.map(s => 40 / s)),
       layers: ls.map(l => ({
         l, x0: l.x, y0: l.y, s0: l.scale, sy0: l.scaleY ?? null, box0: isBox(l) ? { rx: l.rx, ry: l.ry, rw: l.rw, rh: l.rh } : null,
-        pts0: isShape(l) ? structuredClone(l.pts) : null, fade0: l.fadeFrom && l.fadeTo ? [{ ...l.fadeFrom }, { ...l.fadeTo }] : null,
+        pattern0: l.pattern, pts0: isShape(l) ? structuredClone(l.pts) : null, fade0: l.fadeFrom && l.fadeTo ? [{ ...l.fadeFrom }, { ...l.fadeTo }] : null,
       })),
     };
   }
@@ -211,7 +213,8 @@ export function initTools(app, env) {
     }
   }
   // the shape, and the fade line that belongs to it, put through f from how they were when the drag began
-  function reshape(l, d, f) {
+  function reshape(l, d, f, turn = 0) {
+    if (d.pattern0) l.pattern = movedPattern(d.pattern0, f, { turn });
     setShape(l, mapped(d.pts0, f));
     if (d.fade0) { l.fadeFrom = f(d.fade0[0]); l.fadeTo = f(d.fade0[1]); }
   }
@@ -234,6 +237,7 @@ export function initTools(app, env) {
     if (into && !e.shiftKey && contains(into.pts, p.x, p.y)) { env.say('That panel is already in this layer. For a new layer, pick Fill panel again (G).'); return; }
     if (into) {
       setShape(into, joined([into.pts, pts]));
+      if (into.pattern) into.pattern = { ...into.pattern, panels: [...into.pattern.panels.filter(id => id !== r.id), r.id] }; // it runs on from the panels already there
       if (!into.specOnly) into.name += ' + ' + r.name; // an area keeps its number
       change({ now: true });
       return;
@@ -481,7 +485,7 @@ export function initTools(app, env) {
       if (fi !== -1) {
         // resized from the corner opposite the one taken; the handle sits a little off the corner, so that offset is kept
         const b = shapeBox(shape), cs = boxCorners(b), c0 = cs[fi];
-        drag = { kind: 'resize', layer: shape, anchor: cs[(fi + 2) % 4], c0, t: b.t, off: { x: p.x - c0.x, y: p.y - c0.y }, pts0: structuredClone(pts), fade0: shape.fadeFrom && shape.fadeTo ? [{ ...shape.fadeFrom }, { ...shape.fadeTo }] : null };
+        drag = { kind: 'resize', layer: shape, anchor: cs[(fi + 2) % 4], c0, t: b.t, off: { x: p.x - c0.x, y: p.y - c0.y }, pts0: structuredClone(pts), pattern0: shape.pattern, fade0: shape.fadeFrom && shape.fadeTo ? [{ ...shape.fadeFrom }, { ...shape.fadeTo }] : null };
         return;
       }
       const seg = segmentAt(pts, p.x, p.y, EDGE / app.view.zoom);
@@ -966,6 +970,7 @@ export function initTools(app, env) {
       else if (l.fillType === 'linear') l.gradAngle = h ? 180 - (l.gradAngle || 0) : -(l.gradAngle || 0);
       // a box and a circle look the same flipped; anything else becomes an outline that can be
       if (isBox(l) && (l.shape === 'triangle' || l.flipH || l.flipV)) toOutline(l);
+      if (l.pattern) l.pattern = movedPattern(l.pattern, f, { flipped: h ? 'h' : 'v' });
       if (isShape(l)) { setShape(l, mapped(l.pts, f)); l.turn = -(l.turn || 0); continue; }
       const q = f({ x: l.rx + l.rw / 2, y: l.ry + l.rh / 2 });
       l.rx = q.x - l.rw / 2; l.ry = q.y - l.rh / 2;
