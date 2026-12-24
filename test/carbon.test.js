@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => null }) };
-const { weaveIn, carbonSpec, carbonTone } = await import('../js/carbon.js');
+const { weaveIn, carbonPlaces, carbonSpec, carbonTone } = await import('../js/carbon.js');
 const { layPanels } = await import('../js/patternfit.js');
 const { parseRegionMap } = await import('../js/regions.js');
 const { MATERIALS, resolveParams, cleanFinishRules, createDoc, createFillLayer, serializeDoc, deserializeDoc } = await import('../js/engine.js');
@@ -29,18 +29,21 @@ test('forged: the same every time, in four steps, and nearly all of it covered',
   for (const k of [0, 85, 170, 255]) assert.ok(seen.has(k));
 });
 
-test('the weave turns with a panel and runs on over a linked edge', () => {
-  // (the join is half way through a strand, not on the line between two)
-  // b lies a quarter turn round from a: a's right edge is b's top edge
+test('each panel is turned 5 to 15 degrees by its own amount, and a twin is the mirror image', () => {
   const box = (x, y, w, h) => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
-  const region = (id, x, y, w, h) => ({ id, name: id, x, y, w, h, points: box(x, y, w, h) });
-  const map = parseRegionMap({ format: 'overspray-regions/1', car: 't', regions: [region('a', 96, 96, 486, 240), region('b', 800, 600, 240, 240)],
-    links: [{ a: { region: 'a', from: { x: 582, y: 96 }, to: { x: 582, y: 336 } }, b: { region: 'b', from: { x: 1040, y: 600 }, to: { x: 800, y: 600 } } }] });
-  const laid = layPanels(map, ['a', 'b']), s = 12;
-  const A = weaveIn(p({ scale: s }), 581, 96, 1, 240, laid).v, B = weaveIn(p({ scale: s }), 800, 600, 240, 1, laid).v;
+  const region = (id, x, y, w, h, more) => ({ id, name: id, x, y, w, h, points: box(x, y, w, h), ...more });
+  const map = parseRegionMap({ format: 'overspray-regions/1', car: 't', regions: [region('roof', 800, 100, 400, 400),
+    region('left', 100, 800, 300, 240, { mirror: 'right', mirrorKind: 'flip' }), region('right', 1500, 1300, 300, 240, { mirror: 'left', mirrorKind: 'flip' })],
+    links: [{ a: { region: 'roof', from: { x: 800, y: 500 }, to: { x: 1200, y: 500 } }, b: { region: 'left', from: { x: 100, y: 800 }, to: { x: 400, y: 800 } } }] });
+  const laid = layPanels(map, ['roof', 'left', 'right']), at = carbonPlaces(laid);
+  const turnOf = (id) => { const m = at.get(id); return Math.atan2(m[1], m[0]) * 180 / Math.PI; };
+  for (const id of ['roof', 'left']) assert.ok(Math.abs(turnOf(id)) >= 5 && Math.abs(turnOf(id)) <= 15.001, `${id} ${turnOf(id)}`);
+  assert.ok(Math.abs(turnOf('roof') - turnOf('left')) > 5); // linked: clearly not one piece
+  // a spot on the left, and the one across from it on the right, are the same spot of the weave
+  const p2 = p({ scale: 6 }), L = weaveIn(p2, 150, 850, 200, 100, laid).v, R = weaveIn(p2, 1550, 1350, 200, 100, laid).v;
   let same = 0;
-  for (let i = 0; i < 240; i++) if ((A[i] > 127) === (B[239 - i] > 127)) same++;
-  assert.ok(same > 170, `${same} of 240`); // a strand's own edge can fall on the join: not all of them
+  for (let y = 0; y < 100; y++) for (let x = 0; x < 200; x++) if (Math.abs(L[y * 200 + x] - R[y * 200 + 199 - x]) < 3) same++;
+  assert.ok(same > 19900, `${same} of 20000`);
 });
 
 test('the strands differ on any finish, stay within the numbers, and are the finish itself at no contrast', () => {
@@ -70,4 +73,11 @@ test('carbon is kept when the livery is saved, on a layer, the base coat and a c
   const back = await deserializeDoc(JSON.parse(JSON.stringify(serializeDoc(d))));
   for (const [m, q] of [[back.baseMaterial, back.baseMatParams], [back.layers[0].material, back.layers[0].matParams], [back.finishRules[0].material, back.finishRules[0].params]]) assert.deepEqual(readFinish(m, q), readFinish(w.material, w.params));
   assert.deepEqual(cleanFinishRules(d.finishRules)[0].params, w.params);
+});
+
+test('a logo that keeps its colours still does after a save', async () => {
+  const d = createDoc(), l = createFillLayer('#ff0000');
+  l.keepColour = true; d.layers.push(l, createFillLayer('#00ff00'));
+  const back = await deserializeDoc(JSON.parse(JSON.stringify(serializeDoc(d))));
+  assert.deepEqual(back.layers.map((x) => !!x.keepColour), [true, false]);
 });

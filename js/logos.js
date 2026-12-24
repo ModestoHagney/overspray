@@ -3,6 +3,9 @@
 // listed in logos/index.json). Positions are in the kit's own pixels, which
 // go onto the sheet one to one. A kit can come in more than one form (the logo
 // with its name, the name alone): `variants`, each with a size and parts of its own.
+// locked: true is for a logo whose owner does not want it in other colours: the
+// Library offers none, and its layers refuse them. Its parts may then have no
+// colour, and are shown as the pictures they are.
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const num = (v) => Number.isFinite(v);
@@ -18,13 +21,13 @@ export function readKit(data, id) {
   }
   if (!num(data.w) || !num(data.h)) bad('no size');
   const colours = Array.isArray(data.colours) ? data.colours : [];
-  if (!colours.length || colours.some((c) => !c || !c.key || !HEX.test(c.hex))) bad('a colour is missing its key or hex');
+  if ((!colours.length && !data.locked) || colours.some((c) => !c || !c.key || !HEX.test(c.hex))) bad('a colour is missing its key or hex');
   const keys = new Set(colours.map((c) => c.key));
   const parts = Array.isArray(data.parts) ? data.parts : [];
-  if (parts.some((p) => !p || !/^[\w-]+\.png$/.test(p.file) || !keys.has(p.colour) || ![p.x, p.y, p.w, p.h].every(num))) bad('a part is not right');
+  if (parts.some((p) => !p || !/^[\w-]+\.png$/.test(p.file) || !(keys.has(p.colour) || (data.locked && p.colour === undefined)) || ![p.x, p.y, p.w, p.h].every(num))) bad('a part is not right');
   const words = Array.isArray(data.words) ? data.words : [];
   if (words.some((t) => !t || typeof t.text !== 'string' || !keys.has(t.colour) || !num(t.size) || !num(t.top) || !(num(t.left) || num(t.right)))) bad('a word is not right');
-  return { ...data, id, colours, parts, words, font: data.font || 'Arial Black' };
+  return { ...data, id, locked: !!data.locked, colours, parts, words, font: data.font || 'Arial Black' };
 }
 
 // the kit in one of its forms
@@ -41,7 +44,7 @@ export const kitColours = (kit) => Object.fromEntries(kit.colours.map((c) => [c.
 // line-height 1 has its middle too: so a word's top is its line's top.
 export function kitLayers(kit, { texts = [], colours = {} } = {}, mid, measure) {
   const ox = mid.x - kit.w / 2, oy = mid.y - kit.h / 2;
-  const hex = (key) => (HEX.test(colours[key] || '') ? colours[key] : kitColours(kit)[key]);
+  const hex = (key) => (!kit.locked && HEX.test(colours[key] || '') ? colours[key] : kitColours(kit)[key]);
   const out = kit.parts.map((p) => ({ kind: 'part', name: p.name || p.file, file: p.file, colour: hex(p.colour), x: ox + p.x + p.w / 2, y: oy + p.y + p.h / 2 }));
   for (const [i, t] of kit.words.entries()) {
     const text = String(texts[i] ?? t.text).trim();

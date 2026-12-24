@@ -2,11 +2,13 @@
 // way get slightly different numbers in the spec map from those that run the
 // other way, so they catch the light one after the other. iRacing has nothing
 // in the spec map for which way a strand runs; this stands in for it.
-// The weave is turned with each panel, and runs on over linked edges as well as
-// it can without being bent. No canvas here, so it runs under node --test.
+// Every panel is a piece of its own: the weave follows how the panels meet on
+// the car, turned a little by a different amount on each, and twins are mirror
+// images. No canvas here, so it runs under node --test.
 
 import { laidOut } from './patterns.js';
 import { placedAt } from './patternfit.js';
+import { guessMirrorKind, MIRROR_KINDS } from './regions.js';
 
 const SIZE = 2048;
 export const WEAVES = ['twill', 'forged']; // as they are saved: by their place here
@@ -39,8 +41,8 @@ function forged(s) {
   const fine = 2, N = 1024 * fine, v = new Uint8Array(N * N), S = s * fine;
   let seed = 7;
   const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  for (let n = Math.ceil(N * N / (S * S * 5)); n > 0; n--) {
-    const cx = rand() * N, cy = rand() * N, a = rand() * Math.PI, L = S * (1.5 + rand() * 2.5), B = S * (0.6 + rand() * 0.9), step = Math.floor(rand() * 4) * 85;
+  for (let n = Math.ceil(N * N / (S * S * 1.25)); n > 0; n--) {
+    const cx = rand() * N, cy = rand() * N, a = rand() * Math.PI, L = S * (0.75 + rand() * 1.25), B = S * (0.3 + rand() * 0.45), step = Math.floor(rand() * 4) * 85;
     const c = Math.cos(a), q = Math.sin(a), w = Math.ceil(Math.abs(L * c) + Math.abs(B * q)), h = Math.ceil(Math.abs(L * q) + Math.abs(B * c));
     for (let y = Math.floor(cy) - h; y <= cy + h; y++) for (let x = Math.floor(cx) - w; x <= cx + w; x++) {
       const dx = x - cx, dy = y - cy;
@@ -67,11 +69,38 @@ function nearest(laid) {
   spread.set(laid, on);
   return on;
 }
+// How the weave lies on each panel: id → a matrix from the sheet to the weave.
+// Each is turned 5 to 15 degrees one way or the other about its middle, by the
+// amount least like its neighbours' (the same every time). A twin is the
+// mirror image of the other side.
+const TURNS = [-15, -11, -7, 7, 11, 15];
+export function carbonPlaces(laid) {
+  const at = placedAt(laid, { size: 100, turn: 0, dx: 0, dy: 0 }), turns = new Map(), out = new Map();
+  for (const id of laid.ids) {
+    if (out.has(id)) continue;
+    const { r } = laid.panels.get(id), cx = r.x + r.w / 2, cy = r.y + r.h / 2, m = at.get(id);
+    const near = laid.links.filter(k => k.a === id || k.b === id).map(k => turns.get(k.a === id ? k.b : k.a)).filter(t => t !== undefined);
+    const apart = (t) => Math.min(99, ...near.map(n => Math.abs(n - t)));
+    let first = 0; for (const c of id) first = (first * 31 + c.charCodeAt(0)) % 9973;
+    const turn = TURNS.map((_, i) => TURNS[(first + i) % TURNS.length]).reduce((a, b) => (apart(b) > apart(a) ? b : a));
+    const c = Math.cos(turn * Math.PI / 180), s = Math.sin(turn * Math.PI / 180);
+    const own = after(m, [c, s, -s, c, cx - (c * cx - s * cy), cy - (s * cx + c * cy)]);
+    turns.set(id, turn); out.set(id, own);
+    const twin = r.mirror !== id && laid.panels.get(r.mirror);
+    if (!twin || out.has(r.mirror)) continue;
+    const t = twin.r, kind = MIRROR_KINDS.includes(r.mirrorKind) ? r.mirrorKind : guessMirrorKind(r, t);
+    const fx = kind === 'flip' || kind === 'rot180' ? -1 : 1, fy = kind === 'flipV' || kind === 'rot180' ? -1 : 1;
+    turns.set(r.mirror, fx * fy * turn);
+    out.set(r.mirror, after(own, [fx, 0, 0, fy, cx - fx * (t.x + t.w / 2), cy - fy * (t.y + t.h / 2)]));
+  }
+  return out;
+}
+const after = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]]; // n first, then m
 // The weave in a box of the sheet → { v, e }, a value a pixel. laid: the car's
 // panels side by side (see patternfit.js layPanels), or null: straight across.
 export function weaveIn(p, x0, y0, w, h, laid = null) {
   const { N, fine, v, e } = tileOf(p.weave === 1 ? 1 : 0, Math.max(2, Math.round(p.scale))), V = new Uint8Array(w * h), E = new Uint8Array(w * h);
-  const on = laid && nearest(laid), flat = [1, 0, 0, 1, 0, 0], at = laid && placedAt(laid, { size: 100, turn: 0, dx: 0, dy: 0 }), ms = laid ? [flat, ...laid.ids.map(id => at.get(id))] : [flat];
+  const on = laid && nearest(laid), flat = [1, 0, 0, 1, 0, 0], at = laid && carbonPlaces(laid), ms = laid ? [flat, ...laid.ids.map(id => at.get(id))] : [flat];
   const wrap = (u) => { u %= N; return u < 0 ? u + N : u; };
   const a = new Uint16Array(w), b = new Uint16Array(w); // a row's four spots a pixel, added up: a turned strand has a soft edge
   for (let y = 0; y < h; y++) {
