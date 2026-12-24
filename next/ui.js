@@ -115,7 +115,7 @@ const FINISH_TOOLS = [
 // tools and Properties controls that need the template's panels: greyed out without one
 const NEEDS = 'Open a blank template first';
 const PANEL_TOOLS = ['piece', 'cargrad', 'extras'];
-const PANEL_CONTROLS = '[data-act="mirror"], [data-act="separate"], [data-act="trim"], [data-act="trimClear"], #f-continues, #f-mirrorFlip, #f-mirrored';
+const PANEL_CONTROLS = '[data-act="separate"], [data-act="trim"], [data-act="trimClear"], #f-continues, #f-mirrorFlip, #f-mirrored';
 const MAP_TOOLS = [
   ['mpick', 'Select a panel: name it, set its twin'],
   ['hand', 'Hand (H)'],
@@ -474,7 +474,15 @@ export function initUI(app, actions, version) {
     return !at ? '' : `<div class="two" title="Where its top-left corner is on the sheet, in pixels. Type a number to move it there.">${box('x', at.x)}${box('y', at.y)}</div>`;
   };
   const flipBtns = () => '<div class="sub">Flip</div><div class="acts"><button class="btn" data-act="flipH" title="Turn it over, left to right">Left/Right</button><button class="btn" data-act="flipV" title="Turn it over, top to bottom">Top/Bottom</button></div>';
-  const mirroredBtn = (on) => `<button class="btn" data-act="mirror" aria-pressed="${!!on}" title="Paint it on the twin panel too, or across the centreline (Ctrl+M)">Mirrored</button>`;
+  // Where layers show on the car, the same in Properties and the Finish panel: what stays on or
+  // off is a switch, what does something is a button. more: that panel's own buttons, after these
+  function onCarHtml(ls, l, more = '') {
+    const on = (k) => (ls.some((x) => x[k]) ? ' checked' : ''), pics = ls.filter((x) => x.type === 'text' || x.type === 'image');
+    return `<label class="switch" title="On the twin panel too, or across the centreline${app.mode === 'paint' ? ' (Ctrl+M)' : ''}">Mirrored<input id="f-mirrored" type="checkbox"${on('mirrored')}></label>` +
+      (pics.length ? `<label class="switch" title="Off: it reads the right way round on both sides. On: a true mirror image.">Reverse the other side<input id="f-mirrorFlip" type="checkbox"${pics.some((x) => x.mirrorFlip) ? ' checked' : ''}${pics.some((x) => x.mirrored) ? '' : ' disabled'}></label>` : '') +
+      `<label class="switch" title="Where it hangs over an edge linked in the Map tab, it carries on onto the panel that edge meets. A piece placed over its panel in the Map tab shows it too">Continue across edges<input id="f-continues" type="checkbox"${on('continues')}></label>` +
+      `<div class="acts">${trimButtons(l)}${trimClear(ls.find((x) => trimCount(x)) || l)}${more}</div>`;
+  }
   function propsHtml() {
     if (app.sel === 'base') return colourHead('<span class="pname">Base coat</span>');
     if (actions.swatchAt(app.sel)) { // Car extras: the pit box, colour squares, pitboard and name plate, one at a time
@@ -502,8 +510,7 @@ export function initUI(app, actions, version) {
       const l0 = many.find((x) => x.id === app.sel) || many[0], turn = actions.manyTurn(); // null: nothing among them can turn
       return colourHead(`<span class="pname">${many.length} layers</span>`) +
         fold('f-place', 'Place', posBoxes() + (turn === null ? '' : slider('f-turn', -180, 180, turn, 'Turn', 'They turn as one, about their middle. A group keeps its angle; a loose selection starts at 0 each time.')) +
-          `<label class="switch" title="Where they hang over an edge linked in the Map tab, they carry on onto the panel that edge meets. A piece placed over their panel in the Map tab shows them too">Continue across edges<input id="f-continues" type="checkbox"${many.some((x) => x.continues) ? ' checked' : ''}></label>` +
-          `<div class="acts">${trimButtons(l0)}${mirroredBtn(many.some((x) => x.mirrored))}${trimClear(many.find((x) => trimCount(x)) || l0)}</div>` + flipBtns()) +
+          onCarHtml(many, l0) + flipBtns()) +
         fold('f-look', 'Look', (fills.length ? fadeHtml(fills.find((x) => x.fillType === 'linear' || x.fillType === 'radial') || fills[0]) : '') +
           slider('f-opacity', 0, 100, (l0.opacity ?? 1) * 100, 'Opacity') +
           field('Blend', `<select id="f-blend" title="Multiply darkens what is under it, for a texture such as worn cardboard">${opt('', 'Normal', !l0.blend)}${opt('multiply', 'Multiply', l0.blend === 'multiply')}</select>`)) +
@@ -532,9 +539,7 @@ export function initUI(app, actions, version) {
     const place = l.locked ? '' : posBoxes() +
       (isPic ? slider('f-rotation', -180, 180, Math.round(l.rotation || 0), 'Turn') :
         l.type === 'fill' ? slider('f-turn', -180, 180, ((l.turn || 0) % 360 + 540) % 360 - 180, 'Turn') : '') +
-      (isPic ? `<label class="switch" title="Off: it reads the right way round on both sides. On: a true mirror image.">Reverse the other side<input id="f-mirrorFlip" type="checkbox"${l.mirrorFlip ? ' checked' : ''}${l.mirrored ? '' : ' disabled'}></label>` : '') +
-      `<label class="switch" title="Where it hangs over an edge linked in the Map tab, it carries on onto the panel that edge meets. A piece placed over its panel in the Map tab shows it too">Continue across edges<input id="f-continues" type="checkbox"${l.continues ? ' checked' : ''}></label>` +
-      `<div class="acts">${trimButtons(l)}${mirroredBtn(l.mirrored)}<button class="btn" data-act="separate" title="Make the mirrored side a layer of its own"${l.mirrored ? '' : ' disabled'}>Separate</button>${trimClear(l)}</div>` + flipBtns();
+      onCarHtml([l], l, `<button class="btn full" data-act="separate" title="Make the mirrored side a layer of its own"${l.mirrored ? '' : ' disabled'}>Separate</button>`) + flipBtns();
     // a shape's fill can fade to a second colour, or to nothing
     const look = (l.type !== 'fill' ? '' : fadeHtml(l)) +
       (!isText ? '' :
@@ -658,9 +663,7 @@ export function initUI(app, actions, version) {
         slider('fn-c-size', ...CARBON_SIZE, f.carbon.size, 'Size', 'How wide a strand is, in pixels of the sheet', 0.5) + slider('fn-c-contrast', 0, 100, f.carbon.contrast, 'Contrast', 'How differently the strands shine') + slider('fn-c-show', 0, 100, f.carbon.show, 'Show in paint', areas ? NOT_PAINT : 'Shades the weave into the paint too, so it shows in the shade. For bare carbon: near-black paint, and a little of this', 1, areas) +
         (f.carbon.weave ? '' : `<label class="switch" title="On: the weave runs on from panel to panel over their linked edges. Off: each panel looks like a piece of its own.">Weave across panels<input id="fn-c-across" type="checkbox"${f.carbon.across ? ' checked' : ''}></label>`)) +
       // where it shows on the car, at the bottom so the finishes stay put
-      (areas && layer && held.length === many ? `<label class="switch" title="Where it hangs over an edge linked in the Map tab, it carries on onto the panel that edge meets">Continue across edges<input id="f-continues" type="checkbox"${held.some((x) => x.continues) ? ' checked' : ''}></label>` +
-        `<label class="switch" title="The same area on the twin panel too, or across the centreline">Mirrored<input id="f-mirrored" type="checkbox"${held.some((x) => x.mirrored) ? ' checked' : ''}></label>` +
-        `<div class="acts">${trimButtons(layer)}${trimClear(held.find((x) => trimCount(x)) || layer)}${lone && layer.type === 'image' ? partsBtn() : ''}</div>` : '');
+      (areas && layer && held.length === many ? '<hr class="rule"><div class="sub">Place</div>' + onCarHtml(held, layer, lone && layer.type === 'image' ? partsBtn() : '') : '');
   }
 
   // ---------- Map mode's two panels ----------
