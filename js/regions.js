@@ -766,7 +766,7 @@ export function syncTwin(map, link, twin) {
   return !!out;
 }
 // the same two stretches, either way round, ends within tol px
-function sameLink(l, o, tol) {
+export function sameLink(l, o, tol) {
   const near = (p, q) => Math.hypot(p.x - q.x, p.y - q.y) < tol;
   const same = (s, t) => s.region === t.region && ((near(s.from, t.from) && near(s.to, t.to)) || (near(s.from, t.to) && near(s.to, t.from)));
   return (same(l.a, o.a) && same(l.b, o.b)) || (same(l.a, o.b) && same(l.b, o.a));
@@ -874,6 +874,87 @@ export function edgeAt(pts, x, y) {
   for (let k = 0; k < n; k++) if (cs[k] <= s + 1e-6) i = k;
   const start = cs[i], len = ((cs[(i + 1) % n] - start) % L + L) % L;
   return { start, len, at: (((s - start) % L) + L) % L / len };
+}
+
+// A panel's real corners and the edges between them, both numbered from 0 the way
+// the outline is listed: edge k runs from corner k to the next one, and is the
+// same whole edge a click on it picks (see edgeAt). Fewer than two corners: no edges.
+// → { corners: [{ x, y }], edges: [{ from, to (corner numbers), length, mid: { x, y }, out: { x, y } }] }
+// (out: which way is off the panel at the edge's middle, 1 long)
+export function cornersAndEdges(region) {
+  const pts = regionOutline(region), cum = arcs(pts), L = cum[pts.length], cs = realCorners(pts, cum), n = cs.length;
+  const at = (s) => { const q = arcAt(pts, cum, s); return { x: q.x, y: q.y }; };
+  const turn = turnOf(pts);
+  const out = (s) => { const a = at(s - 2), b = at(s + 2), l = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: turn * (b.y - a.y) / l, y: -turn * (b.x - a.x) / l }; };
+  return {
+    corners: cs.map(at),
+    edges: n < 2 ? [] : cs.map((s, k) => { const length = ((cs[(k + 1) % n] - s) % L + L) % L; return { from: k, to: (k + 1) % n, length, mid: at(s + length / 2), out: out(s + length / 2) }; }),
+  };
+}
+
+// How well the two sides of a link suit each other: each side's length, and how
+// far apart (px, on average) their shapes stay once one is turned, sized and, if
+// need be, flipped onto the other. swapped: the same with one side's ends changed
+// over; much less than `off` means the link may be the wrong way round.
+// → { a, b (lengths), off, swapped }, or null when a panel is gone
+export function linkMatch(map, link) {
+  const a = linkStretch(map, link, 'a'), b = linkStretch(map, link, 'b');
+  if (!a || !b) return null;
+  const N = 32, run = (st) => {
+    const q = Array.from({ length: N + 1 }, (_, k) => atArc(st.pts, st.cum, st.start + st.dir * st.len * k / N));
+    const mx = q.reduce((t, p) => t + p.x, 0) / q.length, my = q.reduce((t, p) => t + p.y, 0) / q.length;
+    return q.map(p => ({ x: p.x - mx, y: p.y - my }));
+  };
+  const A = run(a), B = run(b), k = a.len ? b.len / a.len : 1;
+  const apart = (P, Q) => {
+    let same = 0, re = 0, im = 0, fre = 0, fim = 0;
+    P.forEach((p, i) => {
+      const q = Q[i], x = p.x * k, y = p.y * k;
+      same += x * x + y * y + q.x * q.x + q.y * q.y;
+      re += x * q.x + y * q.y; im += x * q.y - y * q.x; // the best turn as it lies...
+      fre += x * q.x - y * q.y; fim += x * q.y + y * q.x; // ...and flipped over
+    });
+    return Math.sqrt(Math.max(0, same - 2 * Math.max(Math.hypot(re, im), Math.hypot(fre, fim))) / P.length);
+  };
+  return { a: a.len, b: b.len, off: apart(A, B), swapped: apart(A, [...B].reverse()) };
+}
+
+// Ends of a link that run a little way (under `reach` px) round a corner onto the
+// next edge, as an end dropped just past the corner does.
+// → [{ side, end: 'from' | 'to', past (px), corner: { x, y } }]
+export function endsPastCorners(map, link, reach = 30) {
+  const out = [];
+  for (const side of ['a', 'b']) {
+    const st = linkStretch(map, link, side);
+    if (!st) continue;
+    for (const s of realCorners(st.pts, st.cum)) {
+      const along = ((st.dir * (s - st.start)) % st.L + st.L) % st.L;
+      if (along > st.len) continue;
+      const near = Math.min(along, st.len - along);
+      if (near <= 1 || near >= reach || st.len < reach * 2) continue;
+      const q = arcAt(st.pts, st.cum, s);
+      out.push({ side, end: along < st.len / 2 ? 'from' : 'to', past: near, corner: { x: q.x, y: q.y } });
+    }
+  }
+  return out;
+}
+
+// The link that is this one's match on the other side of the car, and how far
+// (px) its worst end is from where this one's lands there. A link across the
+// centreline can be its own match. uneven: how much (px) a side of one is longer
+// than the same side of the other. → { twin, off, uneven }, twin null when there is none;
+// null when one of its panels has no pair or centreline to carry it by
+export function twinGap(map, link) {
+  const want = carriedLink(map, link);
+  if (!want) return null;
+  const twin = twinOf(map, link) || (sameLink(link, want, 30) ? link : null);
+  if (!twin) return { twin: null, off: 0, uneven: 0 };
+  const d = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+  const gap = (s, t) => (s.region !== t.region ? Infinity : Math.min(Math.max(d(s.from, t.from), d(s.to, t.to)), Math.max(d(s.from, t.to), d(s.to, t.from))));
+  const straight = Math.max(gap(want.a, twin.a), gap(want.b, twin.b)), crossed = Math.max(gap(want.a, twin.b), gap(want.b, twin.a));
+  const len = (l, side) => { const st = linkStretch(map, l, side); return st ? st.len : 0; };
+  const uneven = Math.max(...['a', 'b'].map((side) => Math.abs(len(link, side) - len(twin, straight <= crossed ? side : side === 'a' ? 'b' : 'a'))));
+  return { twin, off: Math.min(straight, crossed), uneven };
 }
 
 // How much longer one edge may be than the one it meets before only a stretch

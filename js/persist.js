@@ -175,6 +175,20 @@ export async function getTemplatesFolder({ ask = false } = {}) {
   if (state === 'prompt') state = await dir.requestPermission({ mode: 'read' });
   return state === 'granted' ? dir : null;
 }
+// The folder the mapping page (?mapper) saves its maps in: chosen there, and nothing is saved until it is.
+export async function pickMapsFolder() {
+  const dir = await window.showDirectoryPicker({ id: 'overspray-maps', mode: 'readwrite' });
+  await kvSet('mapsDir', dir);
+  return dir;
+}
+// → { dir, ok }: ok when it can be written to now. ask: from a click, the browser is asked again when that has lapsed
+export async function getMapsFolder({ ask = false } = {}) {
+  const dir = await kvGet('mapsDir');
+  if (!dir) return { dir: null, ok: false };
+  let state = await dir.queryPermission({ mode: 'readwrite' });
+  if (state === 'prompt' && ask) state = await dir.requestPermission({ mode: 'readwrite' });
+  return { dir, ok: state === 'granted' };
+}
 // the templates in it, and in folders inside it (a zip often unpacks into one of its own) → file handles
 export async function listTemplates(dir, deep = 3) {
   const out = [];

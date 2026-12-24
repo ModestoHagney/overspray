@@ -189,7 +189,14 @@ export function initUI(app, actions, version) {
     ['Delete', 'Del', 'remove', { off: !hasLayer() }],
   ];
   const menuDefs = () => ({
-    File: [
+    File: app.mapperPage ? [ // no livery is open or kept there
+      ['Open blank template…', '', 'pickTemplate', { tip: "The car's template from Trading Paints (PSD is best). The map of the last one is saved first" }],
+      ['Get a template…', '', 'getTemplate', { tip: "Where to download your car's template" }], 0,
+      ['Choose maps folder…', '', 'pickMaps', { tip: 'Where the maps made here are saved' }],
+      ['Save map', 'Ctrl+S', 'save', { tip: 'Every change is saved by itself. This saves it right now', needs: 1 }], 0,
+      ['Car setup…', '', 'carSetup', { tip: 'Your iRacing customer number and which car this is, for the paint file names' }],
+      ['Link iRacing paints folder…', '', 'linkFolder', { tip: 'Documents\\iRacing\\paints, so Live can put the map on the car' }],
+    ] : [
       ['New', '', 'newLivery', { tip: 'Start an empty livery. The one open now stays in Open › Saved livery…' }],
       ['Open', '', '', { sub: [
         ['Saved livery…', '', 'open', { tip: 'A livery you saved in this browser' }],
@@ -249,7 +256,7 @@ export function initUI(app, actions, version) {
       ['Theme', '', '', { sub: [['Light', '', 'theme:light', { tick: app.theme === 'light' }], ['Dark', '', 'theme:dark', { tick: app.theme === 'dark' }], ['Match system', '', 'theme:system', { tick: app.theme === 'system' }]] }], 0,
       ['Fit to screen', 'F', 'fit'],
     ],
-    Help: [['Tutorials', '', '', { sub: [['Getting set up', '', 'tour', { tip: 'The screen dims and walks you through the tabs, a template, Live and your first painted panel' }], ['Painting', '', 'tour:painting', { tip: 'The tools on the left, picking a colour, and the spec map' }], ['Maps', '', 'tour:maps', { tip: 'Finding a map for your car, or making one: pairs, centrelines and links' }], ['Gradients', '', 'tour:gradients', { tip: 'The car gradient: one fade along the whole car, and which panels sit where' }], ['Library', '', 'tour:library', { tip: 'Your pictures and shapes, and searching for icons' }], ['Drawing shapes', '', 'tour:shapes', { tip: 'Drawing a shape of your own and keeping it in the library' }]] }], 0, ['Keyboard shortcuts…', 'F1', 'shortcuts'], ["What's new…", '', 'whatsnew', { tip: 'What changed in each version' }], ['About…', '', 'about']],
+    Help: [...(app.mapperPage ? [] : [['Tutorials', '', '', { sub: [['Getting set up', '', 'tour', { tip: 'The screen dims and walks you through the tabs, a template, Live and your first painted panel' }], ['Painting', '', 'tour:painting', { tip: 'The tools on the left, picking a colour, and the spec map' }], ['Maps', '', 'tour:maps', { tip: 'Finding a map for your car, or making one: pairs, centrelines and links' }], ['Gradients', '', 'tour:gradients', { tip: 'The car gradient: one fade along the whole car, and which panels sit where' }], ['Library', '', 'tour:library', { tip: 'Your pictures and shapes, and searching for icons' }], ['Drawing shapes', '', 'tour:shapes', { tip: 'Drawing a shape of your own and keeping it in the library' }]] }], 0]), ['Keyboard shortcuts…', 'F1', 'shortcuts'], ["What's new…", '', 'whatsnew', { tip: 'What changed in each version' }], ['About…', '', 'about']],
   });
   const itemHtml = (it) => {
     if (!it) return '<hr>';
@@ -753,6 +760,21 @@ export function initUI(app, actions, version) {
         `${actions.folders() ? `<button class="btn${app.templatesDir ? '' : ' main'}" data-act="pickTemplates">${app.templatesDir ? 'Change…' : 'Choose folder…'}</button>` : ''}</div>${list}` +
         '<div class="acts"><button class="btn" data-act="loadReviews">Refresh</button><button class="btn" data-act="adminSignOut">Sign out</button></div>') + '</div>';
   }
+  // ?mapper: where the map is saved, and the driver's own paint when it is still to go back
+  function mapsHtml() {
+    const s = app.mapping, dir = app.mapsDir, row = (note, btn) => `<div class="rfolder"><span class="note">${note}</span>${btn}</div>`;
+    return (app.reviewKept && !app.live ? row(`Your own paint for ${esc(app.reviewKept.car)} is still to go back on the car.`, '<button class="btn main" data-act="putBackNow">Put it back</button>') : '') +
+      (!actions.folders() ? row('Saving maps needs Chrome or Edge.', '')
+        : !dir ? row('Choose the folder your maps are saved in.', '<button class="btn main" data-act="pickMaps">Choose maps folder…</button>')
+          : row(`Maps folder: ${esc(dir.name)}`, dir.ok ? '<button class="btn" data-act="pickMaps">Change…</button>' : '<button class="btn main" data-act="allowMaps" title="The browser wants to be asked again">Allow</button>')) +
+      (s ? `<div class="note">${s.error ? esc(s.error) : s.file ? `Saved as ${esc(s.file)}` : 'Not saved yet: it is saved at the first change'}</div>` : '');
+  }
+  // its start screen, in place of the usual one's words
+  function drawMapper() {
+    const open = !!app.doc.template;
+    document.body.classList.toggle('reviewlist', !open);
+    if (!open) $('empty').innerHTML = `<div class="reviews"><h3>Map a car</h3><div class="note">Nothing painted here is kept: only the map, in your maps folder.</div>${mapsHtml()}<div class="acts"><button class="btn main" data-act="pickTemplate">Open blank template…</button></div></div>`;
+  }
   function pieceHtml() {
     const m = app.doc.regionMap, list = pieces(m);
     if (!list.length) return '<div class="note">Open a blank template to get a map</div>' + libraryHtml();
@@ -772,7 +794,7 @@ export function initUI(app, actions, version) {
       `<label class="switch" title="Linked edges in their colours (always shown while Link edges is in use)">Linked edges<input id="m-links" type="checkbox"${app.mapShow.links ? ' checked' : ''}></label>` +
       `<label class="switch" title="Centrelines, dashed yellow (always shown while Set centreline is in use)">Centrelines<input id="m-centres" type="checkbox"${app.mapShow.centres ? ' checked' : ''}></label>` +
       '<div class="acts"><button class="btn" data-act="pickMapFile" title="A map saved as a file">Load map…</button><button class="btn" data-act="saveMap" title="Download this map as a file">Save map…</button></div>' +
-      '<hr class="rule">' + libraryHtml();
+      '<hr class="rule">' + (app.mapperPage ? mapsHtml() + '<hr class="rule">' : '') + libraryHtml();
   }
   // colours in use; `max`: how many, for the swatches
   function usedColours(max = 14) {
@@ -800,7 +822,7 @@ export function initUI(app, actions, version) {
     if (inMap && cur) cur.scrollIntoView({ block: 'nearest' });
   }
   const refreshChrome = () => drawChrome();
-  const refresh = () => { drawChrome(); drawPanels(); if (app.reviewPage) drawReviews(); };
+  const refresh = () => { drawChrome(); drawPanels(); if (app.reviewPage) drawReviews(); if (app.mapperPage) drawMapper(); };
 
   // A slider and the box beside it are one control. A value typed in the box
   // moves the slider and is announced as the slider's own change, so nothing

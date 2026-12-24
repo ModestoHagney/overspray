@@ -5,7 +5,7 @@
 // corrected.
 
 import { SIZE, createImageLayer, loadImage } from '../js/engine.js';
-import { regionOutline, regionById, centerLine, snapToOutline, slideAlong, edgeSpan, labelPoint, linkPoints, linkLength, linkDir, nearestIsStretch, matchPoint, twinLink, twinOf, syncTwin, addTwins, setMirror, suggestPairs, edgeSide, edgeLink, swapLinkEnds, MIRROR_KINDS } from '../js/regions.js';
+import { regionOutline, regionById, centerLine, snapToOutline, slideAlong, edgeSpan, labelPoint, linkPoints, linkLength, linkDir, nearestIsStretch, matchPoint, cornersAndEdges, twinLink, twinOf, syncTwin, addTwins, setMirror, suggestPairs, edgeSide, edgeLink, swapLinkEnds, MIRROR_KINDS } from '../js/regions.js';
 import { pieceAt } from '../js/mirror.js';
 import { hexToRgb } from './picker.js';
 
@@ -660,6 +660,28 @@ export function initMap(app, env) {
     for (const pl of m.places || []) {
       if (app.tool !== 'mplace' && !(cur && (pl.piece.region === cur.id || pl.at.region === cur.id))) continue;
       arrow(pl.piece.from, pl.piece.to, accent); arrow(pl.at.from, pl.at.to, accent);
+    }
+    // the numbers the map commands go by (corners(13), see mapcommands.js): dark on each corner, white on each edge
+    const tags = [];
+    for (const id of app.mapMark || []) {
+      const r = regionById(m, id);
+      if (!r) continue;
+      const { corners, edges } = cornersAndEdges(r), mid = S(labelPoint(r));
+      trace(regionOutline(r)); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4; ctx.stroke(); ctx.strokeStyle = '#101114'; ctx.lineWidth = 2; ctx.stroke();
+      const tag = (q, text, fill, ink, off) => { // the number stands a little off its spot, outside the panel, on a short line to it
+        const a = S(q);
+        let k = 22, x, y;
+        do { x = a.x + off.x * k; y = a.y + off.y * k; k += 12; } while (k < 90 && tags.some(t => Math.hypot(t.x - x, t.y - y) < 21)); // further off when another stands there
+        tags.push({ x, y });
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(x, y); ctx.strokeStyle = '#101114'; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, y, 11, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = ink; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.font = '700 13px "IBM Plex Mono", monospace'; ctx.fillStyle = ink; ctx.fillText(text, x, y + 0.5);
+      };
+      edges.forEach((e, k) => { dot(e.mid, 3, '#ffffff'); tag(e.mid, String(k + 1), '#ffffff', '#101114', e.out); });
+      corners.forEach((q, k) => { // between the ways off its two edges
+        const a = S(q), l = Math.hypot(a.x - mid.x, a.y - mid.y) || 1;
+        dot(q, 4, '#101114'); tag(q, String(k + 1), '#101114', '#ffffff', { x: (a.x - mid.x) / l, y: (a.y - mid.y) / l });
+      });
     }
     if (placing) arrow(placing.from, placing.to, accent);
     if (drag) arrow(drag.from, drag.to, accent);

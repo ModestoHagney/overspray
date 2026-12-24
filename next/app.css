@@ -122,6 +122,9 @@ body.workshop .docname { display: none; }
 .splash.bad p { color: var(--bad); }
 /* the review page (?review): only the shared maps, so what is for a livery is put away */
 body.reviewpage :is(#modes, #doc-name, #btn-news, [data-menu="File"], [data-menu="Edit"], [data-menu="Help"]), body.reviewlist :is(#btn-live, .dock, .panel, #tools, #menus, .foot, #btn-undo, #btn-redo) { display: none !important; }
+/* the mapping page (?mapper): only the map is kept, so there is no Paint or Spec to go to */
+body.mapperpage :is(#modes, #doc-name, #btn-news) { display: none !important; }
+body.mapperpage.reviewlist #menus { display: flex !important; }
 .reviews { pointer-events: auto; display: grid; gap: 12px; width: min(460px, calc(100vw - 40px)); max-height: 80vh; overflow: auto; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--fg); }
 .reviews h3 { margin: 0; }
 .rfolder { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
