@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 globalThis.document = {
   createElement: () => ({ width: 0, height: 0, getContext: () => null }),
 };
-const { paintFilenames, validCustid, matchCar, backupOriginals, nextLivePart, templateTarget } = await import('../js/iracing.js');
+const { paintFilenames, validCustid, matchCar, backupOriginals, nextLivePart, templateTarget, keepPaint, putPaintBack } = await import('../js/iracing.js');
 
 test('paintFilenames: car paint and its spec map', () => {
   assert.deepEqual(paintFilenames({ target: 'car', customNumber: false }, '123456'), ['car_123456.tga', 'car_spec_123456.tga']);
@@ -79,4 +79,41 @@ test('nextLivePart: the screen paint first, then the high-quality paint, then th
   assert.equal(nextLivePart({ quick: false, full: true, spec: true }), 'paint');
   assert.equal(nextLivePart({ quick: false, full: false, spec: true }), 'spec'); // the Spec tab: the paint did not change
   assert.equal(nextLivePart({ quick: false, full: false, spec: false }), null);
+});
+
+// a folder: { [name]: { text, at } }
+const folder = (files) => ({
+  files,
+  async getFileHandle(name, { create } = {}) {
+    if (!files[name] && !create) throw Object.assign(new Error('no'), { name: 'NotFoundError' });
+    if (files[name] === 'locked') throw Object.assign(new Error('locked'), { name: 'NotReadableError' });
+    let next;
+    return {
+      getFile: async () => Object.assign(new Blob([files[name].text]), { lastModified: files[name].at }),
+      createWritable: async () => ({ write: async (b) => { next = await b.text(); }, close: async () => { files[name] = { text: next, at: 999 }; }, abort: async () => {} }),
+    };
+  },
+  async removeEntry(name) { delete files[name]; },
+});
+
+test('after a review the driver has their own files again, and none that were not there', async () => {
+  const dir = folder({ 'car_1.tga': { text: 'mine', at: 1 } });
+  const kept = await keepPaint(dir, ['car_1.tga', 'car_spec_1.tga', null]);
+  dir.files['car_1.tga'] = { text: 'map', at: 5 }; dir.files['car_spec_1.tga'] = { text: 'map', at: 6 };
+  assert.deepEqual(await putPaintBack(dir, 'mx5', kept, { 'car_1.tga': 5, 'car_spec_1.tga': 6 }), []);
+  assert.deepEqual(Object.keys(dir.files), ['car_1.tga']);
+  assert.equal(dir.files['car_1.tga'].text, 'mine');
+});
+
+test('a file changed since the review, or never written by it, is left alone', async () => {
+  const dir = folder({ 'car_1.tga': { text: 'mine', at: 1 }, 'car_spec_1.tga': { text: 'mine too', at: 1 } });
+  const kept = await keepPaint(dir, ['car_1.tga', 'car_spec_1.tga']);
+  dir.files['car_1.tga'] = { text: 'newer', at: 9 };
+  assert.deepEqual(await putPaintBack(dir, 'mx5', kept, { 'car_1.tga': 5 }), ['car_1.tga']);
+  assert.equal(dir.files['car_1.tga'].text, 'newer');
+  assert.equal(dir.files['car_spec_1.tga'].at, 1);
+});
+
+test('a file that is there but cannot be read stops the review from starting, and is not taken for missing', async () => {
+  await assert.rejects(keepPaint(folder({ 'car_1.tga': 'locked' }), ['car_1.tga']), /locked/);
 });

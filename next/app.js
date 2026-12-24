@@ -20,7 +20,7 @@ import { readKit, kitLayers } from '../js/logos.js';
 import { moveIn, leftBehind, withoutItems, textSum, libraryFile, readLibraryFile } from '../js/library.js';
 import { loadTemplate, templatesNamed } from '../js/template.js';
 import { psdToLayers, xcfToLayers } from '../js/psd.js';
-import { saveToIracing, nextLivePart, paintFilenames, validCustid, exportPaintCanvas, paintsDir, carFolders, isPaintsFolder, matchCar, templateTarget } from '../js/iracing.js';
+import { saveToIracing, keepPaint, putPaintBack, paintStamps, nextLivePart, paintFilenames, validCustid, exportPaintCanvas, paintsDir, carFolders, isPaintsFolder, matchCar, templateTarget } from '../js/iracing.js';
 import { initUI } from './ui.js';
 import * as maplib from './maplib.js';
 import { hexToRgb } from './picker.js';
@@ -95,6 +95,7 @@ export const app = {
   reviews: null,                      // the review page's list (see maplib.openReviews); null until GitHub answers
   reviewsErr: '',
   reviewBusy: false,                  // one of them is being opened
+  reviewKept: null,                   // the driver's own paint, while a map under review is on the car in its place: { car, files (see keepPaint) }
   templatesDir: '',                   // the name of the folder their templates come from
   // making exclusion zones: only when the page is opened with ?zones, so nobody makes one by accident
   zonesAsk: /[?&]zones\b/.test(location.search),
@@ -637,7 +638,7 @@ async function runSave() {
   // while the pairing list is open, the guide on the car (pink panels) is only for looking: not saved, not an undo step
   // ponytail: a guide that was on before pairing is left out too while it is open; C puts it back after a reload
   const data = serializeDoc(pairGuide === null ? app.doc : { ...app.doc, layers: app.doc.layers.filter(l => l !== guideLayer(app.doc)) });
-  if (app.workshop || app.reviewPage) { capture(data); return; } // a shape being drawn: it has undo steps, but it is never saved as the livery nor sent to the car
+  if (app.workshop || app.reviewPage) { capture(data); if (app.reviewPage) liveSoon(); return; } // a shape being drawn: it has undo steps, but it is never saved as the livery nor sent to the car
   const json = JSON.stringify(data); // stringify before capture, which is free to intern
   capture(data);
   if (!app.projectId && (app.doc.layers.length || app.doc.template)) { // something in it: kept from now on
@@ -735,9 +736,10 @@ const liveSoon = () => {
   liveWantPaint();
   liveTimer = setTimeout(liveTick, app.mode === 'finish' ? 0 : LIVE_WAIT); // Spec tab: no paint to wait for
 };
+let carSheet = null; // a picture for the car that is not the one on screen (see liveTick)
 async function liveTick(attempt = 0) {
   clearTimeout(liveRetry);
-  if (!app.live || app.workshop || app.reviewPage) return; // a shape being drawn is not the livery
+  if (!app.live || app.workshop) return; // a shape being drawn is not the livery
   if (liveBusy) { liveAgain = true; return; }
   const part = app.mode === 'finish' && liveWants.spec ? 'spec' : nextLivePart(liveWants);
   if (!part) return;
@@ -749,12 +751,23 @@ async function liveTick(attempt = 0) {
     // the car gets the accurate picture; if the screen's is that already, it is not made a second time
     if (part === 'paint' && (dirty || !accurate || !composite)) { picture(true); requestDraw(); }
     if (part === 'quick' && (dirty || !composite)) picture(false); // the screen's own, as the next frame would make it
-    const fromScreen = () => (!dirty && !sansGuide && composite && (part === 'quick' || accurate) ? composite : null);
-    res = await saveToIracing(shown(), app.custid, { quiet: true, only: part === 'spec' ? 'spec' : 'paint', paint: fromScreen, specDoc: app.doc.layers.some(carOnly) ? realShown() : undefined }); // asked for when it is needed: the sheet may have been redrawn while the folder was being reached
+    const doc = shown();
+    const picked = () => {
+      if (!dirty && !sansGuide && composite && (part === 'quick' || accurate)) return composite;
+      // made on the canvas the screen shows: copied off it, and the screen's own picture made again, or the guide for the car stayed on the sheet
+      const made = renderPaint(doc, { linearEdges: true });
+      carSheet ??= Object.assign(document.createElement('canvas'), { width: SIZE, height: SIZE });
+      const g = carSheet.getContext('2d', { willReadFrequently: true });
+      g.clearRect(0, 0, SIZE, SIZE); g.drawImage(made, 0, 0);
+      dirty = true; requestDraw();
+      return carSheet;
+    };
+    res = await saveToIracing(doc, app.custid, { quiet: true, only: part === 'spec' ? 'spec' : 'paint', paint: picked, specDoc: app.doc.layers.some(carOnly) ? realShown() : undefined }); // asked for when it is needed: the sheet may have been redrawn while the folder was being reached
   } catch (err) { // a drawing error must not leave Live busy for good, skipping every later edit
     res = { ok: false, error: err && err.message };
   }
   liveBusy = false;
+  if (res.ok && app.reviewKept) persist.saveSetting('reviewPaintAt', paintStamps(app.reviewKept.car, app.reviewKept.files)).catch(() => {});
   if (!res.ok) liveWants[key] = true; // still to send
   if (liveAgain) { liveAgain = false; liveTick(); return; } // a newer change is waiting: send that
   if (!res.ok && attempt < LIVE_RETRIES) { liveRetry = setTimeout(() => liveTick(attempt + 1), 400); return; }
@@ -1215,6 +1228,7 @@ async function endShape(keep) {
   if (item) ui.say(`${item.name} is in Your shapes`);
 }
 
+let reviewLiveBusy = false; // Live is being turned on there
 // the template file a map under review goes on: the one it is named after, or else picked by hand, nearest names first
 // ponytail: a pick is not remembered; keep it by car if some template never matches
 async function reviewTemplate(name, files) {
@@ -1375,6 +1389,7 @@ const actions = {
   },
 
   async toggleLive() {
+    if (app.reviewPage) return actions.reviewLive();
     if (app.live && !app.liveBad) {
       app.live = false;
       app.liveOutside = null;
@@ -2004,9 +2019,70 @@ const actions = {
     } catch (err) { ui.say('Could not close it: ' + err.message, true); }
     r.busy = false; ui.refresh();
   },
+  // Live on the review page: the map under review goes on the car, and the
+  // driver's own paint comes back when it is turned off or the review is done
+  async reviewLive() {
+    if (app.live && !app.liveBad) { await actions.reviewLiveOff(); return; }
+    const rv = app.review;
+    if (!rv || reviewLiveBusy) return;
+    reviewLiveBusy = true;
+    try {
+      if (!persist.fsSupported()) { ui.say('Live needs Chrome or Edge', true); return; }
+      if (!validCustid(app.custid) && !await actions.carSetup()) return;
+      if (!await persist.getPaintsFolder().catch(() => null) && !await actions.linkFolder()) return;
+      const { root, cars } = await actions.paintsFolder(true);
+      if (!root || !cars.length) { ui.say('Allow Overspray to write to your iRacing paints folder, then click Live again', true); return; }
+      const file = maplib.carFile(rv.pr.file).split('/').pop();
+      let car = cars.find(c => maplib.mapFileName(c) === file);
+      if (!car) car = await ui.pickList({ title: `Which paints folder is ${file.replace(/\.json$/, '')}?`, empty: '', items: matchCar(file.replace(/\.json$/, ''), cars).ranked.map(x => ({ id: x.folder, name: x.folder })) });
+      if (!car || app.review !== rv) return;
+      if (app.reviewKept && app.reviewKept.car !== car && !await actions.reviewPutBack()) return; // another car's, still to go back
+      const dir = await root.getDirectoryHandle(car), d = app.doc;
+      if (!app.reviewKept) {
+        // the sim reads one of two paint files, by its custom number switch: the one last changed is taken to be the one in use
+        const [plain, num] = await Promise.all([false, true].map(async customNumber => (await persist.readFileFromFolder(dir, paintFilenames({ target: 'car', customNumber }, app.custid)[0]))?.lastModified || 0));
+        const keep = { car, customNumber: num > plain };
+        keep.files = await keepPaint(dir, paintFilenames({ target: 'car', customNumber: keep.customNumber }, app.custid));
+        await persist.saveSetting('reviewPaintAt', {});
+        await persist.saveSetting('reviewPaint', keep); // kept first: nothing is written to the car until it is
+        app.reviewKept = keep;
+      }
+      if (app.review !== rv) return;
+      d.car = car; d.customNumber = !!app.reviewKept.customNumber;
+      app.live = true; app.liveBad = false;
+      Object.assign(liveWants, { quick: true, full: true, spec: true });
+      if (rv.zone ? actions.zoneOnCar() : actions.guideOn()) liveSoon();
+      else await (rv.zone ? actions.toggleZoneOnCar() : actions.toggleGuide());
+    } catch (err) { ui.say('Could not put the map on the car: ' + err.message, true); }
+    finally { reviewLiveBusy = false; ui.refresh(); }
+  },
+  async reviewLiveOff() {
+    app.live = app.liveBad = false; app.liveOutside = null;
+    clearTimeout(liveTimer); clearTimeout(liveRetry);
+    ui.refreshChrome();
+    await actions.reviewPutBack();
+  },
+  // → whether it is done with. ask: from a click, for a folder the browser wants to be asked about again
+  async reviewPutBack(ask = false) {
+    const k = app.reviewKept;
+    if (!k) return true;
+    try {
+      const { root } = await actions.paintsFolder(ask);
+      const changed = await putPaintBack(await root.getDirectoryHandle(k.car), k.car, k.files, await persist.loadSetting('reviewPaintAt') || {});
+      app.reviewKept = null;
+      await persist.saveSetting('reviewPaint', null);
+      ui.say(changed.length ? `${changed.join(' and ')} changed since the review, so it is left as it is` : 'Your own paint is back on the car');
+    } catch { ui.say('Your own paint could not be put back on the car yet. It is kept: use Put it back in the list of maps', true); }
+    ui.refresh();
+    return !app.reviewKept;
+  },
+  putBackNow: () => actions.reviewPutBack(true),
+  // the name a map under review is saved by, when its file has a number after it
+  savedAs: (file) => { const to = maplib.carFile(file); return to === file ? '' : to.split('/').pop().replace(/\.json$/, ''); },
   // back to the list
   async reviewStop() {
     if (!app.review) return;
+    if (app.live) await actions.reviewLiveOff();
     app.review = null; app.zone = null;
     await setDoc(newDoc(), null);
     await actions.loadReviews();
@@ -3731,7 +3807,16 @@ async function boot() {
   resetHistory();
   ui.refresh();
   requestDraw();
-  if (app.reviewPage) { $('splash').remove(); await actions.loadReviews(); return; }
+  if (app.reviewPage) {
+    app.reviewKept = await within(persist.loadSetting('reviewPaint')).catch(() => null) || null;
+    $('splash').remove();
+    if (app.reviewKept) { // the page was closed with a map on the car
+      const dir = await persist.getPaintsFolder().catch(() => null);
+      if (dir && await dir.queryPermission({ mode: 'readwrite' }) === 'granted') await actions.reviewPutBack(); // else the list has a button for it: the browser asks only from a click
+    }
+    await actions.loadReviews();
+    return;
+  }
   const left = await checkOldCopy().catch(() => null); // not readable now: tried again next time
   $('splash').remove();
   if (left) await settleOldCopy(left);
