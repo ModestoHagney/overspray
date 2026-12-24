@@ -1,7 +1,8 @@
 // The shared map library: one map per car in a public GitHub repo, at
 // cars/<iRacing car folder>.json. Anyone reads it with no login; people add
 // maps by pull request (Share opens GitHub's upload page, which makes one for
-// them); admins, anyone with write access to the repo, review them here with
+// them, or sends it from here for an admin, whose uploads GitHub would put
+// straight in); admins, anyone with write access to the repo, review them here with
 // a GitHub key of their own. No page elements in here.
 
 export const REPO = 'ModestoHagney/overspray-maps';
@@ -19,6 +20,7 @@ export const mapFileName = (car, fallback) =>
 async function gh(path, key, opts = {}) {
   const res = await fetch(path.startsWith('http') ? path : API + path, {
     ...opts,
+    cache: 'no-store', // GitHub lets a browser reuse an answer for a minute, so a map just merged or removed showed as it was
     headers: { Accept: 'application/vnd.github+json', ...(key ? { Authorization: `Bearer ${key}` } : {}), ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
   });
   if (res.status === 404) return null;
@@ -41,7 +43,7 @@ const text = async (url) => {
 export async function listMaps() {
   const files = (await gh('/contents/cars')) || [];
   return files.filter(f => f.type === 'file' && f.name.endsWith('.json'))
-    .map(f => ({ name: f.name, url: f.download_url }))
+    .map(f => ({ name: f.name, url: `${f.download_url}?v=${f.sha}` })) // its own address for each version: GitHub hands out the old file for minutes after a change
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 export const fetchMap = text;
@@ -101,7 +103,7 @@ export async function openReviews(key) {
     const f = files.find(x => /^(cars\/[^/]+|zones\/[^/]+\/[^/]+)\.json$/.test(x.filename) && x.status !== 'removed');
     // raw_url goes by way of github.com, which a page can't read from: the
     // file straight from raw.githubusercontent.com, at the pull request's head
-    if (f && pr.head.repo) out.push({ number: pr.number, title: pr.title, by: pr.user.login, file: f.filename, sha: pr.head.sha, url: `https://raw.githubusercontent.com/${pr.head.repo.full_name}/${pr.head.sha}/${f.filename}` });
+    if (f && pr.head.repo) out.push({ number: pr.number, title: pr.title, by: pr.user.login, branch: pr.head.repo.full_name === REPO ? pr.head.ref : null, file: f.filename, sha: pr.head.sha, url: `https://raw.githubusercontent.com/${pr.head.repo.full_name}/${pr.head.sha}/${f.filename}` });
   }
   return out;
 }
@@ -119,18 +121,39 @@ export async function reviewMaps(key, pr) {
 export async function approve(key, pr, fixed) {
   if (!(await gh(`/pulls/${pr.number}`, key)).merged) await gh(`/pulls/${pr.number}/merge`, key, { method: 'PUT', body: JSON.stringify({ merge_method: 'squash', sha: pr.sha }) });
   const to = carFile(pr.file), moved = to !== pr.file;
-  if (fixed === null && !moved) return;
-  try { await saveFixes(key, pr, fixed, to, moved); } catch (err) { throw Object.assign(new Error(`Merged, but ${fixed !== null ? 'your fixes' : `the move to ${to}`} did not save: ${err.message}. Press Merge again to retry`), { merged: true }); }
+  if (fixed === null && !moved) return tidy(key, pr);
+  try { await saveFixes(key, pr, fixed, to, moved); await tidy(key, pr); } catch (err) { throw Object.assign(new Error(`Merged, but ${fixed !== null ? 'your fixes' : `the move to ${to}`} did not save: ${err.message}. Press Merge again to retry`), { merged: true }); }
 }
 async function saveFixes(key, pr, fixed, to, moved) {
   const merged = moved ? await gh(`/contents/${pr.file}?ref=main`, key) : null;
   const body = fixed !== null ? fixed : await text(merged.download_url);
   const cur = await gh(`/contents/${to}?ref=main`, key);
-  let bin = '';
-  for (const b of new TextEncoder().encode(body)) bin += String.fromCharCode(b);
-  const content = btoa(bin);
-  await gh(`/contents/${to}`, key, { method: 'PUT', body: JSON.stringify({ message: fixed !== null ? `Fixes to ${to} from review of #${pr.number}` : `${pr.file} saved as ${to} (#${pr.number})`, content, sha: cur && cur.sha, branch: 'main' }) });
+  await gh(`/contents/${to}`, key, { method: 'PUT', body: JSON.stringify({ message: fixed !== null ? `Fixes to ${to} from review of #${pr.number}` : `${pr.file} saved as ${to} (#${pr.number})`, content: base64(body), sha: cur && cur.sha, branch: 'main' }) });
   if (moved) await gh(`/contents/${pr.file}`, key, { method: 'DELETE', body: JSON.stringify({ message: `Remove ${pr.file}: saved as ${to}`, sha: merged.sha, branch: 'main' }) });
 }
 
-export const reject = (key, pr) => gh(`/pulls/${pr.number}`, key, { method: 'PATCH', body: JSON.stringify({ state: 'closed' }) });
+export const reject = (key, pr) => gh(`/pulls/${pr.number}`, key, { method: 'PATCH', body: JSON.stringify({ state: 'closed' }) }).then(() => tidy(key, pr));
+
+// An admin's own map, on a branch of its own with a pull request, so it waits
+// for review as everyone else's does.
+// → the pull request's number, or null when the shared map is the same already
+const BRANCH = 'map/';
+export async function submitMap(key, file, body) {
+  const path = `/contents/cars/${file}`, content = base64(body);
+  const [main, cur] = await Promise.all([gh('/git/ref/heads/main', key), gh(`${path}?ref=main`, key)]);
+  if (!main) throw new Error('that key cannot see the maps repo');
+  if (cur && cur.content && cur.content.replace(/\s/g, '') === content) return null;
+  const car = file.replace(/\.json$/, ''), branch = `${BRANCH}${car}-${Date.now()}`;
+  await gh('/git/refs', key, { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: main.object.sha }) });
+  try {
+    await gh(path, key, { method: 'PUT', body: JSON.stringify({ message: `Map for ${car}`, content, branch, ...(cur ? { sha: cur.sha } : {}) }) });
+    return (await gh('/pulls', key, { method: 'POST', body: JSON.stringify({ title: `Map for ${car}`, head: branch, base: 'main' }) })).number;
+  } catch (err) { await tidy(key, { branch }); throw err; }
+}
+// the branch submitMap made is no use once its pull request is done with; anyone else's is left alone
+const tidy = (key, pr) => (pr.branch && pr.branch.startsWith(BRANCH) ? gh(`/git/refs/heads/${pr.branch}`, key, { method: 'DELETE' }).catch(() => {}) : null);
+function base64(s) {
+  let bin = '';
+  for (const b of new TextEncoder().encode(s)) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
