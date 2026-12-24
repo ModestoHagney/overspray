@@ -20,7 +20,7 @@
 import { SIZE, createFillLayer, isRegionLayer, toLocal, layerCorners, layerMatrix, regenerateText, bendPicture, bendFor, mostBend, arcNow } from '../js/engine.js';
 import { bounds, flatten, contains, moved, mapped, segmentAt, midOf, bendTo, insertAt, removeAt, snapAngle, nextIndex, SHAPES, aspect, boxOutline, placed, joined } from '../js/shapes.js';
 import { regionOutline, snapToOutline, trimShape, growOutline, pointInPolygon } from '../js/regions.js';
-import { clipPolys, fadeStyleOf, repeatOffsets, copyLook, repeatAim } from '../js/engine.js';
+import { drawLayer, clipPolys, fadeStyleOf, repeatOffsets, copyLook, repeatAim } from '../js/engine.js';
 import { pieceAt } from '../js/mirror.js';
 
 const GRAB = 9;        // px: how close counts as "on" a point or dot
@@ -757,26 +757,26 @@ export function initTools(app, env) {
     return 'Space-drag to pan · wheel to zoom';
   };
 
-  // Text or a picture that only changes the shine paints nothing, so its
-  // outline is shown here: the picture itself, all in one colour.
-  const tints = new WeakMap(); // a picture → itself in that colour
-  function tinted(ctx, l, colour) {
-    let t = tints.get(l.img);
-    if (!t || t.colour !== colour) {
-      const w = l.img.width, h = l.img.height, k = Math.min(1, 1024 / Math.max(w, h, 1)), c = document.createElement('canvas'); // big enough to see its shape by
-      c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
-      const g = c.getContext('2d');
-      g.drawImage(l.img, 0, 0, c.width, c.height);
-      g.globalCompositeOperation = 'source-in';
-      g.fillStyle = colour; g.fillRect(0, 0, c.width, c.height);
-      tints.set(l.img, t = { colour, canvas: c });
-    }
-    const o = onScreen({ x: 0, y: 0 }), z = app.view.zoom, m = layerMatrix(l), w = l.img.width, h = l.img.height;
+  // What only changes the shine paints nothing, so it is shown here in one
+  // colour, just where it ends up: cut off by its trim, on its mirrored side
+  // and over linked edges too. All of it is drawn solid first and then laid
+  // down see-through, so the many small pieces it is carried in show no joins.
+  let solid = null;
+  function shine(ctx, layers, colour, alpha) {
+    if (!layers.length) return;
+    solid ||= document.createElement('canvas');
+    solid.width = ctx.canvas.width; solid.height = ctx.canvas.height; // this clears it too
+    const g = solid.getContext('2d'), o = onScreen({ x: 0, y: 0 });
+    g.setTransform(ctx.getTransform());
+    g.translate(o.x, o.y); g.scale(app.view.zoom, app.view.zoom);
+    for (const l of layers) drawLayer(g, l, true);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'source-in';
+    g.fillStyle = colour; g.fillRect(0, 0, solid.width, solid.height);
     ctx.save();
-    ctx.translate(o.x, o.y); ctx.scale(z, z);
-    ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
-    ctx.globalAlpha = 0.5;
-    ctx.drawImage(t.canvas, -w / 2, -h / 2, w, h);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(solid, 0, 0);
     ctx.restore();
   }
 
@@ -847,13 +847,13 @@ export function initTools(app, env) {
         } else if (l.img) outline(layerCorners(l));
         else ctx.beginPath();
       };
-      const isTarget = env.finishTargets();
+      const isTarget = env.finishTargets(), areas = env.areas();
+      shine(ctx, areas.filter(l => !isPic(l)), accent, 0.16);
+      shine(ctx, areas.filter(isPic), accent, 0.5); // stronger: letters are thin
       for (const l of app.doc.layers) {
         if (!l.visible) continue;
         if (l.specOnly) {
-          if (isPic(l)) tinted(ctx, l, accent);
           edge(l);
-          if (!isPic(l)) { ctx.fillStyle = accent; ctx.globalAlpha = 0.16; ctx.fill(); ctx.globalAlpha = 1; }
           ctx.setLineDash([5, 4]); ctx.strokeStyle = accent; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
         }
         if (isTarget(l)) {
@@ -916,7 +916,7 @@ export function initTools(app, env) {
       if (!twin) continue;
       if (isShape(twin)) path(twin.pts, true);
       else if (isRegionLayer(twin)) outline(corners(twin));
-      else if (twin.specOnly && isPic(twin)) { tinted(ctx, twin, accent); outline(layerCorners(twin)); } // nothing else shows where it is
+      else if (twin.specOnly && isPic(twin)) outline(layerCorners(twin));
       else ctx.beginPath();
       ctx.setLineDash([6, 4]); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3.5; ctx.stroke();
       ctx.strokeStyle = accent; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
