@@ -250,6 +250,7 @@ const realPaint = () => renderPaint(realShown(), { linearEdges: true });
 let quick = false, quickTimer = null; // an edit is in full flow: draw fast, tidy up when it pauses
 let dirty = true;       // the paint composite needs re-rendering
 let composite = null;
+let areasShown = [];    // the Spec tab's areas as they reach the spec map, made with `composite`: trimmed, mirrored, carried over linked edges
 let drawQueued = false;
 function requestDraw() {
   if (drawQueued) return;
@@ -292,6 +293,7 @@ function picture(wantAccurate) {
   sansGuide = wantSansGuide();
   if (sansGuide) { const g = guideLayer(doc); doc = { ...doc, layers: doc.layers.filter(l => l !== g) }; }
   dirty = false;
+  areasShown = doc.layers.filter(l => isArea(l) && l.visible);
   clearView = seeThroughView(doc);
   accurate = wantAccurate;
   if (wantAccurate) {
@@ -2122,7 +2124,7 @@ const actions = {
     change({ now: true });
   },
   trim() {
-    if (!actions.selected() || app.mode !== 'paint') return;
+    if (!actions.selected() || app.mode === 'map' || !canChange()) return;
     if (!app.doc.regionMap) { ui.say(NEEDS_TEMPLATE, true); return; }
     app.trimming = !app.trimming; app.picking = null;
     toolChanged();
@@ -2131,7 +2133,7 @@ const actions = {
   },
   endTrim() { if (!app.trimming) return; app.trimming = false; toolChanged(); requestDraw(); ui.refresh(); },
   trimClear() {
-    if (!actions.selected()) return;
+    if (!actions.selected() || !canChange()) return;
     for (const l of selectedLayers()) { l.clip = null; l.clipAt = null; }
     app.trimming = false; app.picking = null;
     toolChanged();
@@ -3591,6 +3593,7 @@ async function boot() {
       const cols = ts.filter(t => t.kind === 'colour').map(t => t.colour), ids = ts.filter(t => t.kind !== 'colour').map(t => t.id);
       return (l) => ids.includes(l.id) || (!isArea(l) && !hasOwnFinish(l) && layerColours(l).some(c => cols.includes(c)));
     },
+    areas: () => areasShown,
     mirrorImage: (l) => (l.mirrored && app.doc.regionMap ? mirrorImage(app.doc.regionMap, l) : null),
   });
   mapTools = initMap(app, {

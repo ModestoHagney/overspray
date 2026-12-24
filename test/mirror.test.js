@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 globalThis.document = {
   createElement: () => ({ width: 0, height: 0, getContext: () => null }),
 };
-const { mirrorLayer, pieceAt, withSeams, seamsOf } = await import('../js/mirror.js');
+const { mirrorLayer, pieceAt, withSeams, withMirrors, seamsOf } = await import('../js/mirror.js');
 const { createFillLayer } = await import('../js/engine.js');
 const { parseRegionMap, setMirror, carLinesWithTwins, pointInPolygon } = await import('../js/regions.js');
 
@@ -263,4 +263,14 @@ test('a paired panel with no car line of its own follows its twin\'s, mirrored o
   // a line of its own wins
   m.carLines.push({ regions: ['right'], from: { x: 0, y: 700 }, to: { x: 400, y: 700 }, a: 0.5, b: 1 });
   assert.equal(carLinesWithTwins(m).length, 2);
+});
+
+test('what only changes the shine stays that way where it is mirrored and carried over an edge', () => {
+  const m = map();
+  m.links = [{ a: { region: 'left', from: { x: 400, y: 0 }, to: { x: 400, y: 200 } }, b: { region: 'roof', from: { x: 1000, y: 0 }, to: { x: 1000, y: 200 } } }];
+  const l = shape(box(350, 50, 80, 40));
+  Object.assign(l, { specOnly: true, finishOwn: true, material: 'chrome', mirrored: true, continues: 'left' });
+  const out = withSeams(withMirrors({ regionMap: m, layers: [l] })).layers;
+  assert.ok(out.some(o => o.carry) && out.some(o => o.id.startsWith(l.id + '~m')));
+  assert.ok(out.every(o => o.specOnly && o.material === 'chrome'));
 });

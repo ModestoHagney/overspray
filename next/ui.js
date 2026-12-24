@@ -645,7 +645,6 @@ export function initUI(app, actions, version) {
     const same = !others.length ? '' : field('Same as', `<select id="fn-same" title="Take the finish another colour or layer has, exactly">${opt('', 'Choose…', true)}${others.map((o) =>
       opt(`${o.kind}:${o.kind === 'colour' ? o.colour : o.id}`, `${o.kind === 'colour' ? o.colour.toUpperCase() : o.name} · ${finishLabel(o.material, o.params)}`, false)).join('')}</select>`);
     return (words ? textHtml(layer) + slider('f-outlineWidth', 0, 30, layer.outlineWidth || 0, 'Outline', 'Thickens the letters') + '<hr class="rule">' : '') +
-      (lone && layer.type === 'image' ? `<div class="acts">${partsBtn()}</div>` : '') +
       '<canvas id="f-tile" class="ftile" width="472" height="300" aria-hidden="true"></canvas>' +
       `<div class="ftarget"><span id="f-target">${label}</span><b id="f-label"></b></div>` + scope +
       `<div class="finishes">${FINISHES.map((k) => `<button data-finish="${k}" aria-pressed="${k === preset}" title="${FINISH_TIPS[k]}">${finishName(k)}</button>`).join('')}</div>` +
@@ -658,7 +657,10 @@ export function initUI(app, actions, version) {
       (!f.carbon ? '' : `<div class="seg"><button data-weave="0" aria-pressed="${!f.carbon.weave}" title="Woven strands, stepping diagonally">Twill</button><button data-weave="1" aria-pressed="${!!f.carbon.weave}" title="Short chips pressed together, lying every way">Forged</button></div>` +
         slider('fn-c-size', ...CARBON_SIZE, f.carbon.size, 'Size', 'How wide a strand is, in pixels of the sheet', 0.5) + slider('fn-c-contrast', 0, 100, f.carbon.contrast, 'Contrast', 'How differently the strands shine') + slider('fn-c-show', 0, 100, f.carbon.show, 'Show in paint', areas ? NOT_PAINT : 'Shades the weave into the paint too, so it shows in the shade. For bare carbon: near-black paint, and a little of this', 1, areas) +
         (f.carbon.weave ? '' : `<label class="switch" title="On: the weave runs on from panel to panel over their linked edges. Off: each panel looks like a piece of its own.">Weave across panels<input id="fn-c-across" type="checkbox"${f.carbon.across ? ' checked' : ''}></label>`)) +
-      (areas && layer && held.length === many ? `<label class="switch" title="The same area on the twin panel too, or across the centreline">Mirrored<input id="f-mirrored" type="checkbox"${held.some((x) => x.mirrored) ? ' checked' : ''}></label>` : '');
+      // where it shows on the car, at the bottom so the finishes stay put
+      (areas && layer && held.length === many ? `<label class="switch" title="Where it hangs over an edge linked in the Map tab, it carries on onto the panel that edge meets">Continue across edges<input id="f-continues" type="checkbox"${held.some((x) => x.continues) ? ' checked' : ''}></label>` +
+        `<label class="switch" title="The same area on the twin panel too, or across the centreline">Mirrored<input id="f-mirrored" type="checkbox"${held.some((x) => x.mirrored) ? ' checked' : ''}></label>` +
+        `<div class="acts">${trimButtons(layer)}${trimClear(held.find((x) => trimCount(x)) || layer)}${lone && layer.type === 'image' ? partsBtn() : ''}</div>` : '');
   }
 
   // ---------- Map mode's two panels ----------
