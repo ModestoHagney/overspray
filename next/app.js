@@ -1429,7 +1429,7 @@ const actions = {
     app.finishKind = key;
     change({ now: true });
   },
-  // Carbon's switch and settings, of this finish alone. part: on | weave | size | contrast | show
+  // Carbon's switch and settings, of this finish alone. part: on | weave | across | size | contrast | show
   setCarbon(part, value) {
     const now = actions.finishNow();
     if (!now) return;
@@ -1438,7 +1438,7 @@ const actions = {
     else if (f.carbon) f.carbon[part] = value;
     else return;
     if (!actions.applyFinish(writeFinish(f, presetOf(f) || now.material))) return;
-    change(part === 'on' || part === 'weave' ? { now: true } : { panels: false });
+    change(part === 'on' || part === 'weave' || part === 'across' ? { now: true } : { panels: false });
   },
   // a slider or the Sparkle switch. part: met | rough | clear | sparkle | amount | size | strength
   tweakFinish(part, value) {
