@@ -58,7 +58,7 @@ test('the strands differ on any finish, stay within the numbers, and are the fin
 });
 
 test('a finish has carbon or sparkle, reads back as written, and is named by its weave', () => {
-  const f = { met: 0, rough: 128, clear: 0, sparkle: null, carbon: { ...CARBON, weave: 1, size: 9 } }, w = writeFinish(f);
+  const f = { met: 0, rough: 128, clear: 0, sparkle: null, carbon: { ...CARBON, weave: 1, size: 4.5 } }, w = writeFinish(f);
   assert.equal(w.material, 'carbon');
   assert.deepEqual(readFinish(w.material, w.params), f);
   assert.equal(finishLabel(w.material, w.params), 'Matte + forged carbon');
@@ -67,7 +67,7 @@ test('a finish has carbon or sparkle, reads back as written, and is named by its
 });
 
 test('carbon is kept when the livery is saved, on a layer, the base coat and a colour', async () => {
-  const d = createDoc(), l = createFillLayer('#ff0000'), w = writeFinish({ met: 0, rough: 51, clear: 0, carbon: { weave: 1, size: 8, contrast: 60, show: 20 } });
+  const d = createDoc(), l = createFillLayer('#ff0000'), w = writeFinish({ met: 0, rough: 51, clear: 0, carbon: { weave: 1, size: 5, contrast: 60, show: 20 } });
   l.finishOwn = true; l.material = d.baseMaterial = w.material; l.matParams = w.params; d.baseMatParams = w.params;
   d.layers.push(l); d.finishRules = [{ color: '#00ff00', ...w }];
   const back = await deserializeDoc(JSON.parse(JSON.stringify(serializeDoc(d))));
@@ -80,4 +80,10 @@ test('a logo that keeps its colours still does after a save', async () => {
   l.keepColour = true; d.layers.push(l, createFillLayer('#00ff00'));
   const back = await deserializeDoc(JSON.parse(JSON.stringify(serializeDoc(d))));
   assert.deepEqual(back.layers.map((x) => !!x.keepColour), [true, false]);
+});
+
+test('a weave wider than there is now comes down to the widest', () => {
+  assert.equal(resolveParams('carbon', { scale: 14 }).scale, 5);
+  assert.equal(readFinish('carbon', { scale: 14 }).carbon.size, 5);
+  assert.equal(writeFinish({ met: 0, rough: 51, clear: 0, carbon: { ...CARBON, size: 0 } }).params.scale, 1);
 });

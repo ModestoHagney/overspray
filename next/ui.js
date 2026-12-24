@@ -5,7 +5,7 @@
 import { pieces, hue, pairList, PAIR_COLOURS } from './map.js';
 import { SHAPES, PLAIN_SHAPES, roundedOf, plainOf, hollowOf, hollowed, softened, boxOutline, aspect, hasInner } from '../js/shapes.js';
 import { PATTERNS, PATTERN_LIMITS, patternKind } from '../js/patterns.js';
-import { TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops, strayExtras, mostBend } from '../js/engine.js';
+import { CARBON_SIZE, TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops, strayExtras, mostBend } from '../js/engine.js';
 import { FINISHES, finishName, finishLabel, finishList, layerColour, isArea, readFinish, presetOf } from '../js/finish.js';
 import { MIRROR_NAMES } from '../js/regions.js';
 import { renderTile } from './preview.js';
@@ -129,10 +129,10 @@ const WEIGHT_NAMES = { 100: 'Thin', 200: 'Extra light', 300: 'Light', 400: 'Regu
 // on the right. Dragged anywhere along it (Shift: slowly), or clicked to type.
 // The range input underneath holds the value and is what the panels listen to;
 // it still takes the arrow keys.
-const slider = (id, min, max, v, label, title = '') => {
-  const n = Math.round(v);
-  return `<div class="fillbar" style="--p:${((n - min) / (max - min)) * 100}%"${title ? ` title="${title}"` : ''}><input id="${id}" type="range" min="${min}" max="${max}" value="${n}" aria-label="${label}">` +
-    `<span class="bname">${label}</span><input class="nbox" data-for="${id}" type="number" min="${min}" max="${max}" step="1" value="${n}" aria-label="${label}: exact value" tabindex="-1"></div>`;
+const slider = (id, min, max, v, label, title = '', step = 1) => {
+  const n = Math.round(v / step) * step;
+  return `<div class="fillbar" style="--p:${((n - min) / (max - min)) * 100}%"${title ? ` title="${title}"` : ''}><input id="${id}" type="range" min="${min}" max="${max}" step="${step}" value="${n}" aria-label="${label}">` +
+    `<span class="bname">${label}</span><input class="nbox" data-for="${id}" type="number" min="${min}" max="${max}" step="${step}" value="${n}" aria-label="${label}: exact value" tabindex="-1"></div>`;
 };
 // a picture's Curve, as far as one of its shape can bend
 const curveSlider = (l) => { const f = l.flat || l.img, m = f ? mostBend(f.naturalWidth || f.width, f.naturalHeight || f.height) : 180; return slider('f-curve', -m, m, l.curve || 0, 'Curve', 'Or pull the blue dot under it on the sheet'); };
@@ -641,7 +641,7 @@ export function initUI(app, actions, version) {
       (!f.sparkle ? '' : slider('fn-amount', 1, 60, f.sparkle.amount, 'Amount') + slider('fn-size', 1, 12, f.sparkle.size, 'Size') + slider('fn-strength', 0, 100, f.sparkle.strength, 'Strength') + slider('fn-bright', 0, 100, f.sparkle.bright, 'Brightness', 'Each fleck also lightens the paint under it, so it shows bright even when it has nothing to mirror')) +
       `<label class="switch" title="A carbon weave in the shine, over whatever paint is there">Carbon<input id="fn-carbon" type="checkbox"${f.carbon ? ' checked' : ''}></label>` +
       (!f.carbon ? '' : `<div class="seg"><button data-weave="0" aria-pressed="${!f.carbon.weave}" title="Woven strands, stepping diagonally">Twill</button><button data-weave="1" aria-pressed="${!!f.carbon.weave}" title="Short chips pressed together, lying every way">Forged</button></div>` +
-        slider('fn-c-size', 3, 14, f.carbon.size, 'Size', 'How wide a strand is, in pixels of the sheet') + slider('fn-c-contrast', 0, 100, f.carbon.contrast, 'Contrast', 'How differently the strands shine') + slider('fn-c-show', 0, 100, f.carbon.show, 'Show in paint', 'Shades the weave into the paint too, so it shows in the shade. For bare carbon: near-black paint, and a little of this')) +
+        slider('fn-c-size', ...CARBON_SIZE, f.carbon.size, 'Size', 'How wide a strand is, in pixels of the sheet', 0.5) + slider('fn-c-contrast', 0, 100, f.carbon.contrast, 'Contrast', 'How differently the strands shine') + slider('fn-c-show', 0, 100, f.carbon.show, 'Show in paint', 'Shades the weave into the paint too, so it shows in the shade. For bare carbon: near-black paint, and a little of this')) +
       (t.kind === 'area' && layer && many === 1 ? `<label class="switch" title="The same area on the twin panel too, or across the centreline">Mirrored<input id="f-mirrored" type="checkbox"${layer.mirrored ? ' checked' : ''}></label>` : '');
   }
 
@@ -774,14 +774,15 @@ export function initUI(app, actions, version) {
     if (!r || r.disabled || document.activeElement === box) return;
     e.preventDefault();
     bar.setPointerCapture(e.pointerId);
-    const min = +r.min, max = +r.max, per = (max - min) / Math.max(1, bar.clientWidth);
+    const min = +r.min, max = +r.max, step = +r.step || 1, per = (max - min) / Math.max(1, bar.clientWidth);
     let x = e.clientX, v = +r.value, went = 0;
     const move = (m) => {
       const dx = m.clientX - x; x = m.clientX; went += Math.abs(dx);
       if (went < 3) return;
       v = Math.max(min, Math.min(max, v + dx * (m.shiftKey ? Math.min(per, Math.max(per / 8, 0.05)) : per)));
-      if (Math.round(v) === +r.value) return;
-      r.value = Math.round(v);
+      const n = Math.round(v / step) * step;
+      if (n === +r.value) return;
+      r.value = n;
       r.dispatchEvent(new Event('input', { bubbles: true }));
     };
     const up = () => {
@@ -1311,7 +1312,7 @@ export function initUI(app, actions, version) {
       const vars = k.colours.map((c) => `--k-${esc(c.key)}:${st.colours[c.key]}`).join(';');
       const word = (t, i) => `<div class="kitword"${live ? ` id="kit-w${i}"` : ''} style="${Number.isFinite(t.right) ? `right:${k.w - t.right}px` : `left:${t.left}px`};top:${t.top}px;font:${k.italic ? 'italic ' : ''}${k.weight || 400} ${t.size}px '${esc(k.font)}';color:var(--k-${esc(t.colour)})">${esc(st.texts[i])}</div>`;
       return `<div style="width:${k.w * s}px;height:${k.h * s}px"><div class="kitart"${live ? ' id="kit-art"' : ''} style="width:${k.w}px;height:${k.h}px;transform:scale(${s});${vars}">` +
-        k.parts.map((p) => !p.colour ? `<img class="kitpart" alt="" src="logos/${esc(k.id)}/${esc(p.file)}" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px">` : `<div class="kitpart" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px;-webkit-mask-image:url('logos/${esc(k.id)}/${esc(p.file)}');mask-image:url('logos/${esc(k.id)}/${esc(p.file)}');background:var(--k-${esc(p.colour)})"></div>`).join('') +
+        k.parts.map((p) => p.path ? `<svg class="kitpart" viewBox="0 0 ${p.w} ${p.h}" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px"><path d="${esc(p.path)}" fill="var(--k-${esc(p.colour)})"/></svg>` : !p.colour ? `<img class="kitpart" alt="" src="logos/${esc(k.id)}/${esc(p.file)}" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px">` : `<div class="kitpart" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px;-webkit-mask-image:url('logos/${esc(k.id)}/${esc(p.file)}');mask-image:url('logos/${esc(k.id)}/${esc(p.file)}');background:var(--k-${esc(p.colour)})"></div>`).join('') +
         k.words.map(word).join('') + '</div></div>';
     };
     const kitTile = (k) => `<span class="tilewrap"><button type="button" class="tile" data-kitopen="${esc(k.id)}" title="${esc(k.name)}"><div class="kitthumb">${kitArt(k, 84, 56)}</div><span>${esc(k.name)}</span></button></span>`;

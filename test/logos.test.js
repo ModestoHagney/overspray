@@ -9,7 +9,7 @@ const measure = (text, size) => text.length * size / 2; // any fixed width will 
 test('every kit in the list can be read, and its pictures are there', () => {
   for (const id of JSON.parse(readFileSync(new URL('../logos/index.json', import.meta.url)))) {
     const kit = readKit(JSON.parse(readFileSync(new URL(`../logos/${id}/logo.json`, import.meta.url))), id);
-    for (const p of kit.parts) assert.ok(readFileSync(new URL(`../logos/${id}/${p.file}`, import.meta.url)).length);
+    for (const p of kit.parts) if (p.file) assert.ok(readFileSync(new URL(`../logos/${id}/${p.file}`, import.meta.url)).length);
   }
 });
 
@@ -66,4 +66,19 @@ test('a locked logo may be a picture with no colours to pick, and keeps the ones
   const two = readKit({ ...plain, locked: true, colours: [{ key: 'a', hex: '#112233' }], parts: [{ ...part, colour: 'a' }] }, 'x');
   assert.equal(kitLayers(two, { colours: { a: '#ffffff' } }, { x: 0, y: 0 }, measure)[0].colour, '#112233');
   assert.throws(() => readKit({ ...plain, locked: true, parts: [{ ...part, colour: 'zz' }] }, 'x'), /part/);
+});
+
+test('a drawn part comes in as a shape where the kit has it; a locked logo cannot have one', () => {
+  const data = { name: 'X', w: 100, h: 100, colours: [{ key: 'a', hex: '#112233' }], parts: [{ name: 'Box', path: 'M0 0L40 0L40 20L0 20ZM10 5L10 15L30 15L30 5Z', colour: 'a', x: 10, y: 30, w: 40, h: 20 }] };
+  const [s] = kitLayers(readKit(data, 'x'), {}, { x: 1000, y: 1000 }, measure);
+  assert.equal(s.kind, 'shape');
+  assert.deepEqual([s.pts[0], s.pts.length, s.pts[4].m], [{ x: 960, y: 980 }, 8, true]);
+  assert.throws(() => readKit({ ...data, locked: true }, 'x'), /part/);
+  assert.throws(() => readKit({ ...data, parts: [{ ...data.parts[0], path: 'M0 0"><b' }] }, 'x'), /part/);
+});
+
+test('the Overspray logo starts about 400 px wide, all shapes', () => {
+  const kit = readKit(JSON.parse(readFileSync(new URL('../logos/overspray/logo.json', import.meta.url))), 'overspray');
+  assert.ok(Math.abs(kit.w - 400) < 5);
+  for (const i of [0, 1, 2]) for (const l of kitLayers(kitVariant(kit, i), {}, { x: 0, y: 0 }, measure)) assert.ok(l.kind === 'shape' && l.pts.length > 10);
 });
