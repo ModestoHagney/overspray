@@ -24,7 +24,7 @@ import { saveToIracing, nextLivePart, paintFilenames, validCustid, exportPaintCa
 import { initUI } from './ui.js';
 import * as maplib from './maplib.js';
 import { hexToRgb } from './picker.js';
-import { initTools, isShape, isBox, toOutline, moveLayer, setShape, fadeEnds, hasFade, hasAim } from './tools.js';
+import { initTools, isShape, isBox, moveLayer, setShape, fadeEnds, hasFade, hasAim } from './tools.js';
 import { moved, joined, boxOutline, placed, pieces, SHAPES, hasInner, outerOnly, wrapped, bounds as shapeBounds, mapped as shapeMapped } from '../js/shapes.js';
 import { searchIcons, iconShape, svgToShape } from './icons.js';
 import { loadFlags, findFlags, flagPicture } from './flags.js';
@@ -34,7 +34,7 @@ import { finishSpec, finishList, withFinishes, setRule, clearRule, ruleFor, laye
 import { initMap, syncGuide, guideLayer, guideParts, pairList, setGuidePink, GUIDE } from './map.js';
 import { initCarGradient } from './cargrad.js';
 import { startTour } from './tour.js';
-import { cleanPattern, loadPattern, panelsUnder } from '../js/patterns.js';
+import { cleanPattern, withPanels, patternOutline, patternKind, loadPattern, patternPicture } from '../js/patterns.js';
 import { mirrorLayer, mirrorImage, withMirrors, withSeams, seamsOf, seamBase } from '../js/mirror.js';
 import { pointInPolygon, regionOutline, parseRegionMap, mapFit, regionById, renameRegion, setMirror, addTwins, setMirrorKind, MIRROR_NAMES } from '../js/regions.js';
 
@@ -73,6 +73,7 @@ export const app = {
   bandWidth: 60,                      // px on the sheet
   stamp: { key: 'star', size: 120 },  // what the Stamp tool places: a shape's key (see motifOf) and its size on the sheet
   trimming: false,                    // clicks on the sheet choose the selected layer's panels
+  picking: null,                      // …or a pattern's: { id: which pattern, layer: its layer's id, once it has one }
   board: null,                        // the pitboard picked in Car extras: { p (its swatch), had (layer ids then) }; what is added since stays inside it
   piece: null,                        // Map mode: the selected panel's id
   centreFor: null,                    // Map mode: the panel a centreline is being set on, if fixed
@@ -387,7 +388,7 @@ function draw() {
   }
   const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#1f5fe0';
   const sel = doc.layers.find(l => l.id === app.sel);
-  if (sel && sel.visible && !sel.car && !(isShape(sel) && app.tool === 'select')) { // a car gradient has no box of its own // a shape shows its own outline and points
+  if (sel && sel.visible && !sel.car && !sel.pattern && !(isShape(sel) && app.tool === 'select')) { // a car gradient has no box of its own // a shape shows its own outline and points
     try {
       trace(layerCorners(sel));
       ctx.strokeStyle = accent;
@@ -513,7 +514,7 @@ function onBoard() {
   for (const l of app.doc.layers) {
     if (had.has(l.id)) continue;
     had.add(l.id);
-    if (l.car) continue; // a car gradient is the whole car's
+    if (l.car || l.pattern) continue; // a car gradient is the whole car's, and a pattern its panels'
     // put on the sheet elsewhere (the middle of the view, say): it moves onto the board
     try {
       const cs = layerCorners(l), cx = cs.reduce((t, q) => t + q.x, 0) / cs.length, cy = cs.reduce((t, q) => t + q.y, 0) / cs.length;
@@ -870,7 +871,7 @@ async function setDoc(doc, projectId) {
   if (tools) tools.cancel();
   if (mapTools) mapTools.cancel();
   app.piece = app.centreFor = null;
-  app.trimming = false;
+  app.trimming = false; app.picking = null;
   app.doc = doc;
   if (!doc.template && app.mode === 'map') actions.setMode('paint'); // Map is greyed out with no template
   leaveSpec();
@@ -955,6 +956,31 @@ function keepFadeOut(l) {
   if (typeof l.color2 === 'string' && l.color2.length === 9 && l.color2.endsWith('00')) l.color2 = l.color + '00';
 }
 // in Finish mode the paint is not to be disturbed: only an area may be changed
+// a pattern's drawing is here, or it says why not
+async function patternReady(id) {
+  try { await loadPattern(id); return true; } catch { ui.say('That pattern did not load. Check the internet connection and try again.', true); return false; }
+}
+// a pattern layer (or a new one, for the pattern being picked) put on these panels; on none, it goes
+function putPattern(l, ids) {
+  const old = l && l.pattern, pattern = old ? withPanels(old, ids) : cleanPattern({ id: app.picking.id, panels: ids }), pts = pattern && patternOutline(app.doc.regionMap, ids);
+  if (!pts) {
+    app.doc.layers = app.doc.layers.filter(x => x !== l);
+    app.picking.layer = null;
+    app.sel = null; app.sels = [];
+    pruneGroups();
+  } else {
+    if (!l) {
+      l = createFillLayer(app.colour);
+      l.shape = 'path'; l.name = patternKind(pattern.id).name;
+      app.doc.layers.push(l);
+      app.picking.layer = l.id;
+    }
+    l.pattern = pattern;
+    setShape(l, pts);
+    app.sel = l.id; app.sels = [];
+  }
+  change({ now: true });
+}
 const canChange = () => app.mode !== 'finish' || isArea(actions.selected());
 let spaceHeld = false; // Space is down: a drag moves the sheet
 let handFrom = 'select'; // the tool that was armed when the Hand was taken up
@@ -965,7 +991,7 @@ const toolChanged = () => {
   if (pairing && !pairingOn) actions.pairStart();
   else if (!pairing && pairingOn) actions.pairEnd();
   pairingOn = pairing;
-  cv.classList.toggle('draw', (app.tool !== 'select' && app.tool !== 'mpick' && app.tool !== 'hand') || app.trimming);
+  cv.classList.toggle('draw', (app.tool !== 'select' && app.tool !== 'mpick' && app.tool !== 'hand') || app.trimming || !!app.picking);
   handCursor();
 };
 // the open hand: Space is held, or the Hand tool is armed (never in the draw-a-shape window, whose view is held still)
@@ -1088,7 +1114,7 @@ function startShape() {
   app.doc.baseColor = '#ffffff';
   app.workshop = true;
   app.mode = 'paint'; app.tool = 'pen'; app.sel = null; app.sels = []; app.colour = '#101114';
-  app.trimming = false;
+  app.trimming = false; app.picking = null;
   document.body.classList.add('workshop');
   $('shapebox').hidden = false;
   resetHistory();
@@ -1351,7 +1377,7 @@ const actions = {
     app.tool = mode === 'map' ? 'mpick' : 'select';
     app.ftarget = null; app.fmore = [];
     if (mode !== 'finish' && isArea(actions.selected())) app.sel = null; // an area is Finish mode's to select
-    app.trimming = false;
+    app.trimming = false; app.picking = null;
     app.centreFor = null;
     toolChanged();
     requestDraw();
@@ -1932,8 +1958,8 @@ const actions = {
     change({ now: true });
   },
   continues() {
-    const l = actions.selected(), ls = selectedLayers();
-    if (!l || !canChange() || needTemplate()) return;
+    const l = actions.selected(), ls = selectedLayers().filter(x => !x.pattern);
+    if (!l || !ls.length || !canChange() || needTemplate()) return;
     if (ls.some(x => x.continues)) { for (const x of ls) x.continues = false; change({ now: true }); return; }
     if (ls.length > 1) { // each that sits on a panel with a linked edge
       let done = 0, first = null;
@@ -1947,9 +1973,9 @@ const actions = {
       change({ now: true });
       return;
     }
-    const s = seamsOf(app.doc.regionMap, l);
+    const s = seamsOf(app.doc.regionMap, ls[0]);
     if (s.error) { ui.say(s.error, true); ui.refresh(); return; }
-    l.continues = s.home.id;
+    ls[0].continues = s.home.id;
     const names = [...new Set(s.links.map(({ link, side }) => (regionById(app.doc.regionMap, link[side === 'a' ? 'b' : 'a'].region) || {}).name))].filter(n => !s.homes.some(h => h.name === n));
     const placed = s.places.map(({ place }) => regionById(app.doc.regionMap, place.piece.region).name);
     ui.say([names.length ? `Continues onto ${names.join(', ')} where it hangs over the edge` : s.links.length ? 'Continues across the linked edges between its panels' : '',
@@ -1978,30 +2004,56 @@ const actions = {
     change(part === 'to' ? { panels: false } : { now: true });
   },
   // ---- patterns ----
-  // A shape's colour in a pattern instead of all over (see js/patterns.js).
-  // Several selected take it as one, running on from panel to panel.
-  // part: id ('' for none) | reverse | size | turn | dx | dy
+  // A pattern is a layer of its own, on the panels picked for it (see
+  // js/patterns.js). Chosen in the Library: the pointer then picks its panels,
+  // and the layer is made with the first one.
+  async startPattern(id) {
+    if (needTemplate()) return;
+    if (!await patternReady(id)) return;
+    if (app.mode !== 'paint') actions.setMode('paint');
+    actions.setTool('select');
+    app.sel = null; app.sels = [];
+    app.picking = { id, layer: null };
+    toolChanged(); requestDraw(); ui.refresh();
+    ui.say(`${patternKind(id).name}: click the panels to put it on`);
+  },
+  // Choose panels, on a pattern layer: carry on picking
+  choosePanels() {
+    const l = actions.selected();
+    if (app.picking) return actions.endPicking();
+    if (!l || !l.pattern || l.locked || app.mode !== 'paint' || needTemplate()) return;
+    actions.setTool('select');
+    app.picking = { id: l.pattern.id, layer: l.id };
+    toolChanged(); requestDraw(); ui.refresh();
+  },
+  endPicking() { if (!app.picking) return; app.picking = null; toolChanged(); requestDraw(); ui.refresh(); },
+  // the panel clicked joins the pattern, or leaves it
+  pickPanel(id) {
+    const l = app.doc.layers.find(x => x.id === app.picking.layer && x.pattern), had = l ? l.pattern.panels : [];
+    putPattern(l, had.includes(id) ? had.filter(k => k !== id) : [...had, id]);
+  },
+  // every panel with a linked edge (or every panel, on a map with no links yet)
+  allPanels() {
+    if (!app.picking) return;
+    const map = app.doc.regionMap, linked = new Set((map.links || []).flatMap(k => [k.a.region, k.b.region]));
+    const ids = map.regions.filter(r => r.points && !r.kind && (!linked.size || linked.has(r.id))).map(r => r.id);
+    if (!ids.length) { ui.say('This template has no panels yet: set them up in Map', true); return; }
+    const l = app.doc.layers.find(x => x.id === app.picking.layer && x.pattern);
+    putPattern(l, [...new Set([...(l ? l.pattern.panels : []), ...ids])]);
+  },
+  // part: id | reverse | size | turn | dx | dy, of every selected pattern layer
   async setPattern(part, value) {
-    const ls = selectedLayers().filter(l => l.type === 'fill' && !isArea(l) && !l.car);
+    const doc = app.doc;
+    if (part === 'id' && !await patternReady(value)) { ui.refresh(); return; }
+    if (app.doc !== doc) return; // another livery (or an undo) came in while it loaded
+    const ls = selectedLayers().filter(l => l.pattern && !l.locked);
     if (!ls.length || !canChange()) return;
-    if (part !== 'id') {
-      for (const l of ls) if (l.pattern) l.pattern = cleanPattern({ ...l.pattern, [part]: value });
-      change(part === 'reverse' ? { now: true } : { panels: false });
-      return;
+    for (const l of ls) {
+      if (part === 'id' && l.name === patternKind(l.pattern.id).name) l.name = patternKind(value).name; // unless it was given one of its own
+      l.pattern = cleanPattern({ ...l.pattern, [part]: value });
     }
-    if (value) {
-      const doc = app.doc;
-      try { await loadPattern(value); } catch { ui.say('That pattern did not load. Check the internet connection and try again.', true); ui.refresh(); return; }
-      if (app.doc !== doc) return; // another livery (or an undo) came in while it loaded
-      for (const l of ls) if (isBox(l)) toOutline(l);
-      const had = ls.find(l => l.pattern), first = ls[0];
-      const panels = [...new Set(ls.flatMap(l => panelsUnder(doc.regionMap, l.pts)))];
-      // its middle starts on the middle of the first piece
-      const r = panels.length ? regionById(doc.regionMap, panels[0]) : null, box = r ? { rx: r.x, ry: r.y, rw: r.w, rh: r.h } : first;
-      const fresh = had ? had.pattern : cleanPattern({ at: { x: box.rx + box.rw / 2, y: box.ry + box.rh / 2 }, panels, id: value });
-      for (const l of ls) l.pattern = { ...(l.pattern || fresh), id: value };
-    } else for (const l of ls) l.pattern = null;
-    change({ now: true });
+    if (app.picking && part === 'id') app.picking.id = value;
+    change(part === 'reverse' || part === 'id' ? { now: true } : { panels: false });
   },
   // The colours a fade passes through between its own colour and the one it
   // fades to, [{ color, at: 0–1 }]. f(stops) → the new list, which every
@@ -2042,7 +2094,7 @@ const actions = {
   trim() {
     if (!actions.selected() || app.mode !== 'paint') return;
     if (!app.doc.regionMap) { ui.say(NEEDS_TEMPLATE, true); return; }
-    app.trimming = !app.trimming;
+    app.trimming = !app.trimming; app.picking = null;
     toolChanged();
     requestDraw();
     ui.refresh();
@@ -2051,7 +2103,7 @@ const actions = {
   trimClear() {
     if (!actions.selected()) return;
     for (const l of selectedLayers()) { l.clip = null; l.clipAt = null; }
-    app.trimming = false;
+    app.trimming = false; app.picking = null;
     toolChanged();
     change({ now: true });
   },
@@ -2068,7 +2120,7 @@ const actions = {
     if (!aside) {
       if (tools) tools.cancel();
       if (mapTools) mapTools.cancel();
-      app.trimming = false;
+      app.trimming = false; app.picking = null;
       if (id !== 'mcentre') app.centreFor = null;
       // Fill panel picked again while it is on: the next panel starts a new
       // layer, so the last one is let go of and keeps its colour and finish
@@ -2087,7 +2139,7 @@ const actions = {
   // part: settings to change; null takes the repeat off. `panels`: redraw the
   // panel too, for a change that shows or hides settings (a slider need not).
   setRepeat(part, panels = true) {
-    const ls = selectedLayers().filter(l => !l.locked);
+    const ls = selectedLayers().filter(l => !l.locked && !l.pattern);
     if (!ls.length || !canChange()) return;
     for (const l of ls) {
       if (part === null) { delete l.repeat; continue; }
@@ -2234,7 +2286,6 @@ const actions = {
     const sameColour = same(l => (l.color || '').toLowerCase());
     const sameRest = same(l => l.fillType || 'solid') && same(l => l.color2 || '') && same(l => JSON.stringify(l.stops || [])) && same(l => l.opacity ?? 1) && same(l => l.blend || '')
       && same(l => !!l.mirrored) && same(l => JSON.stringify(finishSpec(app.doc, l))) && same(l => JSON.stringify(l.clip || null))
-      && same(l => JSON.stringify(l.pattern || null))
       && same(l => JSON.stringify(l.repeat || null)); // copies and a plain shape are not the same thing
     // They cannot simply become one shape as they are: ask what is wanted.
     // → 'shape' (like the top one) | a colour for them all | 'group' | 'picture'
@@ -2249,7 +2300,6 @@ const actions = {
       if (how !== 'shape') { top.color = how; top.colorRef = null; keepFadeOut(top); } // the colour chosen for them all
       setShape(top, joined(targets.map(l => (isShape(l) ? l.pts : boxOutline(l.shape, l.rx, l.ry, l.rw, l.rh)))));
       top.shape = 'path';
-      if (top.pattern) top.pattern = cleanPattern({ ...top.pattern, panels: [...top.pattern.panels, ...panelsUnder(app.doc.regionMap, top.pts)] });
       if (credits.length) top.credits = credits;
       app.doc.layers = app.doc.layers.filter(l => l === top || !targets.includes(l));
       pruneGroups();
@@ -2313,7 +2363,7 @@ const actions = {
   wrap() {
     if (app.mode !== 'paint') return;
     const ids = new Set(selectedLayers().map(l => l.id));
-    const targets = app.doc.layers.filter(l => ids.has(l.id) && l.visible && l.type === 'fill' && !isArea(l)); // back to front
+    const targets = app.doc.layers.filter(l => ids.has(l.id) && l.visible && l.type === 'fill' && !l.pattern && !isArea(l)); // back to front
     if (!targets.length) { ui.say('Select the shapes to wrap. Ctrl+click them, or drag a box round them.'); return; }
     const top = targets[targets.length - 1];
     const pts = wrapped(targets.map(l => (isShape(l) ? l.pts : boxOutline(l.shape, l.rx, l.ry, l.rw, l.rh))));
@@ -2447,7 +2497,7 @@ const actions = {
     const l = actions.selected();
     if (!Number.isFinite(deg)) return;
     if (selectedLayers().length > 1) tools.turnManyTo(deg);
-    else if (l && l.type === 'fill') tools.turnTo(l, deg);
+    else if (l && l.type === 'fill' && !l.pattern) tools.turnTo(l, deg);
     else return;
     change({ panels: false });
   },
@@ -2749,9 +2799,11 @@ const actions = {
       },
       search: searchIcons, fetchIcon: iconShape,
       flags: { list: loadFlags, find: findFlags, picture: flagPicture },
+      patternPicture: (id) => patternPicture(id, app.colour),
       shapesOnly: !!app.workshop, // drawing a shape: only shapes can become part of it
     });
     if (!pick) return;
+    if (pick.kind === 'pattern') return actions.startPattern(pick.item.id);
     if (pick.kind === 'draw') return startShape();
     if (pick.kind === 'file') return actions.pickImage();
     if (pick.kind === 'shapefile') return $('file-shape').click();
@@ -2849,7 +2901,7 @@ const actions = {
   saveShape() {
     if (selectedLayers().length > 1) return actions.saveSet();
     const l = actions.selected();
-    if (!l || l.type !== 'fill') return;
+    if (!l || l.type !== 'fill' || l.pattern) return;
     const item = { id: 's' + newId(), name: l.name, shape: l.shape, w: l.rw, h: l.rh };
     if (l.credits && l.credits.length) item.credits = l.credits; // made from an icon: the credit goes with it
     if (isShape(l)) item.pts = moved(l.pts, -l.rx, -l.ry); // from its own corner, so it can be put anywhere
@@ -3146,6 +3198,7 @@ const actions = {
   // alone: just this layer, though it is in a group (its own row in the
   // Layers list, or a double click on the sheet). Otherwise one of a group brings the rest.
   select(id, add = false, alone = false) {
+    if (app.picking) { app.picking = null; toolChanged(); } // another layer: done with that pattern's panels
     anchor = id;
     const b = swatchAt(id);
     app.board = b && b.points ? { p: b, had: new Set(app.doc.layers.map(l => l.id)) } : null;
@@ -3449,7 +3502,7 @@ async function boot() {
     screenToDoc, docToScreen, change, requestDraw,
     select: actions.select, setTool: actions.setTool, toolChanged,
     say: ui.say, refreshChrome: ui.refreshChrome,
-    endTrim: actions.endTrim, addText: actions.addText,
+    endTrim: actions.endTrim, endPicking: actions.endPicking, pickPanel: actions.pickPanel, addText: actions.addText,
     selectedLayers, selectMany: actions.selectMany,
     // a shape made in Finish mode is an area: it paints nothing and carries a finish
     motif: (key) => motifOf(key) || { kind: 'star' },

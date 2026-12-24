@@ -2,7 +2,7 @@
 
 import { parseRegionMap } from './regions.js';
 import { SHAPES, placed, flatten, contains } from './shapes.js';
-import { cleanPattern, loadPattern, drawPattern, PATTERNS } from './patterns.js';
+import { cleanPattern, loadPattern, drawPattern, patternKind } from './patterns.js';
 
 export const SIZE = 2048; // iRacing paints are 2048 px square
 
@@ -921,7 +921,7 @@ function drawLayerContent(ctx, layer, pre = null) {
       ctx.scale(layer.flipH ? -1 : 1, layer.flipV ? -1 : 1);
       ctx.translate(-(rx + rw / 2), -(ry + rh / 2));
     }
-    if (layer.pattern && layer.shape === 'path' && layer.pts) drawPattern(ctx, layer, (pts) => fillShapePath('path', rx, ry, rw, rh, pts), linearEdges);
+    if (layer.pattern) drawPattern(ctx, layer, fillPaintStyle(ctx, layer, rx, ry, rw, rh), JSON.stringify([rx, ry, rw, rh, layer.color, layer.fillType, layer.color2, layer.gradAngle, layer.fadeFrom, layer.fadeTo, fadeStops(layer)]));
     else {
       const { style, path } = pre || regionPaint(ctx, layer);
       ctx.fillStyle = style;
@@ -1692,7 +1692,7 @@ export async function deserializeDoc(data) {
         });
         const { pattern } = doc.layers[doc.layers.length - 1];
         // one that will not load (offline, say) keeps its place, painted as nothing
-        if (pattern) await loadPattern(pattern.id).catch(() => { doc.missingPictures.push(`${(PATTERNS.find(p => p.id === pattern.id) || { name: pattern.id }).name} pattern`); });
+        if (pattern) await loadPattern(pattern.id).catch(() => { doc.missingPictures.push(`${patternKind(pattern.id).name} pattern`); });
       } else if (l.type === 'text') {
         const layer = {
           ...common(l, 'text', 'text'),
@@ -1743,6 +1743,8 @@ export async function deserializeDoc(data) {
     const repeat = cleanRepeat(l.repeat);
     if (repeat) loaded.get(l.id).repeat = repeat;
     // (a pattern from before Repeat, l.motif, is left out: the shape loads plain)
+    const own = loaded.get(l.id);
+    if (own.pattern) Object.assign(own, { mirrored: false, continues: undefined, repeat: undefined, flipH: false, flipV: false }); // it lies on the panels it was given, and nowhere else
     const ok = (q) => q && Number.isFinite(q.x) && Number.isFinite(q.y);
     const clip = clipPolys(l).map(p => p.filter(ok).map(q => ({ x: q.x, y: q.y }))).filter(p => p.length >= 3);
     if (!clip.length) continue;
