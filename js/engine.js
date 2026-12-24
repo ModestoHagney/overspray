@@ -27,7 +27,7 @@ export const MATERIALS = {
   flake:    { label: 'Flake',    met: 160, rough: 45,  clear: 0, tex: 'flake', density: 18, contrast: 100 },
   glitter:  { label: 'Glitter',  met: 170, rough: 60,  clear: 0, tex: 'glitter', density: 30, scale: 4, contrast: 100 },
   // a weave over the finish (see carbon.js): weave 0 twill, 1 forged; scale how wide a strand is; show how much of it is in the paint too
-  carbon:   { label: 'Carbon',   met: 0,   rough: 0,   clear: 0, tex: 'carbon', weave: 0, scale: 6, contrast: 45, show: 0 },
+  carbon:   { label: 'Carbon',   met: 0,   rough: 0,   clear: 0, tex: 'carbon', weave: 0, scale: 3, contrast: 45, show: 0 },
 };
 const SPARKLE_KNOBS = ['density', 'scale', 'contrast', 'weave', 'show'];
 
@@ -947,6 +947,7 @@ function drawLayerContent(ctx, layer, pre = null) {
   const { a, b, c, d, e, f } = layerMatrix(layer), { img } = layer;
   ctx.save();
   ctx.transform(a, b, c, d, e, f);
+  ctx.imageSmoothingQuality = 'high'; // the usual way is jagged on one drawn much smaller than it is
   ctx.drawImage(img, -img.width / 2, -img.height / 2);
   ctx.restore();
 }
@@ -1484,6 +1485,7 @@ export function serializeDoc(doc) {
       // its finish was chosen for this layer itself, so it does not follow a
       // colour's finish rule (see finish.js)
       finishOwn: l.finishOwn ? true : undefined,
+      keepColour: l.keepColour ? true : undefined, // a logo whose owner wants its colours left alone
       credits: Array.isArray(l.credits) && l.credits.length ? l.credits : undefined, // see cleanCredits
       repeat: l.repeat || undefined, // copies in a line or a grid, see repeatOffsets
       // a picture with parts turned off: the whole one, and a pixel inside each
@@ -1753,6 +1755,7 @@ export async function deserializeDoc(data) {
     if (l.mirrorFlip) loaded.get(l.id).mirrorFlip = true;
     if (typeof l.continues === 'string') loaded.get(l.id).continues = l.continues;
     if (l.finishOwn) loaded.get(l.id).finishOwn = true;
+    if (l.keepColour) loaded.get(l.id).keepColour = true;
     if (l.linearMix) loaded.get(l.id).linearMix = true;
     const at = (q) => (q && Number.isFinite(q.x) && Number.isFinite(q.y) ? { x: q.x, y: q.y } : null);
     if (at(l.fadeFrom) && at(l.fadeTo)) { loaded.get(l.id).fadeFrom = at(l.fadeFrom); loaded.get(l.id).fadeTo = at(l.fadeTo); }

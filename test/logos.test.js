@@ -57,3 +57,13 @@ test('a kit in more than one form gives the parts of the one asked for', () => {
   const bad = { name: 'X', colours: [{ key: 'a', hex: '#000000' }], variants: [{ name: 'One', w: 1, h: 1, parts: [{ file: 'a.png', colour: 'zz', x: 0, y: 0, w: 1, h: 1 }] }] };
   assert.throws(() => readKit(bad, 'x'), /part/);
 });
+
+test('a locked logo may be a picture with no colours to pick, and keeps the ones it has', () => {
+  const part = { file: 'a.png', x: 0, y: 0, w: 10, h: 10 }, plain = { name: 'X', w: 10, h: 10, parts: [part] };
+  assert.throws(() => readKit(plain, 'x'), /colour/);
+  const kit = readKit({ ...plain, locked: true }, 'x');
+  assert.equal(kitLayers(kit, {}, { x: 0, y: 0 }, measure)[0].colour, undefined);
+  const two = readKit({ ...plain, locked: true, colours: [{ key: 'a', hex: '#112233' }], parts: [{ ...part, colour: 'a' }] }, 'x');
+  assert.equal(kitLayers(two, { colours: { a: '#ffffff' } }, { x: 0, y: 0 }, measure)[0].colour, '#112233');
+  assert.throws(() => readKit({ ...plain, locked: true, parts: [{ ...part, colour: 'zz' }] }, 'x'), /part/);
+});

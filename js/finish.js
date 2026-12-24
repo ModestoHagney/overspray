@@ -23,7 +23,7 @@ export const finishName = (key) => (MATERIALS[key] || MATERIALS.gloss).label;
 // Carbon is a weave over the finish in the same way (the engine's 'carbon', see
 // carbon.js), so a finish has one or the other. Unlike Sparkle each finish
 // keeps its own settings: twill on the bonnet, forged on the mirrors.
-export const CARBON = { weave: 0, size: 6, contrast: 45, show: 0 }; // what ticking Carbon starts with
+export const CARBON = { weave: 0, size: 3, contrast: 45, show: 0 }; // what ticking Carbon starts with
 export const SPARKLE = { amount: 18, size: 1, strength: 100, bright: 50 }; // what ticking Sparkle starts with
 
 // A finish as the panel shows it, read from a material and its params:

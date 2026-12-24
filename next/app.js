@@ -751,6 +751,7 @@ async function liveTick(attempt = 0) {
 }
 
 // ---------- logo kits ----------
+const KEEPS = 'This logo keeps its own colours';
 // the kits listed in logos/index.json, read once a visit; one that cannot be read is left out
 let kitsLoading = null;
 const logoKits = () => (kitsLoading ||= (async () => {
@@ -2155,7 +2156,7 @@ const actions = {
     for (const l of ls) {
       if (part === null) { delete l.repeat; continue; }
       const r = l.repeat || cleanRepeat({ seed: newSeed() });
-      l.repeat = cleanRepeat({ ...r, ...(typeof part === 'function' ? part(r, l) : part) });
+      l.repeat = cleanRepeat({ ...r, ...(typeof part === 'function' ? part(r, l) : part), ...(l.keepColour ? { colors: [] } : {}) });
     }
     change({ panels });
   },
@@ -2338,6 +2339,7 @@ const actions = {
     merged.x = x0 + crop.width / 2;
     merged.y = y0 + crop.height / 2;
     merged.scale = 1;
+    if (targets.some(l => l.keepColour)) merged.keepColour = true;
     merged.linearMix = true; // its soft edges and fades go on mixing the way its parts' did
     if (credits.length) merged.credits = credits;
     // one finish for the lot: the top layer's
@@ -2899,6 +2901,7 @@ const actions = {
         return Object.assign(createImageLayer(await loadImage(src), src, s.name), { color: s.colour, x: s.x, y: s.y, scale: 1 });
       }));
     } catch { ui.say(`The ${k.name} logo could not be loaded. Check your connection.`, true); return; }
+    if (k.locked) for (const l of made) l.keepColour = true;
     const d = app.doc, gid = 'g' + newId();
     if (k.words.length && !GOOGLE_FONTS.includes(k.font)) d.googleFonts = [...new Set([...(d.googleFonts || []), k.font])];
     if (made.length > 1) {
@@ -2953,15 +2956,17 @@ const actions = {
   // typed: it came from a control the user is still holding, so panels stay.
   applyColour(hex, { ref = null, typed = false } = {}) {
     if (!swatchAt(app.sel)) app.colour = hex; // an extra's colour is not the next shape's: a logo on the pitboard would vanish into it
-    let painted = 0;
+    let painted = 0, kept = 0;
     if (app.sel === 'base') { app.doc.baseColor = hex; app.doc.baseRef = ref; painted = 1; }
     else if (swatchAt(app.sel)) { Object.assign(swatchAt(app.sel), { color: hex, ref }); delete swatchAt(app.sel).clear; delete swatchAt(app.sel).hole; painted = 1; } // a colour picked: the background is back
     else for (const l of selectedLayers()) { // every selected shape and text takes it
-      if (l.type === 'fill') { l.color = hex; l.colorRef = ref; keepFadeOut(l); painted++; }
+      if (l.keepColour) kept++;
+      else if (l.type === 'fill') { l.color = hex; l.colorRef = ref; keepFadeOut(l); painted++; }
       else if (l.type === 'text') { l.textColor = hex; l.colorRef = ref; regenerateText(l); painted++; }
       else if (l.type === 'image') { l.color = hex; l.colorRef = ref; painted++; } // the whole picture, one colour
     }
-    if (!painted) { if (!typed) ui.refresh(); return; } // nothing to paint: just the next shape's colour
+    if (kept) ui.say(KEEPS);
+    if (!painted && !(kept && ref)) { if (!typed) ui.refresh(); return; } // nothing to paint: just the next shape's colour
     change({ panels: !typed });
   },
   setColour: (hex) => actions.applyColour(hex, { typed: true }),
@@ -2970,6 +2975,7 @@ const actions = {
   makeShapes() {
     const l = actions.selected();
     if (!l || (l.type !== 'image' && l.type !== 'text') || !l.img || !canChange()) return; // text is a picture of its letters
+    if (l.keepColour) { ui.say(KEEPS); return; } // shapes take any colour
     const iw = l.img.naturalWidth || l.img.width, ih = l.img.naturalHeight || l.img.height;
     const k = Math.min(1, TRACE_PX / Math.max(iw, ih)), w = Math.max(1, Math.round(iw * k)), h = Math.max(1, Math.round(ih * k));
     const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -3026,7 +3032,7 @@ const actions = {
   },
   // a coloured picture back to its own colours
   ownColours() {
-    for (const l of selectedLayers()) if (l.type === 'image') { l.color = undefined; l.colorRef = null; }
+    for (const l of selectedLayers()) if (l.type === 'image' && !l.keepColour) { l.color = undefined; l.colorRef = null; }
     change();
   },
   usePalette(id) {
@@ -3097,7 +3103,7 @@ const actions = {
     });
     const now = (hex) => (saved.get(String(hex || '').toLowerCase()) || {}).color || hex;
     for (const l of d.layers) {
-      const c = saved.get(layerColour(l));
+      const c = !l.keepColour && saved.get(layerColour(l));
       if (c) {
         l.colorRef = c.id;
         if (l.type === 'text') { l.textColor = c.color; regenerateText(l); } else { l.color = c.color; if (l.type === 'fill') keepFadeOut(l); }

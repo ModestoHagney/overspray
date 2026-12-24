@@ -416,11 +416,11 @@ export function initUI(app, actions, version) {
           (down ? slider('f-rep-gapY', -200, 400, r.gapY, grid ? 'Gap down' : 'Gap') : '') +
           slider('f-rep-angle', -180, 180, r.angle, 'Angle')) +
         // more colours, and for a shape more outlines: the copies take turns with the layer's own, or pick by their roll
-        `<div class="field tiles"><span>Colours</span><span class="pair wrap">` +
+        (l.keepColour ? '' : `<div class="field tiles"><span>Colours</span><span class="pair wrap">` +
           `<span class="mwrap"><input class="mini" data-repc="-1" id="f-rep-cown" type="color" value="${esc(ownColour)}" title="The layer's own colour: click to change it" aria-label="The layer's own colour">${r.colors.length ? out('data-repcdrop', -1, 'colour') : ''}</span>` +
           r.colors.map((c, k) => `<span class="mwrap"><input class="mini" data-repc="${k}" id="f-rep-c${k}" type="color" value="${esc(c)}" title="Click to change this colour" aria-label="Copy colour ${k + 2}">${out('data-repcdrop', k, 'colour')}</span>`).join('') +
           (r.colors.length < 6 ? `<button type="button" class="icon" data-act="addRepeatColour" title="Add a colour for the copies to take, along with the layer's own" aria-label="Add a colour for the copies">+</button>` : '') +
-        '</span></div>' +
+        '</span></div>') +
         (l.type !== 'fill' ? '' :
           `<div class="field tiles"><span>Shapes</span><span class="pair wrap"><span class="mwrap"><span class="mtile" title="The layer's own shape">${ownShape}</span>${r.shapes.length ? out('data-repsdrop', -1, 'shape') : ''}</span>${r.shapes.map(tile).join('')}` +
           (r.shapes.length < 6 ? `<span class="plusbox" title="Add a shape for the copies to take, along with this one"><span class="icon" aria-hidden="true">+</span><select id="f-rep-addshape" aria-label="Add a shape for the copies">${opt('', 'Add a shape…', true)}${motifOptions('', null)}</select></span>` : '') +
@@ -452,8 +452,9 @@ export function initUI(app, actions, version) {
     const saved = d.palette.map((c) => `<span class="chipwrap"><button class="chip${c.id === linked ? ' on' : ''}" data-pal="${esc(c.id)}" title="${esc(c.name)} · ${esc(c.color.toUpperCase())}. Set to it, and it follows when this colour is changed. Right-click to rename or change."><i style="background:${esc(c.color)}"></i><span>${esc(c.name)}</span></button><button class="chipedit" data-edit="${esc(c.id)}" title="Rename or change" aria-label="Edit ${esc(c.name)}">${svg('edit')}</button></span>`).join('');
     // the colour's name under the selection's: its saved colour's, or the next "Colour n"
     const cur = actions.currentColour(), named = d.palette.find((c) => c.id === linked) || d.palette.find((c) => c.color === cur);
+    const kept = actions.selectedLayers().length > 0 && actions.selectedLayers().every((l) => l.keepColour);
     const cname = `<input id="f-cname" class="cname" type="text" maxlength="40" value="${esc(named ? named.name : 'Colour ' + (d.palette.length + 1))}" title="Click to name this colour. A named colour is saved, and everything set to it changes with it." aria-label="Colour name">`;
-    return `<div class="phead"><input data-colour="pick" id="c-pick" type="color" value="${esc(cur)}" title="Choose a colour" aria-label="Colour"><span class="pnames">${name}${cname}</span></div>` +
+    return `<div class="phead"><input data-colour="pick" id="c-pick" type="color" value="${esc(cur)}" title="${kept ? 'This logo keeps its own colours' : 'Choose a colour'}"${kept ? ' disabled' : ''} aria-label="Colour"><span class="pnames">${name}${cname}</span></div>` +
       `<div class="chips">${[...new Set([...usedColours(), ...d.palette.map((c) => c.color)])].map((c) => `<button class="dot" data-col="${c}" style="background:${c}" title="${c.toUpperCase()}" aria-label="${c}"></button>`).join('')}` +
       `<button class="savedarrow" data-savedfold aria-expanded="${open}" title="Saved colours${d.palette.length ? ' · ' + d.palette.length : ''}" aria-label="Saved colours">${open ? '▾' : '▸'}</button></div>` +
       (!open ? '' : (saved ? `<div class="saved">${saved}</div>` : '') +
@@ -547,7 +548,7 @@ export function initUI(app, actions, version) {
     // a shape's fill can fade to a second colour, or to nothing
     const look = (l.type !== 'fill' ? '' : fadeHtml(l)) +
       (!isText ? '' :
-      `<div class="with">${slider('f-outlineWidth', 0, 30, l.outlineWidth || 0, 'Outline')}<input id="f-outlineColor" type="color" value="${esc(hexOf(l.outlineColor || '') || '#000000')}" aria-label="Outline colour"></div>` +
+      `<div class="with">${slider('f-outlineWidth', 0, 30, l.outlineWidth || 0, 'Outline')}<input id="f-outlineColor" type="color" value="${esc(hexOf(l.outlineColor || '') || '#000000')}" ${l.keepColour ? 'disabled ' : ''}aria-label="Outline colour"></div>` +
       slider('f-letterSpacing', -40, 40, l.letterSpacing || 0, 'Spacing') +
       slider('f-curve', -180, 180, l.curve || 0, 'Curve', 'Or pull the blue dot under it on the sheet') +
       (!lined ? '' : slider('f-lineSpacing', 60, 300, l.lineSpacing || 120, 'Line spacing') +
@@ -565,8 +566,8 @@ export function initUI(app, actions, version) {
       : isText ? 'The lettering becomes a shape, so it can fade and be reshaped. It can no longer be retyped.' : 'For a picture or text';
     const turnInto = l.locked ? '' : `<div class="acts"><button class="btn" data-act="split" title="Undo a merge: one shape for each piece again"${off(inPieces)}>Split</button>` +
       `<button class="btn" data-act="fillIn" title="Make it solid: its holes are filled"${off(inPieces && hasInner(l.pts))}>Fill in</button>` +
-      `<button class="btn" data-act="makeShapes" title="${shapeHow}"${off(isPic)}>Make shapes</button>` +
-      `<button class="btn" data-act="ownColours" title="Take the colour off again"${off(l.type === 'image' && l.color)}>Original colours</button>` +
+      `<button class="btn" data-act="makeShapes" title="${shapeHow}"${off(isPic && !l.keepColour)}>Make shapes</button>` +
+      `<button class="btn" data-act="ownColours" title="Take the colour off again"${off(l.type === 'image' && l.color && !l.keepColour)}>Original colours</button>` +
       `<button class="btn full" data-act="partsOff" title="For a flat-colour picture such as a flag or logo: click the parts to leave out. It stays one picture, and they can be turned on again."${off(l.type === 'image')}>Turn off parts…</button></div>`;
     return head + fold('f-place', 'Place', place) + fold('f-look', 'Look', look) + (l.specOnly ? '' : repeatHtml(l)) + fold('f-shape', 'Shape', turnInto);
   }
@@ -1282,7 +1283,7 @@ export function initUI(app, actions, version) {
   // sets, whose finds come in as shapes. search(query) → { ids, capped, draw(ids) };
   // fetchIcon(find) → the shape made from one.
   // shapesOnly: pictures are left out (a shape is being drawn, and only shapes can join it)
-  // kits: logo kits (js/logos.js), one tab each; kitFont(kit) puts a kit's font on the page for its preview
+  // kits: logo kits (js/logos.js), all under Logos; kitFont(kit) puts a kit's font on the page for its preview
   async function library(lib, { remove, search, fetchIcon, flags, patternPicture, shapesOnly = false, kits = [], kitFont = () => {} }) {
     let tab = shapesOnly ? (lib.shapes.length ? 'shapes' : 'search') : lib.logos.length ? 'logos' : lib.shapes.length ? 'shapes' : 'search', picked = null;
     let query = '', hits = null, found = null, shown = 0, state = ''; // hits: what the last search matched; found: those drawn so far; state: '' | 'busy' | a message
@@ -1301,18 +1302,25 @@ export function initUI(app, actions, version) {
     const filters = () => FILTERS.map(([k, name]) => `<button type="button" data-only="${k}" aria-pressed="${k === only}">${name}${hits ? ' · ' + count(k) : ''}</button>`).join('');
     // a logo kit's tab: the logo as it will come in, its words as typed and a colour per part
     const kitAt = {}; // kit id → { texts, colours }: kept while the library is open
-    const kitOf = () => kits.find((k) => 'kit:' + k.id === tab);
+    let kitId = null; // the logo opened on the Logos tab, or null for all of them
+    const kitOf = () => (tab === 'kits' && kits.find((k) => k.id === kitId)) || null;
     const kitNow = (k) => (kitAt[k.id] ||= { variant: 0, texts: k.words.map((t) => t.text), colours: kitColours(k) });
-    const kitBody = (kit) => {
-      const st = kitNow(kit), k = kitVariant(kit, st.variant), s = Math.min(440 / k.w, 330 / k.h);
+    // a logo drawn to fit a box; live: the one whose words and colours are being changed
+    const kitArt = (kit, bw, bh, live) => {
+      const st = kitNow(kit), k = kitVariant(kit, st.variant), s = Math.min(bw / k.w, bh / k.h);
       const vars = k.colours.map((c) => `--k-${esc(c.key)}:${st.colours[c.key]}`).join(';');
-      const word = (t, i) => `<div class="kitword" id="kit-w${i}" style="${Number.isFinite(t.right) ? `right:${k.w - t.right}px` : `left:${t.left}px`};top:${t.top}px;font:${k.italic ? 'italic ' : ''}${k.weight || 400} ${t.size}px '${esc(k.font)}';color:var(--k-${esc(t.colour)})">${esc(st.texts[i])}</div>`;
-      return `<div class="kit"><div class="kitview" role="img" aria-label="${esc(k.name)} logo as it will be added"><div style="width:${k.w * s}px;height:${k.h * s}px"><div class="kitart" id="kit-art" style="width:${k.w}px;height:${k.h}px;transform:scale(${s});${vars}">` +
-        k.parts.map((p) => `<div class="kitpart" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px;-webkit-mask-image:url('logos/${esc(k.id)}/${esc(p.file)}');mask-image:url('logos/${esc(k.id)}/${esc(p.file)}');background:var(--k-${esc(p.colour)})"></div>`).join('') +
-        k.words.map(word).join('') + '</div></div></div>' +
-        `<div class="kitside">${!k.variants ? '' : `<div class="kitforms" role="group" aria-label="What to add">${k.variants.map((v, i) => `<button type="button" class="btn" data-kitform="${i}" aria-pressed="${i === st.variant}">${esc(v.name)}</button>`).join('')}</div>`}${k.words.map((t, i) => `<label class="kitfield"><input type="text" data-kitword="${i}" value="${esc(st.texts[i])}" spellcheck="false" autocomplete="off" aria-label="${t.service ? 'Service' : 'Name'}"></label>`).join('')}` +
-        k.colours.filter((c) => k.parts.some((p) => p.colour === c.key) || k.words.some((t) => t.colour === c.key)).map((c) => `<div class="kitcol"><span>${esc(c.name)}</span><span class="kitpick"><button type="button" class="eye" data-kitundo="${esc(c.key)}" title="Back to ${c.hex}" aria-label="Reset ${esc(c.name)} colour">${svg('reset')}</button><input type="color" id="kit-c-${esc(c.key)}" data-kitcol="${esc(c.key)}" value="${st.colours[c.key]}" aria-label="${esc(c.name)} colour"></span></div>`).join('') +
-        '<button type="button" class="btn" data-kitreset style="align-self:flex-start">Reset colours</button>' +
+      const word = (t, i) => `<div class="kitword"${live ? ` id="kit-w${i}"` : ''} style="${Number.isFinite(t.right) ? `right:${k.w - t.right}px` : `left:${t.left}px`};top:${t.top}px;font:${k.italic ? 'italic ' : ''}${k.weight || 400} ${t.size}px '${esc(k.font)}';color:var(--k-${esc(t.colour)})">${esc(st.texts[i])}</div>`;
+      return `<div style="width:${k.w * s}px;height:${k.h * s}px"><div class="kitart"${live ? ' id="kit-art"' : ''} style="width:${k.w}px;height:${k.h}px;transform:scale(${s});${vars}">` +
+        k.parts.map((p) => !p.colour ? `<img class="kitpart" alt="" src="logos/${esc(k.id)}/${esc(p.file)}" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px">` : `<div class="kitpart" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px;-webkit-mask-image:url('logos/${esc(k.id)}/${esc(p.file)}');mask-image:url('logos/${esc(k.id)}/${esc(p.file)}');background:var(--k-${esc(p.colour)})"></div>`).join('') +
+        k.words.map(word).join('') + '</div></div>';
+    };
+    const kitTile = (k) => `<span class="tilewrap"><button type="button" class="tile" data-kitopen="${esc(k.id)}" title="${esc(k.name)}"><div class="kitthumb">${kitArt(k, 84, 56)}</div><span>${esc(k.name)}</span></button></span>`;
+    const kitBody = (kit) => {
+      const st = kitNow(kit), k = kitVariant(kit, st.variant);
+      return `<div class="kit"><div class="kitview" role="img" aria-label="${esc(k.name)} logo as it will be added">${kitArt(kit, 440, 330, true)}</div>` +
+        `<div class="kitside"><button type="button" class="btn" data-kitopen="" title="All the logos" style="align-self:flex-start">← Back</button>${!k.variants ? '' : `<div class="kitforms" role="group" aria-label="What to add">${k.variants.map((v, i) => `<button type="button" class="btn" data-kitform="${i}" aria-pressed="${i === st.variant}">${esc(v.name)}</button>`).join('')}</div>`}${k.words.map((t, i) => `<label class="kitfield"><input type="text" data-kitword="${i}" value="${esc(st.texts[i])}" spellcheck="false" autocomplete="off" aria-label="${t.service ? 'Service' : 'Name'}"></label>`).join('')}` +
+        (k.locked ? '<div class="note">This logo keeps its own colours.</div>' : k.colours.filter((c) => k.parts.some((p) => p.colour === c.key) || k.words.some((t) => t.colour === c.key)).map((c) => `<div class="kitcol"><span>${esc(c.name)}</span><span class="kitpick"><button type="button" class="eye" data-kitundo="${esc(c.key)}" title="Back to ${c.hex}" aria-label="Reset ${esc(c.name)} colour">${svg('reset')}</button><input type="color" id="kit-c-${esc(c.key)}" data-kitcol="${esc(c.key)}" value="${st.colours[c.key]}" aria-label="${esc(c.name)} colour"></span></div>`).join('') +
+        '<button type="button" class="btn" data-kitreset style="align-self:flex-start">Reset colours</button>') +
         '<button type="button" class="btn main" data-kitadd style="margin-top:auto">Add to livery</button></div></div>';
     };
     // the Flags tab: every flag, narrowed as you type
@@ -1343,7 +1351,7 @@ export function initUI(app, actions, version) {
     const show = () => { if (tab === 'search' && $('lib-found')) { $('lib-only').innerHTML = filters(); $('lib-found').innerHTML = results(); } };
     const draw = () => {
       const sets = shapesOnly ? [] : lib.sets || []; // several layers saved as one: not something a shape can be drawn from
-      const tabs = [['logos', `Your pictures${lib.logos.length ? ' · ' + lib.logos.length : ''}`], ['shapes', `Your shapes${lib.shapes.length + sets.length ? ' · ' + (lib.shapes.length + sets.length) : ''}`], ...(shapesOnly ? [] : [['patterns', 'Patterns']]), ['search', 'Search icons'], ...(shapesOnly ? [] : [['flags', 'Flags']]), ...(shapesOnly ? [] : kits.map((k) => ['kit:' + k.id, esc(k.name)]))].filter(([k]) => !shapesOnly || k !== 'logos');
+      const tabs = [['logos', `Your pictures${lib.logos.length ? ' · ' + lib.logos.length : ''}`], ['shapes', `Your shapes${lib.shapes.length + sets.length ? ' · ' + (lib.shapes.length + sets.length) : ''}`], ...(shapesOnly ? [] : [['patterns', 'Patterns']]), ['search', 'Search icons'], ...(shapesOnly ? [] : [['flags', 'Flags']]), ...(shapesOnly || !kits.length ? [] : [['kits', 'Logos']])].filter(([k]) => !shapesOnly || k !== 'logos');
       const side = tab === 'logos' ? '<button type="button" class="btn" data-lib="file:">Picture from a file…</button>'
         : tab === 'shapes' ? (shapesOnly ? '' : '<button type="button" class="btn main" data-lib="draw:" title="A blank page and the drawing tools: what you draw is saved here as one shape">Draw a shape</button>') +
           `<button type="button" class="btn" data-lib="shapefile:" title="What the file fills becomes a shape: it takes a colour and works as a stamp or a repeat's shape">Shape from an SVG file…</button>` : '';
@@ -1352,6 +1360,7 @@ export function initUI(app, actions, version) {
       const empty = tab === 'logos' ? 'Pictures you bring in are kept here.' : 'Shapes you save, search for or bring in from a file are kept here. Select several layers and use Edit › Save to library to keep them as one.';
       $('dlg-body').innerHTML = `<div class="tabs">${tabs.map(([k, name]) => `<button type="button" data-libtab="${k}" aria-pressed="${k === tab}">${name}</button>`).join('')}</div>` +
         (kitOf() ? kitBody(kitOf())
+          : tab === 'kits' ? `<div class="tiles">${kits.map(kitTile).join('')}</div>`
           : tab === 'patterns'
           ? `<div class="tiles">${PATTERNS.map((p) => `<span class="tilewrap"><button type="button" class="tile pat" data-pattern="${p.id}" title="${esc(p.name)}"><img alt="" id="lib-pat-${p.id}"${pics.has(p.id) ? ` src="${pics.get(p.id)}"` : ''}><span>${esc(p.name)}</span></button></span>`).join('')}</div>` +
             '<div class="note">Pick one, then click the panels to put it on. It lines up from panel to panel.</div>'
@@ -1367,7 +1376,7 @@ export function initUI(app, actions, version) {
       acts.innerHTML = side; // this tab's own buttons sit in the bottom bar, so the tabs keep one row
       if (tab === 'search') $('lib-q').focus();
       if (tab === 'flags') { $('flag-q').focus(); openFlags(); }
-      if (kitOf() && kitOf().words.length) kitFont(kitOf());
+      if (tab === 'kits') for (const k of kitOf() ? [kitOf()] : kits) if (k.words.length) kitFont(k);
       if (tab === 'patterns') drawPics();
     };
     const offline = 'The search could not be reached. It needs an internet connection.';
@@ -1402,7 +1411,8 @@ export function initUI(app, actions, version) {
     $('dlg-body').onclick = acts.onclick = async (e) => {
       const t = e.target.closest('button');
       if (!t) return;
-      if (t.dataset.libtab) { tab = t.dataset.libtab; draw(); return; }
+      if (t.dataset.libtab) { tab = t.dataset.libtab; kitId = null; draw(); return; }
+      if (t.dataset.kitopen !== undefined) { kitId = t.dataset.kitopen || null; draw(); return; }
       if (t.dataset.kitform) { kitNow(kitOf()).variant = +t.dataset.kitform; draw(); return; }
       if (t.dataset.kitundo) { const k = kitOf(); kitNow(k).colours[t.dataset.kitundo] = kitColours(k)[t.dataset.kitundo]; draw(); return; }
       if (t.dataset.kitreset !== undefined) { kitNow(kitOf()).colours = kitColours(kitOf()); draw(); return; }
