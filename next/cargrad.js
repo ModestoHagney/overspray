@@ -2,14 +2,14 @@
 // whole car: its colours sit on a strip that stands for the car, front to
 // back, and each panel takes the stretch of the strip its car line covers
 // (map.carLines, see regions.js carLineEnds and mirror.js withCarLines).
-// Here the colours are dragged along the strip, and the car lines are made:
-// with Set panels on, panels are picked on the sheet (click, Shift+click, a
-// box), an arrow dragged across them says which way is front to back, and
-// their coloured bar under the strip says where they sit on the car. The
-// lines belong to the car's map, so every car gradient uses them.
+// Here the colours are dragged along the strip, and the car lines are made one
+// group of panels at a time: Add panels, click its panels on the sheet, Set
+// direction, and two clicks place its arrow. Its bar under the strip, with the
+// same arrow on it, says where the group sits on the car. The lines belong to
+// the car's map, so every car gradient uses them.
 // A pattern's fade along the car (patterns.js layer.along) uses the same window
 // with no colours in it: the arrows are the pattern's own, and only its panels
-// can be picked. There a drag straight across a panel is enough to give it one.
+// can be picked.
 
 import { carStops, SIZE } from '../js/engine.js';
 import { regionById, carLinesWithTwins } from '../js/regions.js';
@@ -37,9 +37,11 @@ export function initCarGradient(app, env) {
   const { screenToDoc, docToScreen, requestDraw } = env;
   let layerId = null;   // the car gradient, or the pattern, the window is open for
   let drag = null;      // in the window: a block, a block's end, a bar or a bar's end being dragged
-  let picking = false;  // Set panels: the sheet picks panels and takes the arrow
+  let picking = false;  // a group's panels are being picked on the sheet
   let picked = [];      // the panels picked, by id
-  let sheet = null;     // on the sheet while the mouse is down: { kind: 'arrow' | 'box', from, to, shift }
+  let editing = -1;     // the bar whose group is open to change, or -1: a new group
+  let aim = null;       // Set direction: { from, to } of the arrow being placed, from null until its first click
+  let sheet = null;     // on the sheet while the mouse is down: { kind: 'end' | 'pick' | 'aim', … }
   let hover = -1;       // the bar the mouse is over: its panels show on the sheet
   let fresh = -1;       // the bar just made: it pulses until it is dragged
   let shown = '';       // what the window last showed, so an undo redraws it
@@ -58,40 +60,51 @@ export function initCarGradient(app, env) {
   // the panels that can be picked: the whole car's, or the pattern's
   const mine = () => { const l = pattern(), all = pieces(map()); return l ? all.filter((r) => l.pattern.panels.includes(r.id)) : all; };
   const names = (ids) => ids.map((id) => (regionById(map(), id) || { name: id }).name).join(', ');
-  const state = () => JSON.stringify([layer().car, layer().along, layer().pattern && layer().pattern.panels, lines(), picking, picked, fresh]);
+  const state = () => JSON.stringify([layer().car, layer().along, layer().pattern && layer().pattern.panels, lines(), picking, picked, editing, aim && !!aim.from, fresh]);
+  // what to do next, in the window and in the bar at the bottom
+  const step = () => (aim ? (aim.from ? 'Click where it points · Shift locks the angle' : 'Click where the arrow starts')
+    : picking ? (editing < 0 ? 'Click the panels that fade together' : `Click panels to add them to ${editing + 1}, or to drop them`)
+    : !map() ? 'Open a blank template first' : lines().length ? 'Drag a bar to fine-tune it. Click it to change its panels' : 'Add panels to show it on the car');
 
   function render() {
     const l = layer();
     if (!l) { close(); return; }
     const bl = l.car ? l.car.blocks : null, m = map();
     el.innerHTML = `<header><b>${bl ? 'Car gradient' : 'Fade along the car'}</b><button class="icon" data-cg="close" title="Close" aria-label="Close">${X}</button></header>` +
-      (!bl ? (lines().length ? '<div class="cg-ends"><span>Start of the fade</span><span>End</span></div>' : '<div class="note">Drag across a panel, the way it should fade. For one arrow over several, click them first (Shift adds).</div>') :
+      (!bl ? '' :
       `<div class="cg-strip" data-cg="strip" style="background:${carCss(bl)}"></div>` +
       '<div class="cg-blocks">' + bl.map((b, k) => `<div class="cg-block" data-k="${k}" style="left:${b.from * 100}%;width:${(b.to - b.from) * 100}%">` +
         `<input type="color" id="cg-c${k}" data-cgc="${k}" value="${esc(b.color)}" aria-label="Colour ${k + 1}" title="Drag to move it, drag its ends to make it longer or shorter, click to change it. A gap fades, touching colours meet at a sharp edge.">` +
         `<i class="cg-h" data-end="from"></i><i class="cg-h" data-end="to"></i>` +
         (bl.length > 1 ? `<button class="mx" data-cgdrop="${k}" title="Take this colour out" aria-label="Take colour ${k + 1} out">${X}</button>` : '') + '</div>').join('') + '</div>') +
       '<div class="cg-lines">' + lines().map((cl, k) => {
-        const lo = Math.min(cl.a, cl.b), hi = Math.max(cl.a, cl.b), on = picked.some((id) => cl.regions.includes(id));
-        return `<div class="cg-line${bl ? '' : ' num'}${on ? ' on' : ''}${k === fresh ? ' cue' : ''}" data-line="${k}" style="--c:${esc(cl.color || 'var(--accent)')}">` + (bl ? '' : `<b>${k + 1}</b>`) +
-          `<div class="cg-track" title="${esc(names(cl.regions))}. Drag to move, drag an end to stretch. Click it to add the picked panels."><span class="cg-bar" style="left:${lo * 100}%;width:${(hi - lo) * 100}%"><i data-lend="${cl.a <= cl.b ? 'a' : 'b'}"></i><i data-lend="${cl.a <= cl.b ? 'b' : 'a'}"></i></span></div>` +
-          `<button class="icon" data-lineout="${k}" title="Take ${esc(names(cl.regions))} off" aria-label="Take ${esc(names(cl.regions))} off">${X}</button></div>`;
+        const lo = Math.min(cl.a, cl.b), hi = Math.max(cl.a, cl.b), on = k === editing, who = esc(names(cl.regions));
+        return `<div class="cg-line${on ? ' on' : ''}${k === fresh ? ' cue' : ''}" data-line="${k}" style="--c:${esc(cl.color || 'var(--accent)')}"><b>${k + 1}</b>` +
+          `<div class="cg-track" title="${who}. Drag to move it, drag an end to stretch it, or past the other end to turn it round. Click to change its panels."><span class="cg-bar${cl.a <= cl.b ? '' : ' rev'}" style="left:${lo * 100}%;width:${(hi - lo) * 100}%"><i data-lend="${cl.a <= cl.b ? 'a' : 'b'}"></i><i data-lend="${cl.a <= cl.b ? 'b' : 'a'}"></i></span></div>` +
+          `<button class="icon" data-lineout="${k}" title="Take ${who} off" aria-label="Take ${who} off">${X}</button></div>`;
       }).join('') + '</div>' +
+      `<div class="cg-step" role="status">${step()}</div>` +
       '<div class="cg-acts">' + (bl ? `<button class="btn" data-cg="add"${bl.length >= 12 ? ' disabled' : ''}>Add a colour</button>` : '') +
-      `<button class="btn${!lines().length && !picking ? ' cue' : ''}" data-cg="pick"${m ? '' : ' disabled title="Open a blank template first"'} aria-pressed="${picking}" title="Click panels on the sheet (Shift adds, or drag a box round them), then drag an arrow across them front to back">Set panels</button></div>`;
+      (picking || aim ? `<button class="btn main" data-cg="aim" aria-pressed="${!!aim}"${picked.length ? '' : ' disabled'} title="${picked.length ? 'Two clicks on the sheet: where the arrow starts, and where it points' : 'Click a panel first'}">Set direction</button><button class="btn" data-cg="done">${editing < 0 ? 'Cancel' : 'Done'}</button>`
+        : `<button class="btn${lines().length ? '' : ' cue'}" data-cg="pick"${m ? '' : ' disabled title="Open a blank template first"'}>Add panels</button>`) + '</div>';
     shown = state();
     // moved by hand and grown since: kept on screen
     if (el.style.top && el.style.top !== 'auto') el.style.top = Math.max(0, Math.min(parseFloat(el.style.top), $stage().clientHeight - el.offsetHeight)) + 'px';
   }
 
-  function open(id) { close(); layerId = id; el.hidden = false; picking = !!pattern(); render(); requestDraw(); env.refreshChrome(); }
-  function close() { el.hidden = true; layerId = null; picking = false; picked = []; sheet = drag = null; hover = fresh = -1; requestDraw(); env.refreshChrome(); }
+  function open(id) { close(); layerId = id; el.hidden = false; picking = !!map() && !lines().length; render(); requestDraw(); env.refreshChrome(); }
+  // back to no group open
+  function idle() { picking = false; picked = []; editing = -1; aim = sheet = null; render(); requestDraw(); env.refreshChrome(); }
+  function close() { el.hidden = true; layerId = null; picking = false; picked = []; editing = -1; aim = null; sheet = drag = null; hover = fresh = -1; requestDraw(); env.refreshChrome(); }
   // after an undo, or a change made elsewhere: the window shows what is there now
   function sync() {
     if (el.hidden || drag) return;
     const l = layer(); // a pattern's goes with its panel, on either tab: another layer picked, or its fade changed, and it closes
     if (!l || app.mode === 'map' || (l.car ? app.mode !== 'paint' : app.sel !== layerId || app.picking || app.trimming)) { close(); return; }
     picked = map() ? picked.filter((id) => regionById(map(), id) && (l.car || l.pattern.panels.includes(id))) : [];
+    if (editing >= lines().length) { editing = -1; picking = false; picked = []; aim = null; } // its group went with an undo
+    if (editing >= 0) picked = [...lines()[editing].regions];
+    if (!picked.length) aim = null;
     if (state() !== shown) render();
   }
 
@@ -111,56 +124,49 @@ export function initCarGradient(app, env) {
 
   // ---- the lines ----
   const copy = () => lines().map((cl) => ({ ...cl, regions: [...cl.regions] }));
-  // the picked panels get a line of their own, taken out of any they were on
-  function makeLine(from, to) {
+  const without = (ls, ids) => ls.map((cl) => ({ ...cl, regions: cl.regions.filter((id) => !ids.includes(id)) }));
+  // the arrow placed: the open group's is turned, or the picked panels become a
+  // group of their own, taken out of any they were in
+  function placeArrow(from, to) {
     const ids = [...picked];
-    if (pattern()) { // drawn again over the same panels: that arrow, turned, in its own place in the order
-      const at = lines().findIndex((cl) => cl.regions.length === ids.length && ids.every((id) => cl.regions.includes(id)));
+    if (editing >= 0) {
       const ls = copy();
-      if (at >= 0) Object.assign(ls[at], { from, to });
-      picked = [];
-      if (at >= 0) env.setLines(ls, false);
+      Object.assign(ls[editing], { from, to });
+      env.setLines(ls, false);
+    } else {
+      const old = carLinesWithTwins(map(), lines()).filter((cl) => ids.some((id) => cl.regions.includes(id)));
+      const rest = without(copy(), ids).filter((cl) => cl.regions.length);
+      if (pattern()) env.addLine(layerId, rest, { regions: ids, from, to, a: 0, b: 1, color: lineColour(rest) });
       else {
-        const rest = ls.map((cl) => ({ ...cl, regions: cl.regions.filter((id) => !ids.includes(id)) })).filter((cl) => cl.regions.length);
-        env.addLine(layerId, rest, { regions: ids, from, to, a: 0, b: 1, color: lineColour(rest) });
+        // all from one group: its stretch of the car is a good start, otherwise the whole car
+        const { a, b } = old.length === 1 ? old[0] : { a: 0, b: 1 };
+        env.setLines([...rest, { regions: ids, from, to, a, b, color: lineColour(rest) }], false, `Drag the new bar to where ${names(ids)} ${ids.length > 1 ? 'sit' : 'sits'} on the car`);
+        fresh = lines().length - 1;
       }
-      render();
-      return;
     }
-    const old = carLinesWithTwins(map()).filter((cl) => ids.some((id) => cl.regions.includes(id)));
-    // all from one line: its stretch of the car is a good start, otherwise the whole car
-    const { a, b } = old.length === 1 ? old[0] : { a: 0, b: 1 };
-    const ls = copy().map((cl) => ({ ...cl, regions: cl.regions.filter((id) => !ids.includes(id)) })).filter((cl) => cl.regions.length);
-    ls.push({ regions: ids, from, to, a, b, color: lineColour(ls) });
-    fresh = ls.length - 1;
-    env.setLines(ls, false, `Drag the new bar to where ${names(ids)} ${ids.length > 1 ? 'sit' : 'sits'} on the car`);
+    idle();
+  }
+  // the panels picked; an open group takes them at once
+  function setPicked(ids) {
+    if (editing < 0) { picked = ids; render(); requestDraw(); env.refreshChrome(); return; }
+    if (!ids.length) { takeOff(editing); return; }
+    const ls = copy(), own = ls[editing], rest = without(ls, ids);
+    const next = rest.map((cl, i) => (i === editing ? { ...own, regions: ids } : cl)).filter((cl) => cl.regions.length);
+    editing = next.findIndex((cl) => cl.regions === ids);
+    picked = [...ids];
+    env.setLines(next, false);
     render();
   }
-  // picked panels that are only some of a bar's: dragging that bar gives them a bar of their own, so each can be matched alone
-  function splitOff(k) {
-    const cl = lines()[k], ids = picked.filter((id) => cl.regions.includes(id));
-    if (!ids.length || ids.length === cl.regions.length) return k;
-    const ls = copy();
-    ls[k].regions = ls[k].regions.filter((id) => !ids.includes(id));
-    ls.splice(k + 1, 0, { ...cl, regions: ids, color: lineColour(ls) });
-    env.setLines(ls, false, '', true);
-    render();
-    return k + 1;
+  function openGroup(k) {
+    if (k === editing) { idle(); return; } // clicked again: done with it
+    picking = true; editing = k; picked = [...lines()[k].regions]; aim = null; fresh = -1;
+    render(); requestDraw(); env.refreshChrome();
   }
-  // a click on a bar: the picked panels join it, leaving any other they were on
-  function join(k) {
-    const cl = lines()[k], ids = picked.filter((id) => !cl.regions.includes(id));
-    if (!ids.length) { render(); return; }
-    const ls = copy().map((x, i) => (i === k ? { ...x, regions: [...x.regions, ...ids] } : { ...x, regions: x.regions.filter((id) => !ids.includes(id)) }));
-    fresh = -1;
-    env.setLines(ls.filter((x) => x.regions.length), false, `${names(ids)} added to ${names(cl.regions)}`);
-    render();
-  }
-  function unpick() {
-    const ids = picked, ls = copy().map((cl) => ({ ...cl, regions: cl.regions.filter((id) => !ids.includes(id)) })).filter((cl) => cl.regions.length);
-    fresh = -1;
-    env.setLines(ls, false, `${pattern() ? 'Arrow' : 'Car line'} taken off ${names(ids)}`);
-    render();
+  function takeOff(k) {
+    const gone = lines()[k];
+    fresh = -1; hover = -1;
+    env.setLines(lines().filter((_, i) => i !== k), false, `Arrow taken off ${names(gone.regions)}`);
+    idle();
   }
 
   // ---- dragging in the window ----
@@ -174,6 +180,7 @@ export function initCarGradient(app, env) {
   function showBar(k, cl) {
     const lo = Math.min(cl.a, cl.b), hi = Math.max(cl.a, cl.b), bar = el.querySelector(`[data-line="${k}"] .cg-bar`);
     bar.style.left = lo * 100 + '%'; bar.style.width = (hi - lo) * 100 + '%';
+    bar.classList.toggle('rev', cl.a > cl.b); // an end dragged past the other: the arrow turns round
   }
   el.addEventListener('pointerdown', (e) => {
     const t = e.target;
@@ -214,7 +221,6 @@ export function initCarGradient(app, env) {
     if (drag.kind === 'lrow') return;
     if (drag.kind === 'lend' || drag.kind === 'lmove') {
       if (!drag.moved && Math.abs(e.clientX - drag.px) < 3) return;
-      if (!drag.moved) drag.k = splitOff(drag.k); // only some of its panels picked: they get a bar of their own
       drag.moved = true;
       const ls = copy(), cl = ls[drag.k];
       if (drag.kind === 'lend') cl[drag.end] = frac(e);
@@ -250,8 +256,8 @@ export function initCarGradient(app, env) {
     drag = null;
     if (d.kind === 'win') return;
     if (d.kind === 'lend' || d.kind === 'lmove' || d.kind === 'lrow') {
-      if (!d.moved) { join(d.k); return; }
-      if (d.moved) { if (fresh === d.k) fresh = -1; env.setLines(copy(), false); }
+      if (!d.moved) { openGroup(d.k); return; }
+      { if (fresh === d.k) fresh = -1; env.setLines(copy(), false); }
       render();
       return;
     }
@@ -276,17 +282,14 @@ export function initCarGradient(app, env) {
     if (!t) return;
     if (t.dataset.cg === 'close') return close();
     if (t.dataset.cg === 'add') return addColour();
-    if (t.dataset.cg === 'pick') { picking = !picking; picked = []; render(); requestDraw(); env.refreshChrome(); return; }
+    if (t.dataset.cg === 'pick') { idle(); picking = true; fresh = -1; render(); requestDraw(); env.refreshChrome(); return; }
+    if (t.dataset.cg === 'aim') { aim = aim ? null : { from: null, to: null }; render(); requestDraw(); env.refreshChrome(); return; }
+    if (t.dataset.cg === 'done') return idle();
     if (t.dataset.cgdrop !== undefined) { setBlocks(blocks().filter((_, i) => i !== +t.dataset.cgdrop), false); render(); return; }
-    if (t.dataset.lineout !== undefined) {
-      const k = +t.dataset.lineout, gone = lines()[k];
-      fresh = -1; hover = -1;
-      env.setLines(lines().filter((_, i) => i !== k), false, `${pattern() ? 'Arrow' : 'Car line'} taken off ${names(gone.regions)}`);
-      render();
-    }
+    if (t.dataset.lineout !== undefined) takeOff(+t.dataset.lineout);
   });
 
-  // ---- the sheet, while Set panels is on ----
+  // ---- the sheet ----
   const round = (p) => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 });
   const at = (s) => round(screenToDoc(s.x, s.y));
   // the end of a line's arrow within reach of a screen point
@@ -299,15 +302,25 @@ export function initCarGradient(app, env) {
     return best;
   }
   function down(e, s) {
-    const p = at(s), on = pieceAt(map(), p.x, p.y), hit = endAt(s), r = on && mine().some((x) => x.id === on.id) ? on : null;
+    const p = at(s);
+    if (aim) { // a click for each end; pressed and dragged, it is placed in one go
+      sheet = { kind: 'aim', first: !aim.from, s };
+      if (!aim.from) aim = { from: p, to: { ...p } };
+      render(); requestDraw(); env.refreshChrome();
+      return;
+    }
+    const hit = endAt(s);
     if (hit) { sheet = { kind: 'end', k: hit.k, end: hit.end, moved: false }; return; }
-    // from a picked panel: the arrow across them (or, let go where it started, a click); anywhere else: a click or a box
-    sheet = { kind: r && (pattern() || picked.includes(r.id)) ? 'arrow' : 'box', from: p, to: { ...p }, shift: e.shiftKey, r };
+    if (!picking) return;
+    const on = pieceAt(map(), p.x, p.y);
+    sheet = { kind: 'pick', from: p, to: { ...p }, id: on && mine().some((x) => x.id === on.id) ? on.id : null };
     requestDraw();
   }
+  const aimed = (p, e) => (e.shiftKey ? round(snapAngle(aim.from, p, 15)) : p);
   function move(e, s) {
-    if (!sheet) return;
     const p = at(s);
+    if (aim) { if (aim.from) { aim.to = aimed(p, e); requestDraw(); } return; }
+    if (!sheet) return;
     if (sheet.kind === 'end') { // Shift keeps it to 15° steps, as turning does
       const ls = copy(), cl = ls[sheet.k], other = cl[sheet.end === 'to' ? 'from' : 'to'];
       cl[sheet.end] = round(e.shiftKey ? snapAngle(other, p, 15) : p);
@@ -315,40 +328,47 @@ export function initCarGradient(app, env) {
       env.setLines(ls, true);
       return;
     }
-    sheet.to = sheet.kind === 'arrow' && e.shiftKey ? round(snapAngle(sheet.from, p, 15)) : p;
+    sheet.to = p;
     requestDraw();
   }
-  function upSheet() {
+  const apart = (p, q) => { const a = docToScreen(p.x, p.y), b = docToScreen(q.x, q.y); return Math.hypot(b.x - a.x, b.y - a.y); };
+  function upSheet(e, s) {
     const L = sheet;
     sheet = null;
     if (!L) return;
-    if (L.kind === 'end') { if (L.moved) env.setLines(copy(), false); return; }
-    const a = docToScreen(L.from.x, L.from.y), b = docToScreen(L.to.x, L.to.y), click = Math.hypot(b.x - a.x, b.y - a.y) < 6;
-    if (L.kind === 'arrow' && !click) { if (!picked.includes(L.r.id)) picked = [L.r.id]; makeLine(L.from, L.to); requestDraw(); return; }
-    let ids;
-    if (click) ids = L.r ? [L.r.id] : [];
-    else { // a box: the panels whose middle is inside it
-      const x0 = Math.min(L.from.x, L.to.x), x1 = Math.max(L.from.x, L.to.x), y0 = Math.min(L.from.y, L.to.y), y1 = Math.max(L.from.y, L.to.y);
-      ids = mine().filter((r) => { const cx = r.x + r.w / 2, cy = r.y + r.h / 2; return cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1; }).map((r) => r.id);
+    if (L.kind === 'aim') {
+      if (!aim || !aim.from) return;
+      const to = aimed(at(s), e);
+      if (apart(aim.from, to) >= 6) placeArrow(aim.from, to); // too close to have a direction: still waiting for the second click
+      return;
     }
-    if (L.shift) picked = click && picked.includes(ids[0]) ? picked.filter((id) => id !== ids[0]) : [...new Set([...picked, ...ids])];
-    else picked = ids;
-    render();
-    requestDraw();
+    if (L.kind === 'end') { if (L.moved) env.setLines(copy(), false); return; }
+    let ids;
+    if (apart(L.from, L.to) < 6) { // a click puts a panel in, or takes it out again
+      if (!L.id) { requestDraw(); return; }
+      ids = picked.includes(L.id) ? picked.filter((id) => id !== L.id) : [...picked, L.id];
+    } else { // a box: the panels whose middle is inside it join
+      const x0 = Math.min(L.from.x, L.to.x), x1 = Math.max(L.from.x, L.to.x), y0 = Math.min(L.from.y, L.to.y), y1 = Math.max(L.from.y, L.to.y);
+      ids = [...new Set([...picked, ...mine().filter((r) => { const cx = r.x + r.w / 2, cy = r.y + r.h / 2; return cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1; }).map((r) => r.id)])];
+      if (ids.length === picked.length) { requestDraw(); return; }
+    }
+    setPicked(ids);
   }
   function key(e) {
     if (el.hidden) return false;
-    if (picking && picked.length && (e.key === 'Delete' || e.key === 'Backspace')) { unpick(); return true; }
-    if (e.key !== 'Escape' || !(picking || sheet)) return false;
-    if (sheet) sheet = null;
-    else if (picked.length) picked = [];
-    else picking = false;
+    if (picking && picked.length && (e.key === 'Delete' || e.key === 'Backspace')) { if (editing >= 0) takeOff(editing); else setPicked([]); return true; }
+    if (e.key === 'Enter' && picking && editing >= 0 && !aim) { idle(); return true; }
+    if (e.key !== 'Escape' || !(picking || aim)) return false;
+    if (aim) aim = aim.from ? { from: null, to: null } : null; // a step back at a time
+    else if (editing < 0 && picked.length) picked = [];
+    else { idle(); return true; }
+    sheet = null;
     render(); requestDraw(); env.refreshChrome();
     return true;
   }
 
-  // the panels on the sheet: while Set panels is on, each in its bar's colour, the picked ones
-  // lit, the ones with no bar hatched; otherwise only the bar the mouse is over
+  // on the sheet: every arrow, numbered as its bar is. While panels are picked, each is in its bar's
+  // colour, the picked ones lit and the ones with no bar hatched; otherwise only those of the bar the mouse is over
   function drawOverlay(ctx, accent) {
     if (el.hidden || !map()) return;
     const trace = (r) => { ctx.beginPath(); r.points.forEach((q, i) => { const s = docToScreen(q.x, q.y); ctx[i ? 'lineTo' : 'moveTo'](s.x, s.y); }); ctx.closePath(); };
@@ -368,10 +388,11 @@ export function initCarGradient(app, env) {
     const twin = (cl) => {
       ctx.setLineDash([6, 4]);
       tint(regionById(m, cl.regions[0]), cl.color || accent, 0.18, 1.5);
-      arrow(cl, cl.color || accent, 1.5);
       ctx.setLineDash([]);
     };
     ctx.save();
+    const twinArrow = (cl) => { ctx.setLineDash([6, 4]); arrow(cl, cl.color || accent, 1.5); ctx.setLineDash([]); };
+    const mineIs = (ls[editing] && ls[editing].color) || lineColour(ls); // the open group's colour, or the one the new group will have
     if (picking) {
       for (const cl of ls) for (const id of cl.regions) tint(regionById(m, id), cl.color || accent, 0.3, 1.5);
       twins.forEach(twin);
@@ -383,30 +404,31 @@ export function initCarGradient(app, env) {
         for (let x = a.x - (b.y - a.y); x < b.x; x += 9) { ctx.moveTo(x, b.y); ctx.lineTo(x + (b.y - a.y), a.y); }
         ctx.strokeStyle = 'rgba(16, 17, 20, .45)'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore();
       }
-      for (const id of picked) tint(regionById(m, id), accent, 0.35, 3);
-      ls.forEach((cl, k) => {
-        arrow(cl, cl.color || accent, 2);
-        for (const q of [cl.from, cl.to]) { // its ends can be dragged
-          const s = docToScreen(q.x, q.y);
-          ctx.beginPath(); ctx.arc(s.x, s.y, 5, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.strokeStyle = cl.color || accent; ctx.lineWidth = 2.5; ctx.stroke();
-        }
-        if (l) { // its number, as on its bar
-          const s = docToScreen((cl.from.x + cl.to.x) / 2, (cl.from.y + cl.to.y) / 2);
-          ctx.beginPath(); ctx.arc(s.x, s.y, 10, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.strokeStyle = cl.color || accent; ctx.lineWidth = 2.5; ctx.stroke();
-          ctx.fillStyle = '#101114'; ctx.font = '700 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(k + 1, s.x, s.y + 0.5);
-        }
-      });
-      if (!picked.length && !sheet && !l) { // where to start: the sheet lights up
-        const a = docToScreen(0, 0), b = docToScreen(SIZE, SIZE);
-        ctx.setLineDash([10, 6]); ctx.strokeStyle = accent; ctx.lineWidth = 3; ctx.strokeRect(a.x - 4, a.y - 4, b.x - a.x + 8, b.y - a.y + 8); ctx.setLineDash([]);
-      }
+      for (const id of picked) tint(regionById(m, id), mineIs, 0.35, 3);
     } else if (ls[hover]) {
       for (const id of ls[hover].regions) tint(regionById(m, id), ls[hover].color || accent, 0.3, 2);
-      arrow(ls[hover], ls[hover].color || accent, 2);
       twins.filter((cl) => cl.of === hover).forEach(twin);
     }
-    if (sheet && sheet.kind === 'arrow') arrow(sheet, accent, 3);
-    if (sheet && sheet.kind === 'box') {
+    twins.forEach(twinArrow);
+    ls.forEach((cl, k) => {
+      arrow(cl, cl.color || accent, 2);
+      for (const q of [cl.from, cl.to]) { // its ends can be dragged
+        const s = docToScreen(q.x, q.y);
+        ctx.beginPath(); ctx.arc(s.x, s.y, 5, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.strokeStyle = cl.color || accent; ctx.lineWidth = 2.5; ctx.stroke();
+      }
+      { // its number, as on its bar
+        const s = docToScreen((cl.from.x + cl.to.x) / 2, (cl.from.y + cl.to.y) / 2);
+        ctx.beginPath(); ctx.arc(s.x, s.y, 10, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.strokeStyle = cl.color || accent; ctx.lineWidth = 2.5; ctx.stroke();
+        ctx.fillStyle = '#101114'; ctx.font = '700 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(k + 1, s.x, s.y + 0.5);
+      }
+    });
+    if (aim && aim.from) {
+      arrow(aim, '#ffffff', 6); // edged in white, to show over its own panels
+      arrow(aim, mineIs, 3);
+      const q = docToScreen(aim.from.x, aim.from.y);
+      ctx.beginPath(); ctx.arc(q.x, q.y, 5, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.strokeStyle = mineIs; ctx.lineWidth = 2.5; ctx.stroke();
+    }
+    if (sheet && sheet.kind === 'pick' && apart(sheet.from, sheet.to) >= 6) {
       const a = docToScreen(sheet.from.x, sheet.from.y), b = docToScreen(sheet.to.x, sheet.to.y);
       ctx.setLineDash([5, 4]); ctx.strokeStyle = accent; ctx.lineWidth = 1.5; ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y); ctx.setLineDash([]);
     }
@@ -416,7 +438,10 @@ export function initCarGradient(app, env) {
   return {
     open, close, sync, key, drawOverlay, pattern,
     isOpen: () => !el.hidden,
-    drawing: () => picking && !el.hidden,
+    // the sheet is this window's while a group is open, and for a press on the end of an arrow (holds)
+    drawing: () => !el.hidden && (picking || !!aim || !!sheet),
+    holds: (s) => !el.hidden && !!endAt(s),
+    step: () => (el.hidden ? '' : step()),
     down, move, up: upSheet,
   };
 }

@@ -546,21 +546,24 @@ option.sect, option.act { text-align: left; text-align-last: left; }
 .cg-block .mx { z-index: 2; }
 .cg-block:hover .mx { opacity: 1; }
 .cg-acts { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
-.cg-strip, .cg-blocks { margin-right: 30px; } /* the bars' delete buttons sit in this gutter, so the bars line up with the strip */
-.cg-ends { display: flex; justify-content: space-between; margin: 2px 30px 0 22px; font-size: 12px; color: var(--muted); } /* over the bars, between their numbers and their delete buttons */
-.cg-line.num { grid-template-columns: 16px 1fr 24px; }
-.cg-line.num b { font-size: 12px; text-align: center; color: var(--c); }
+.cg-strip, .cg-blocks { margin-left: 22px; margin-right: 30px; } /* the bars' numbers and delete buttons sit in these gutters, so the bars line up with the strip */
+.cg-step { margin-top: 8px; font-size: 13px; }
+.cg-line b { font-size: 12px; text-align: center; color: var(--c); }
 .cg-lines { margin-top: 6px; display: grid; gap: 4px; }
-.cg-line { display: grid; grid-template-columns: 1fr 24px; gap: 6px; align-items: center; }
+.cg-line { display: grid; grid-template-columns: 16px 1fr 24px; gap: 6px; align-items: center; }
 .cg-line .icon { width: 16px; height: 16px; }
 .cg-line .icon svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .cg-track { position: relative; height: 14px; border: 1px solid var(--line); border-radius: 5px; background: var(--bar); cursor: pointer; }
 .cg-track:hover { border-color: var(--muted); }
-.cg-bar { position: absolute; top: 0; bottom: 0; min-width: 6px; border-radius: 4px; cursor: grab; background: color-mix(in srgb, var(--c) 65%, transparent); } /* one flat colour, so the bars are easy to tell apart; the solid ends stand out */
-.cg-bar i { position: absolute; top: -2px; bottom: -2px; width: 5px; z-index: 1; cursor: ew-resize; background: var(--c); border-radius: 2px; box-shadow: 0 0 0 1px var(--panel); }
-.cg-bar i::before { content: ""; position: absolute; inset: 0 -3px; } /* a thin handle, grabbed as if it were wider */
-.cg-bar i:first-child { left: -2px; } .cg-bar i:last-child { right: -2px; }
-.cg-line.on .cg-track { border-color: var(--c); } /* the picked panel's bar, in its own colour */
+.cg-bar { position: absolute; top: 0; bottom: 0; min-width: 6px; border-radius: 4px; cursor: grab; background: color-mix(in srgb, var(--c) 28%, transparent); }
+/* the bar is its arrow on the sheet: a line, a round handle at each end, and the head at the end it points to (.rev: the left) */
+.cg-bar::before { content: ""; position: absolute; left: 0; right: 0; top: calc(50% - 1.5px); height: 3px; background: var(--c); }
+.cg-bar::after { content: ""; position: absolute; top: calc(50% - 4.5px); right: 8px; width: 9px; height: 9px; box-sizing: border-box; border: solid var(--c); border-width: 3px 3px 0 0; transform: rotate(45deg); }
+.cg-bar.rev::after { right: auto; left: 8px; transform: rotate(-135deg); }
+.cg-bar i { position: absolute; top: calc(50% - 5.5px); width: 11px; height: 11px; box-sizing: border-box; z-index: 1; cursor: ew-resize; background: #ffffff; border: 2.5px solid var(--c); border-radius: 50%; }
+.cg-bar i::before { content: ""; position: absolute; inset: -5px; } /* a small handle, grabbed as if it were bigger */
+.cg-bar i:first-child { left: -5px; } .cg-bar i:last-child { right: -5px; }
+.cg-line.on .cg-track { border-color: var(--c); } /* the open group's bar, in its own colour */
 @keyframes cg-cue { 50% { box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 5px var(--accent); } }
 .cg-line.cue .cg-track, .btn.cue { animation: cg-cue 1.2s ease-in-out infinite; }
 .cgsw { width: 40px; height: 40px; flex: none; border-radius: 6px; border: 1px solid var(--line); }
