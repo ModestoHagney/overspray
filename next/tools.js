@@ -22,18 +22,18 @@ import { bounds, flatten, contains, moved, mapped, segmentAt, midOf, bendTo, ins
 import { regionOutline, snapToOutline, trimShape, growOutline, pointInPolygon } from '../js/regions.js';
 import { clipPolys, fadeStyleOf, repeatOffsets, copyLook, repeatAim } from '../js/engine.js';
 import { pieceAt } from '../js/mirror.js';
-import { movedPattern } from '../js/patterns.js';
 
 const GRAB = 9;        // px: how close counts as "on" a point or dot
 const EDGE = 6;        // px: how close counts as "on" a line
 const SLOP = 3;        // px: a press that moves less than this is a click
 const BIG = 0.6;       // a layer covering more of the sheet than this is not grabbed by a click on the sheet
 
-export const isShape = (l) => !!l && l.type === 'fill' && l.shape === 'path' && Array.isArray(l.pts) && l.pts.length >= 3;
+export const isShape = (l) => !!l && l.type === 'fill' && !l.pattern && l.shape === 'path' && Array.isArray(l.pts) && l.pts.length >= 3;
 // text or a picture: placed by a centre, a size and a turn (not pinned by corners)
 export const isPic = (l) => !!l && !!l.img && (l.type === 'image' || l.type === 'text');
 // a ready-made fill (circle, box, triangle…): sized by its box, not by points
-export const isBox = (l) => !!l && l.type === 'fill' && !isShape(l);
+// (a pattern layer is neither: it is its panels, and has nothing to move, turn or reshape)
+export const isBox = (l) => !!l && l.type === 'fill' && !l.pattern && !isShape(l);
 // the three the engine draws from a box; the rest are made as outlines, so they can turn and be reshaped
 const BOXED = new Set(['ellipse', 'rect', 'triangle']);
 
@@ -68,7 +68,7 @@ export function toOutline(l) {
 }
 
 export function moveLayer(l, dx, dy) {
-  if (l.pattern && (dx || dy)) l.pattern = movedPattern(l.pattern, q => ({ x: q.x + dx, y: q.y + dy }));
+  if (l.pattern) return; // it stays on its panels
   if (isShape(l)) l.pts = moved(l.pts, dx, dy);
   if (l.fadeFrom && l.fadeTo) { // a fade's two points belong to the shape
     l.fadeFrom = { x: l.fadeFrom.x + dx, y: l.fadeFrom.y + dy };
@@ -112,7 +112,7 @@ export function initTools(app, env) {
   // degrees), so the turn handle stays with the shape's own top.
   const FRAME = 12;
   const flats = new WeakMap(); // an outline → its points with the curves walked: asked for on every pointer move
-  const outlineOf = (l) => (isShape(l) ? flats.get(l.pts) || (flats.set(l.pts, flatten(l.pts)), flats.get(l.pts)) : isRegionLayer(l) ? corners(l) : l.img ? layerCorners(l) : []);
+  const outlineOf = (l) => (isShape(l) || l.pattern ? flats.get(l.pts) || (flats.set(l.pts, flatten(l.pts)), flats.get(l.pts)) : isRegionLayer(l) ? corners(l) : l.img ? layerCorners(l) : []);
   // the box round some points, as seen with the sheet turned by t (radians): its middle c on the sheet, half its width and height
   function boxAt(points, t) {
     const cos = Math.cos(t), sin = Math.sin(t);
@@ -143,7 +143,7 @@ export function initTools(app, env) {
     return g && ls.every(l => l.groupId === g) ? (app.doc.groups || []).find(x => x.id === g) || null : null;
   };
   const selMany = () => {
-    const ls = app.mode === 'paint' && app.tool === 'select' ? env.selectedLayers().filter(l => !l.locked && l.visible && !l.specOnly && (l.type === 'fill' || isPic(l))) : [];
+    const ls = app.mode === 'paint' && app.tool === 'select' ? env.selectedLayers().filter(l => !l.locked && l.visible && !l.specOnly && !l.pattern && (l.type === 'fill' || isPic(l))) : [];
     return ls.length > 1 ? ls : null;
   };
   function manyBox(ls) {
@@ -164,7 +164,7 @@ export function initTools(app, env) {
   // a turn begins: about the middle of the box b round the layers, from where the pointer is now
   const spinFrom = (ls, p, b) => ({
     kind: 'spin', c: b.c, a0: Math.atan2(p.y - b.c.y, p.x - b.c.x), t0: b.t, many: ls.length > 1, group: ls.length > 1 ? groupOfMany(ls) : null,
-    layers: ls.map(l => ({ l, pts0: null, fade0: l.fadeFrom && l.fadeTo ? [{ ...l.fadeFrom }, { ...l.fadeTo }] : null, pattern0: l.pattern, turn0: l.turn || 0, x0: l.x, y0: l.y, r0: l.rotation || 0 })),
+    layers: ls.map(l => ({ l, pts0: null, fade0: l.fadeFrom && l.fadeTo ? [{ ...l.fadeFrom }, { ...l.fadeTo }] : null, turn0: l.turn || 0, x0: l.x, y0: l.y, r0: l.rotation || 0 })),
   });
   // a turn, ang radians from where the layers were when it began
   function spinBy(drag, ang) {
@@ -177,7 +177,7 @@ export function initTools(app, env) {
         if (isBox(l)) toOutline(l);
         d.pts0 = structuredClone(l.pts);
       }
-      reshape(l, d, f, deg);
+      reshape(l, d, f);
       l.turn = (d.turn0 + deg) % 360;
     }
     if (drag.many) manyTurn.t = drag.t0 + ang;
@@ -195,7 +195,7 @@ export function initTools(app, env) {
       min: Math.max(0.02, ...sizes.map(s => 0.01 / s)), max: Math.min(Infinity, ...sizes.map(s => 40 / s)),
       layers: ls.map(l => ({
         l, x0: l.x, y0: l.y, s0: l.scale, sy0: l.scaleY ?? null, box0: isBox(l) ? { rx: l.rx, ry: l.ry, rw: l.rw, rh: l.rh } : null,
-        pattern0: l.pattern, pts0: isShape(l) ? structuredClone(l.pts) : null, fade0: l.fadeFrom && l.fadeTo ? [{ ...l.fadeFrom }, { ...l.fadeTo }] : null,
+        pts0: isShape(l) ? structuredClone(l.pts) : null, fade0: l.fadeFrom && l.fadeTo ? [{ ...l.fadeFrom }, { ...l.fadeTo }] : null,
       })),
     };
   }
@@ -213,8 +213,7 @@ export function initTools(app, env) {
     }
   }
   // the shape, and the fade line that belongs to it, put through f from how they were when the drag began
-  function reshape(l, d, f, turn = 0) {
-    if (d.pattern0) l.pattern = movedPattern(d.pattern0, f, { turn });
+  function reshape(l, d, f) {
     setShape(l, mapped(d.pts0, f));
     if (d.fade0) { l.fadeFrom = f(d.fade0[0]); l.fadeTo = f(d.fade0[1]); }
   }
@@ -237,7 +236,6 @@ export function initTools(app, env) {
     if (into && !e.shiftKey && contains(into.pts, p.x, p.y)) { env.say('That panel is already in this layer. For a new layer, pick Fill panel again (G).'); return; }
     if (into) {
       setShape(into, joined([into.pts, pts]));
-      if (into.pattern) into.pattern = { ...into.pattern, panels: [...into.pattern.panels.filter(id => id !== r.id), r.id] }; // it runs on from the panels already there
       if (!into.specOnly) into.name += ' + ' + r.name; // an area keeps its number
       change({ now: true });
       return;
@@ -270,6 +268,14 @@ export function initTools(app, env) {
       x.clipAt = polys.length ? ats : null;
     }
     change({ now: true });
+  }
+
+  // A pattern's panels being picked: each click puts it on the panel, or takes it off again
+  function pickAt(p) {
+    if (p.x < 0 || p.y < 0 || p.x > SIZE || p.y > SIZE) { env.endPicking(); return; } // a click off the sheet is Done
+    const r = pieceAt(app.doc.regionMap, p.x, p.y);
+    if (!r || !r.points) { env.say('Click inside a panel'); return; }
+    env.pickPanel(r.id);
   }
 
   // a band's ends stick to the nearest piece edge or corner when close (Alt: free)
@@ -371,7 +377,7 @@ export function initTools(app, env) {
       if (l.specOnly && app.mode !== 'finish') continue; // an area belongs to Finish mode
       // ponytail: a sheet-sized box or picture would swallow every click, so it
       // is only picked from the Layers panel; give it a real hit shape later
-      const big = isShape(l) ? false : isRegionLayer(l) ? l.rw * l.rh > BIG * SIZE * SIZE
+      const big = isShape(l) || l.pattern ? false : isRegionLayer(l) ? l.rw * l.rh > BIG * SIZE * SIZE
         : !!l.img && l.img.width * l.img.height / (l.img.res || 1) ** 2 * (l.scale || 1) * (l.scaleY ?? l.scale ?? 1) > BIG * SIZE * SIZE;
       if (big && l.id !== app.sel) continue;
       if (onLayer(l, p) || copyAt(l, p) > 0) return l;
@@ -389,7 +395,7 @@ export function initTools(app, env) {
 
   // does a doc point fall on this layer's own picture?
   function onLayer(l, p) {
-    if (isShape(l)) return contains(l.pts, p.x, p.y);
+    if (isShape(l) || l.pattern) return contains(l.pts, p.x, p.y);
     if (isRegionLayer(l)) return p.x >= l.rx && p.x <= l.rx + l.rw && p.y >= l.ry && p.y <= l.ry + l.rh;
     if (!l.img) return false;
     const q = toLocal(l, p.x, p.y);
@@ -436,6 +442,7 @@ export function initTools(app, env) {
   function down(e, s) {
     const p = screenToDoc(s.x, s.y);
     if (app.trimming) { trimAt(p); return; }
+    if (app.picking) { pickAt(p); return; }
     if (app.tool === 'piece') { fillPanel(p, e); return; }
     if (app.tool === 'text') { env.addText(p); return; }
     if (app.tool === 'shape') { rubber = { a: p, b: p }; if (app.shapeMenu) { app.shapeMenu = false; env.refreshChrome(); } return; }
@@ -485,7 +492,7 @@ export function initTools(app, env) {
       if (fi !== -1) {
         // resized from the corner opposite the one taken; the handle sits a little off the corner, so that offset is kept
         const b = shapeBox(shape), cs = boxCorners(b), c0 = cs[fi];
-        drag = { kind: 'resize', layer: shape, anchor: cs[(fi + 2) % 4], c0, t: b.t, off: { x: p.x - c0.x, y: p.y - c0.y }, pts0: structuredClone(pts), pattern0: shape.pattern, fade0: shape.fadeFrom && shape.fadeTo ? [{ ...shape.fadeFrom }, { ...shape.fadeTo }] : null };
+        drag = { kind: 'resize', layer: shape, anchor: cs[(fi + 2) % 4], c0, t: b.t, off: { x: p.x - c0.x, y: p.y - c0.y }, pts0: structuredClone(pts), fade0: shape.fadeFrom && shape.fadeTo ? [{ ...shape.fadeFrom }, { ...shape.fadeTo }] : null };
         return;
       }
       const seg = segmentAt(pts, p.x, p.y, EDGE / app.view.zoom);
@@ -542,6 +549,7 @@ export function initTools(app, env) {
       return;
     }
     if (hit.id !== app.sel) env.select(hit.id);
+    if (hit.pattern) return;
     drag = { kind: 'move', layer: hit, start: s, last: p, went: false };
   }
 
@@ -549,7 +557,7 @@ export function initTools(app, env) {
     const p = screenToDoc(s.x, s.y);
     if (app.tool === 'pen') { cursor = nextPoint(p, e.shiftKey); requestDraw(); return; }
     if (app.tool === 'stamp') { cursor = p; requestDraw(); return; }
-    if (app.trimming || app.tool === 'piece') {
+    if (app.trimming || app.picking || app.tool === 'piece') {
       const r = pieceAt(app.doc.regionMap, p.x, p.y);
       if (r !== hover) { hover = r; requestDraw(); }
       return;
@@ -704,6 +712,7 @@ export function initTools(app, env) {
       }
     }
     if (app.trimming && (e.key === 'Escape' || e.key === 'Enter')) { env.endTrim(); return true; }
+    if (app.picking && (e.key === 'Escape' || e.key === 'Enter')) { env.endPicking(); return true; }
     if (e.key === 'Escape' && ['shape', 'band', 'stamp', 'piece', 'text'].includes(app.tool)) {
       if (band) { band = null; requestDraw(); }
       else env.setTool('select');
@@ -720,6 +729,7 @@ export function initTools(app, env) {
   const hint = () => {
     if (app.tool === 'hand') return 'Drag to move the sheet · wheel zooms · H or Esc puts it down';
     if (app.trimming) return 'Click panels to show it in · click again to take one out · Enter or click off the sheet when done';
+    if (app.picking) return 'Click panels to put the pattern on · click again to take one off · Esc when done';
     if (app.mode === 'finish') {
       if (app.tool === 'piece') return 'Click panels to give them a finish · they share one area · G starts a new one';
       if (app.tool === 'pen') return draft && draft.length ? 'Enter to finish the area · Backspace undoes a point' : 'Click points round the area · Shift holds 45°';
@@ -800,7 +810,7 @@ export function initTools(app, env) {
       // an area paints nothing, so it is drawn here: tinted, dashed. Whatever
       // the finish is about to apply to gets a solid outline.
       const edge = (l) => {
-        if (isShape(l)) path(l.pts, true);
+        if (isShape(l) || l.pattern) path(l.pts, true);
         else if (isRegionLayer(l)) {
           const A = onScreen({ x: l.rx, y: l.ry }), B = onScreen({ x: l.rx + l.rw, y: l.ry + l.rh });
           ctx.beginPath();
@@ -834,13 +844,13 @@ export function initTools(app, env) {
         ctx.strokeStyle = accent; ctx.lineWidth = 1.75; ctx.stroke();
       }
     }
-    if ((app.trimming || app.tool === 'piece') && hover) {
+    if ((app.trimming || app.picking || app.tool === 'piece') && hover) {
       outline(regionOutline(hover));
-      if (app.tool === 'piece' && !app.trimming) { ctx.fillStyle = app.colour; ctx.globalAlpha = 0.45; ctx.fill(); ctx.globalAlpha = 1; }
+      if (app.tool === 'piece' && !app.trimming && !app.picking) { ctx.fillStyle = app.colour; ctx.globalAlpha = 0.45; ctx.fill(); ctx.globalAlpha = 1; }
       ctx.setLineDash([6, 4]); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3.5; ctx.stroke();
       ctx.strokeStyle = accent; ctx.lineWidth = 1.75; ctx.stroke(); ctx.setLineDash([]);
     }
-    if (app.trimming) return;
+    if (app.trimming || app.picking) return;
     if (rubber) {
       const b = evenBox(rubber.a, rubber.b, rubber.even), A = onScreen(b), B = onScreen({ x: b.x + b.w, y: b.y + b.h });
       if (!BOXED.has(app.shapeKind)) { if (b.w > 0 && b.h > 0) preview(boxOutline(app.shapeKind, b.x, b.y, b.w, b.h)); return; }
@@ -922,6 +932,12 @@ export function initTools(app, env) {
       }
     };
     const shape = app.tool === 'select' ? selShape() : null;
+    const patterned = app.tool === 'select' && many.length < 2 && selLayer();
+    if (patterned && patterned.pattern && patterned.visible) { // the panels it is on: there is nothing to take hold of
+      path(patterned.pts, true);
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.stroke();
+      ctx.strokeStyle = accent; ctx.lineWidth = 1.25; ctx.stroke();
+    }
     if (!shape) { fadeDots(); return; }
     path(shape.pts, true);
     ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3.5; ctx.stroke();
@@ -956,7 +972,7 @@ export function initTools(app, env) {
   // Flip: the selection turns over, left to right (h) or top to bottom,
   // about the middle of the box round it all, so several flip as one
   function flip(h) {
-    const ls = env.selectedLayers().filter(l => !l.locked && !l.car && (l.type === 'fill' || isPic(l)));
+    const ls = env.selectedLayers().filter(l => !l.locked && !l.car && !l.pattern && (l.type === 'fill' || isPic(l)));
     if (!ls.length) return 0;
     const b = bounds(ls.flatMap(outlineOf)), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
     const f = (q) => (h ? { x: 2 * cx - q.x, y: q.y } : { x: q.x, y: 2 * cy - q.y });
@@ -970,7 +986,6 @@ export function initTools(app, env) {
       else if (l.fillType === 'linear') l.gradAngle = h ? 180 - (l.gradAngle || 0) : -(l.gradAngle || 0);
       // a box and a circle look the same flipped; anything else becomes an outline that can be
       if (isBox(l) && (l.shape === 'triangle' || l.flipH || l.flipV)) toOutline(l);
-      if (l.pattern) l.pattern = movedPattern(l.pattern, f, { flipped: h ? 'h' : 'v' });
       if (isShape(l)) { setShape(l, mapped(l.pts, f)); l.turn = -(l.turn || 0); continue; }
       const q = f({ x: l.rx + l.rw / 2, y: l.ry + l.rh / 2 });
       l.rx = q.x - l.rw / 2; l.ry = q.y - l.rh / 2;

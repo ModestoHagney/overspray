@@ -304,7 +304,7 @@ export function uniqueRegionId(name, map) {
 // Rename a region. Its id follows the new name (see uniqueRegionId), and a
 // mirror partner pointing at the old id is repointed, as is a layer set to
 // Continue across edges from it (its `continues` holds the panel's id), and one
-// whose pattern is lined up over it.
+// whose pattern is on it.
 export function renameRegion(map, region, name, layers = []) {
   if (!region.kind) name = cleanName(name) || region.name;
   const others = map.regions.filter(r => r !== region);
@@ -315,7 +315,7 @@ export function renameRegion(map, region, name, layers = []) {
   for (const cl of map.carLines || []) cl.regions = cl.regions.map(r => (r === region.id ? id : r));
   for (const l of layers) {
     if (l.continues === region.id) l.continues = id;
-    if (l.pattern) l.pattern = { ...l.pattern, panels: l.pattern.panels.map(r => (r === region.id ? id : r)) };
+    if (l.pattern) { const as = (r) => (r === region.id ? id : r); l.pattern = { ...l.pattern, panels: l.pattern.panels.map(as), fit: l.pattern.fit.map(as) }; }
   }
   region.id = id;
   region.name = name;

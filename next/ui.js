@@ -4,7 +4,7 @@
 
 import { pieces, hue, pairList, PAIR_COLOURS } from './map.js';
 import { SHAPES, PLAIN_SHAPES, roundedOf, plainOf, hollowOf, hollowed, softened, boxOutline, aspect, hasInner } from '../js/shapes.js';
-import { PATTERNS, PATTERN_LIMITS } from '../js/patterns.js';
+import { PATTERNS, PATTERN_LIMITS, patternKind } from '../js/patterns.js';
 import { TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops, strayExtras, mostBend } from '../js/engine.js';
 import { FINISHES, finishName, finishLabel, finishList, layerColour, isArea, readFinish, presetOf } from '../js/finish.js';
 import { MIRROR_NAMES } from '../js/regions.js';
@@ -165,8 +165,8 @@ export function initUI(app, actions, version) {
   const hasLayer = () => app.sel !== null && app.sel !== 'base' && !actions.swatchAt(app.sel);
   // what can be done to the selected shapes as shapes, and whether each applies now
   const shapeCan = () => {
-    const ls = actions.selectedLayers(), fills = ls.filter((l) => l.type === 'fill' && !l.specOnly), one = ls.length === 1 ? ls[0] : null;
-    const parts = one && Array.isArray(one.pts) && one.pts.some((q) => q.m);
+    const ls = actions.selectedLayers(), fills = ls.filter((l) => l.type === 'fill' && !l.specOnly && !l.pattern), one = ls.length === 1 ? ls[0] : null;
+    const parts = one && !one.pattern && Array.isArray(one.pts) && one.pts.some((q) => q.m);
     return { merge: ls.length > 1, wrap: fills.length > 0 && fills.length === ls.length, split: !!parts, fillIn: !!parts && hasInner(one.pts) };
   };
   const shapeItems = () => {
@@ -177,7 +177,7 @@ export function initUI(app, actions, version) {
     ['Copy', 'Ctrl+C', 'copy', { off: !hasLayer() }], ['Paste', 'Ctrl+V', 'paste', { off: !app.clipboard }], ['Duplicate', 'Ctrl+D', 'duplicate', { off: !hasLayer() }], 0,
     ['Arrange', '', '', { sub: [['Bring to front', 'Ctrl+Shift+]', 'front', { off: !hasLayer() }], ['Bring forward', 'Ctrl+]', 'forward', { off: !hasLayer() }],
       ['Send backward', 'Ctrl+[', 'backward', { off: !hasLayer() }], ['Send to back', 'Ctrl+Shift+[', 'back', { off: !hasLayer() }]] }], 0,
-    ['Save to library', '', 'saveShape', { off: (actions.selected() || {}).type !== 'fill' && actions.selectedLayers().length < 2 }],
+    ['Save to library', '', 'saveShape', { off: ((actions.selected() || {}).type !== 'fill' || !!actions.selected().pattern) && actions.selectedLayers().length < 2 }],
     ['Export PNG', '', 'exportLayerPng', { off: !hasLayer() }],
     ...(app.zonesAsk ? [['Make exclusion zone', '', 'makeZone', { off: !hasLayer(), tip: 'Everything this layer covers becomes the exclusion zone for this car' }]] : []),
     ...shapeItems(), 0,
@@ -372,13 +372,22 @@ export function initUI(app, actions, version) {
       field('Fades to', `<span class="pair"><input id="f-fade-to" type="color" value="${esc(out ? '#ffffff' : hexOf(l.color2 || '') || '#ffffff')}"${out ? ' disabled' : ''} aria-label="The colour it fades to"><label class="inline"><input id="f-fade-out" type="checkbox"${out ? ' checked' : ''}>Nothing</label></span>`) +
       aimNote);
   }
-  // A shape's colour in a pattern: which, and how it lies. `l`: as fadeHtml.
+  // A pattern layer's Properties, and what shows while its panels are being
+  // picked. l: null until the first panel is.
   function patternHtml(l) {
-    const p = l.pattern, s = (k, label, title) => slider(`f-pat-${k}`, ...PATTERN_LIMITS[k], p[k], label, title);
-    return field('Pattern', `<select id="f-pat" title="The colour in a pattern, with the gaps left see-through. Over several panels it runs on across the edges linked in the Map tab">${opt('', 'None', !p)}${PATTERNS.map((k) => opt(k.id, k.name, !!p && p.id === k.id)).join('')}</select>`) + (!p ? '' :
-      '<label class="switch" title="The gaps take the colour, and the shapes are left see-through">Reverse<input id="f-pat-reverse" type="checkbox"' + (p.reverse ? ' checked' : '') + '></label>' +
-      s('size', 'Pattern size', 'How big the pattern is') + s('turn', 'Pattern turn', 'Which way the pattern runs. The shape stays as it is') +
-      `<div class="two">${s('dx', 'X', 'Slides the pattern across, inside the shape')}${s('dy', 'Y', 'Slides the pattern down, inside the shape')}</div>`);
+    const picking = app.picking, p = l && l.pattern, off = l && l.locked ? ' disabled' : '';
+    const s = (k, label, title) => slider(`f-pat-${k}`, ...PATTERN_LIMITS[k], p[k], label, title);
+    return colourHead(l ? `<input id="f-name" class="pname" type="text" value="${esc(l.name)}" title="Its name in the Layers list" aria-label="Name">` : `<span class="pname">${esc(patternKind(picking.id).name)}</span>`) +
+      (picking ? '<div class="note">Click panels to put the pattern on. Click one again to take it off.</div><div class="acts"><button class="btn" data-act="allPanels" title="Every panel with a linked edge">All panels</button><button class="btn main" data-act="endPicking" title="Esc does the same">Done</button></div>'
+        : `<div class="acts"><button class="btn full" data-act="choosePanels" title="Click panels on the sheet to add them or take them out"${off}>Choose panels · ${p.panels.length}</button></div>`) +
+      (!l ? '' : field('Pattern', `<select id="f-pat" title="Another pattern on the same panels"${off}>${PATTERNS.map((k) => opt(k.id, k.name, p.id === k.id)).join('')}</select>`) +
+        fadeHtml(l).replace('on the shape to aim', 'to aim') +
+        '<label class="switch" title="The gaps take the colour, and the shapes are left see-through">Reverse<input id="f-pat-reverse" type="checkbox"' + (p.reverse ? ' checked' : '') + off + '></label>' +
+        s('size', 'Pattern size', 'How big the pattern is') + s('turn', 'Pattern turn', 'Which way the pattern runs, on the largest panel. The others follow it') +
+        `<div class="two">${s('dx', 'X', 'Slides the pattern across the largest panel')}${s('dy', 'Y', 'Slides the pattern down the largest panel')}</div>` +
+        slider('f-opacity', 0, 100, (l.opacity ?? 1) * 100, 'Opacity') +
+        field('Blend', `<select id="f-blend" title="Multiply darkens what is under it, for a texture such as worn cardboard">${opt('', 'Normal', !l.blend)}${opt('multiply', 'Multiply', l.blend === 'multiply')}</select>`) +
+        (picking ? '' : `<div class="acts">${trimButtons(l)}${trimClear(l)}</div>`));
   }
   // Repeat: the layer copied in a line, a grid, or scattered, from where it
   // is. `l`: the layer whose settings show (the first, when several are selected).
@@ -491,7 +500,7 @@ export function initUI(app, actions, version) {
         fold('f-place', 'Place', posBoxes() + (turn === null ? '' : slider('f-turn', -180, 180, turn, 'Turn', 'They turn as one, about their middle. A group keeps its angle; a loose selection starts at 0 each time.')) +
           `<label class="switch" title="Where they hang over an edge linked in the Map tab, they carry on onto the panel that edge meets. A piece placed over their panel in the Map tab shows them too">Continue across edges<input id="f-continues" type="checkbox"${many.some((x) => x.continues) ? ' checked' : ''}></label>` +
           `<div class="acts">${trimButtons(l0)}${mirroredBtn(many.some((x) => x.mirrored))}${trimClear(many.find((x) => trimCount(x)) || l0)}</div>` + flipBtns()) +
-        fold('f-look', 'Look', (fills.length ? patternHtml(fills.find((x) => x.pattern) || fills[0]) + (fills.some((x) => x.pattern) ? '' : fadeHtml(fills.find((x) => x.fillType === 'linear' || x.fillType === 'radial') || fills[0])) : '') +
+        fold('f-look', 'Look', (fills.length ? fadeHtml(fills.find((x) => x.fillType === 'linear' || x.fillType === 'radial') || fills[0]) : '') +
           slider('f-opacity', 0, 100, (l0.opacity ?? 1) * 100, 'Opacity') +
           field('Blend', `<select id="f-blend" title="Multiply darkens what is under it, for a texture such as worn cardboard">${opt('', 'Normal', !l0.blend)}${opt('multiply', 'Multiply', l0.blend === 'multiply')}</select>`)) +
         repeatHtml(many.find((x) => x.repeat) || many[0]) +
@@ -501,6 +510,7 @@ export function initUI(app, actions, version) {
         `<button class="btn" data-act="ungroup" title="They stop being picked up together (Ctrl+Shift+G)"${grouped ? '' : ' disabled'}>Ungroup</button></div>`;
     }
     const l = app.doc.layers.find((x) => x.id === app.sel);
+    if (app.picking || (l && l.pattern)) return patternHtml(l && l.pattern ? l : null);
     if (!l) return colourHead('<span class="pname muted">New shapes</span>');
     if (l.car) { // one fade over the whole car: its colours and car lines are set in its own window
       return `<div class="phead"><span class="cgsw" style="background:${carCss(l.car.blocks)}"></span><span class="pnames"><input id="f-name" class="pname" type="text" value="${esc(l.name)}" title="Its name in the Layers list" aria-label="Name"></span></div>` +
@@ -535,7 +545,7 @@ export function initUI(app, actions, version) {
       `<label class="switch" title="Where it hangs over an edge linked in the Map tab, it carries on onto the panel that edge meets. A piece placed over its panel in the Map tab shows it too">Continue across edges<input id="f-continues" type="checkbox"${l.continues ? ' checked' : ''}></label>` +
       `<div class="acts">${trimButtons(l)}${mirroredBtn(l.mirrored)}<button class="btn" data-act="separate" title="Make the mirrored side a layer of its own"${l.mirrored ? '' : ' disabled'}>Separate</button>${trimClear(l)}</div>` + flipBtns();
     // a shape's fill can fade to a second colour, or to nothing
-    const look = (l.type !== 'fill' ? '' : (l.specOnly ? '' : patternHtml(l)) + (l.pattern ? '' : fadeHtml(l))) +
+    const look = (l.type !== 'fill' ? '' : fadeHtml(l)) +
       (!isText ? '' :
       `<div class="with">${slider('f-outlineWidth', 0, 30, l.outlineWidth || 0, 'Outline')}<input id="f-outlineColor" type="color" value="${esc(hexOf(l.outlineColor || '') || '#000000')}" aria-label="Outline colour"></div>` +
       slider('f-letterSpacing', -40, 40, l.letterSpacing || 0, 'Spacing') +
@@ -1267,7 +1277,7 @@ export function initUI(app, actions, version) {
   // fetchIcon(find) → the shape made from one.
   // shapesOnly: pictures are left out (a shape is being drawn, and only shapes can join it)
   // kits: logo kits (js/logos.js), one tab each; kitFont(kit) puts a kit's font on the page for its preview
-  async function library(lib, { remove, search, fetchIcon, flags, shapesOnly = false, kits = [], kitFont = () => {} }) {
+  async function library(lib, { remove, search, fetchIcon, flags, patternPicture, shapesOnly = false, kits = [], kitFont = () => {} }) {
     let tab = shapesOnly ? (lib.shapes.length ? 'shapes' : 'search') : lib.logos.length ? 'logos' : lib.shapes.length ? 'shapes' : 'search', picked = null;
     let query = '', hits = null, found = null, shown = 0, state = ''; // hits: what the last search matched; found: those drawn so far; state: '' | 'busy' | a message
     let only = '', ticket = 0; // only: the one set shown, or '' for all of them; ticket: which search or page is the latest
@@ -1314,10 +1324,20 @@ export function initUI(app, actions, version) {
       try { flagAll = await flags.list(); } catch { flagState = 'The flags could not be reached. They need an internet connection.'; }
       showFlags();
     };
+    // the Patterns tab: a picture of each in the current colour, drawn when the tab is first opened
+    const pics = new Map();
+    const drawPics = async () => {
+      for (const p of PATTERNS) {
+        if (pics.has(p.id)) continue;
+        try { pics.set(p.id, await patternPicture(p.id)); } catch { continue; } // offline: its name is still there, and picking it says so
+        const img = $('lib-pat-' + p.id);
+        if (img) img.src = pics.get(p.id);
+      }
+    };
     const show = () => { if (tab === 'search' && $('lib-found')) { $('lib-only').innerHTML = filters(); $('lib-found').innerHTML = results(); } };
     const draw = () => {
       const sets = shapesOnly ? [] : lib.sets || []; // several layers saved as one: not something a shape can be drawn from
-      const tabs = [['logos', `Your pictures${lib.logos.length ? ' · ' + lib.logos.length : ''}`], ['shapes', `Your shapes${lib.shapes.length + sets.length ? ' · ' + (lib.shapes.length + sets.length) : ''}`], ['search', 'Search icons'], ...(shapesOnly ? [] : [['flags', 'Flags']]), ...(shapesOnly ? [] : kits.map((k) => ['kit:' + k.id, esc(k.name)]))].filter(([k]) => !shapesOnly || k !== 'logos');
+      const tabs = [['logos', `Your pictures${lib.logos.length ? ' · ' + lib.logos.length : ''}`], ['shapes', `Your shapes${lib.shapes.length + sets.length ? ' · ' + (lib.shapes.length + sets.length) : ''}`], ...(shapesOnly ? [] : [['patterns', 'Patterns']]), ['search', 'Search icons'], ...(shapesOnly ? [] : [['flags', 'Flags']]), ...(shapesOnly ? [] : kits.map((k) => ['kit:' + k.id, esc(k.name)]))].filter(([k]) => !shapesOnly || k !== 'logos');
       const side = tab === 'logos' ? '<button type="button" class="btn" data-lib="file:">Picture from a file…</button>'
         : tab === 'shapes' ? (shapesOnly ? '' : '<button type="button" class="btn main" data-lib="draw:" title="A blank page and the drawing tools: what you draw is saved here as one shape">Draw a shape</button>') +
           `<button type="button" class="btn" data-lib="shapefile:" title="What the file fills becomes a shape: it takes a colour and works as a stamp or a repeat's shape">Shape from an SVG file…</button>` : '';
@@ -1326,6 +1346,9 @@ export function initUI(app, actions, version) {
       const empty = tab === 'logos' ? 'Pictures you bring in are kept here.' : 'Shapes you save, search for or bring in from a file are kept here. Select several layers and use Edit › Save to library to keep them as one.';
       $('dlg-body').innerHTML = `<div class="tabs">${tabs.map(([k, name]) => `<button type="button" data-libtab="${k}" aria-pressed="${k === tab}">${name}</button>`).join('')}</div>` +
         (kitOf() ? kitBody(kitOf())
+          : tab === 'patterns'
+          ? `<div class="tiles">${PATTERNS.map((p) => `<span class="tilewrap"><button type="button" class="tile pat" data-pattern="${p.id}" title="${esc(p.name)}"><img alt="" id="lib-pat-${p.id}"${pics.has(p.id) ? ` src="${pics.get(p.id)}"` : ''}><span>${esc(p.name)}</span></button></span>`).join('')}</div>` +
+            '<div class="note">Pick one, then click the panels to put it on. It lines up from panel to panel.</div>'
           : tab === 'flags'
           ? `<input id="flag-q" type="text" placeholder="Search flags" value="${esc(flagQ)}" spellcheck="false" autocomplete="off" aria-label="Search flags"><div id="lib-flags">${flagTiles()}</div>` +
             '<div class="note small">Flags from <a href="https://flagpedia.net" target="_blank" rel="noopener">Flagpedia</a>.</div>'
@@ -1339,6 +1362,7 @@ export function initUI(app, actions, version) {
       if (tab === 'search') $('lib-q').focus();
       if (tab === 'flags') { $('flag-q').focus(); openFlags(); }
       if (kitOf()) kitFont(kitOf());
+      if (tab === 'patterns') drawPics();
     };
     const offline = 'The search could not be reached. It needs an internet connection.';
     // the next PAGE of the finds in the set shown, drawn; dropped if another search or filter has started since
@@ -1378,6 +1402,7 @@ export function initUI(app, actions, version) {
       if (t.dataset.kitadd !== undefined) { const k = kitOf(); picked = { kind: 'kit', item: k, ...kitNow(k) }; dlg.close('ok'); return; }
       if (t.dataset.only !== undefined) { only = t.dataset.only; found = null; shown = 0; if (hits) { state = 'busy'; show(); page(); } else show(); return; } // the same finds, narrowed: nothing is searched again
       if (t.dataset.more !== undefined) { t.disabled = true; page(); return; }
+      if (t.dataset.pattern) { picked = { kind: 'pattern', item: PATTERNS.find((p) => p.id === t.dataset.pattern) }; dlg.close('ok'); return; }
       if (t.dataset.flag) { // fetched before the dialog closes, like an icon
         const f = flagAll.find((x) => x.code === t.dataset.flag);
         t.disabled = true;
@@ -1408,7 +1433,7 @@ export function initUI(app, actions, version) {
   // → 'shape' | '#rrggbb' (make them all this colour, then one shape) | 'group' | 'picture' | null
   async function mergeChoice({ shapes, sameColour, colours, top }) {
     let picked = null;
-    const why = !shapes ? 'Text and pictures cannot be part of a shape.'
+    const why = !shapes ? 'Text, pictures and patterns cannot be part of a shape.'
       : !sameColour ? 'These shapes are different colours. One shape has one colour.'
       : 'These shapes have different settings (Fade, Finish, Trim or Mirrored).';
     const oneShape = !shapes ? ''
