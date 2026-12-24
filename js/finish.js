@@ -20,16 +20,20 @@ import { MATERIALS, resolveParams } from './engine.js';
 export const FINISHES = ['gloss', 'satin', 'matte', 'flat', 'metallic', 'pearl', 'candy', 'chrome', 'velvet'];
 export const finishName = (key) => (MATERIALS[key] || MATERIALS.gloss).label;
 // bright: how much each fleck also lightens the paint under it (0 = a fleck is finish only, and reads dark unless it catches the light)
+// Carbon is a weave over the finish in the same way (the engine's 'carbon', see
+// carbon.js), so a finish has one or the other. Unlike Sparkle each finish
+// keeps its own settings: twill on the bonnet, forged on the mirrors.
+export const CARBON = { weave: 0, size: 6, contrast: 45, show: 0 }; // what ticking Carbon starts with
 export const SPARKLE = { amount: 18, size: 1, strength: 100, bright: 50 }; // what ticking Sparkle starts with
 
 // A finish as the panel shows it, read from a material and its params:
-// → { met, rough, clear, sparkle: null | { amount, size, strength } }
+// → { met, rough, clear, sparkle: null | { amount, size, strength } }, and carbon: { weave, size, contrast, show } when it has that
 export function readFinish(material, params) {
   const key = MATERIALS[material] ? material : 'gloss', p = resolveParams(key, params);
   const sparkle = key === 'flake' ? { amount: p.density ?? 18, size: 1, strength: p.contrast ?? 100, bright: p.bright ?? 0 }
     : key === 'glitter' ? { amount: p.density ?? 30, size: Math.max(2, p.scale ?? 4), strength: p.contrast ?? 100, bright: p.bright ?? 0 }
     : null;
-  return { met: p.met, rough: p.rough, clear: p.clear, sparkle };
+  return { met: p.met, rough: p.rough, clear: p.clear, sparkle, ...(key === 'carbon' ? { carbon: { weave: p.weave === 1 ? 1 : 0, size: p.scale, contrast: p.contrast, show: p.show } } : {}) };
 }
 // the preset whose three numbers these are, if any
 export function presetOf(f) {
@@ -45,6 +49,7 @@ export function writeFinish(f, hint = 'gloss') {
     return size <= 1 ? { material: 'flake', params: { ...base, density: amount, contrast, bright } }
       : { material: 'glitter', params: { ...base, density: amount, scale: size, contrast, bright } };
   }
+  if (f.carbon) return { material: 'carbon', params: { ...base, weave: f.carbon.weave === 1 ? 1 : 0, scale: n(f.carbon.size, 3, 14), contrast: n(f.carbon.contrast, 0, 100), show: n(f.carbon.show, 0, 100) } };
   const key = presetOf(base) || (FINISHES.includes(hint) ? hint : 'gloss');
   return { material: key, params: presetOf(base) ? null : base };
 }
@@ -72,7 +77,7 @@ export function oneSparkle(doc, sparkle = liverySparkle(doc)) {
 export function finishLabel(material, params) {
   const f = readFinish(material, params), key = presetOf(f);
   const name = key ? finishName(key) : 'Custom';
-  return f.sparkle ? `${name} + sparkle` : name;
+  return f.sparkle ? `${name} + sparkle` : f.carbon ? `${name} + ${f.carbon.weave ? 'forged' : 'twill'} carbon` : name;
 }
 
 const hex = (c) => (typeof c === 'string' ? c.toLowerCase() : null);

@@ -30,7 +30,7 @@ import { searchIcons, iconShape, svgToShape } from './icons.js';
 import { loadFlags, findFlags, flagPicture } from './flags.js';
 import { findParts, withoutParts } from '../js/parts.js';
 import { traceImage, paintColours, specAreas, solidOutlines } from '../js/trace.js';
-import { finishSpec, finishList, withFinishes, setRule, clearRule, ruleFor, layerColour, layerColours, isArea, hasOwnFinish, readFinish, writeFinish, presetOf, FINISHES, SPARKLE, liverySparkle, oneSparkle } from '../js/finish.js';
+import { finishSpec, finishList, withFinishes, setRule, clearRule, ruleFor, layerColour, layerColours, isArea, hasOwnFinish, readFinish, writeFinish, presetOf, FINISHES, SPARKLE, CARBON, liverySparkle, oneSparkle } from '../js/finish.js';
 import { initMap, syncGuide, guideLayer, guideParts, pairList, setGuidePink, GUIDE } from './map.js';
 import { initCarGradient } from './cargrad.js';
 import { startTour } from './tour.js';
@@ -284,7 +284,7 @@ const wantSansGuide = () => app.mode === 'map' && !!guideLayer(app.doc);
 // A Continues layer's carried pieces are left out: how many there are changes
 // as it moves, and they follow from the layer itself and the map.
 function sumUp(doc) {
-  const own = doc.layers.filter(l => !(l.carry && l.carry.strip)), map = own.length < doc.layers.length ? doc.regionMap : null;
+  const own = doc.layers.filter(l => !(l.carry && l.carry.strip)), map = own.length < doc.layers.length || doc.baseMaterial === 'carbon' || own.some(l => l.material === 'carbon') ? doc.regionMap : null; // a weave follows the panels too
   return { ids: own.map(l => l.id), sigs: own.map(layerSig), base: baseSig(doc) + (map ? JSON.stringify([map.regions, map.links]) : '') };
 }
 function picture(wantAccurate) {
@@ -1408,14 +1408,25 @@ const actions = {
     }
     return did;
   },
-  // one of the six: its three numbers, keeping whatever sparkle is on
+  // one of the six: its three numbers, keeping whatever sparkle or carbon is on
   setFinish(key) {
     const now = actions.finishNow();
     if (!now || !MATERIALS[key]) return;
     const m = MATERIALS[key], cur = readFinish(now.material, now.params);
-    if (!actions.applyFinish(writeFinish({ met: m.met, rough: m.rough, clear: m.clear, sparkle: cur.sparkle }, key))) return;
+    if (!actions.applyFinish(writeFinish({ met: m.met, rough: m.rough, clear: m.clear, sparkle: cur.sparkle, carbon: cur.carbon }, key))) return;
     app.finishKind = key;
     change({ now: true });
+  },
+  // Carbon's switch and settings, of this finish alone. part: on | weave | size | contrast | show
+  setCarbon(part, value) {
+    const now = actions.finishNow();
+    if (!now) return;
+    const f = readFinish(now.material, now.params);
+    if (part === 'on') { f.carbon = value ? { ...CARBON } : null; f.sparkle = null; } // one or the other
+    else if (f.carbon) f.carbon[part] = value;
+    else return;
+    if (!actions.applyFinish(writeFinish(f, presetOf(f) || now.material))) return;
+    change(part === 'on' || part === 'weave' ? { now: true } : { panels: false });
   },
   // a slider or the Sparkle switch. part: met | rough | clear | sparkle | amount | size | strength
   tweakFinish(part, value) {
@@ -1423,7 +1434,7 @@ const actions = {
     if (!now) return;
     const f = readFinish(now.material, now.params);
     const all = part === 'amount' || part === 'size' || part === 'strength' || part === 'bright';
-    if (part === 'sparkle') f.sparkle = value ? { ...(liverySparkle(app.doc) || SPARKLE) } : null; // switched on: the livery's sparkle
+    if (part === 'sparkle') { f.sparkle = value ? { ...(liverySparkle(app.doc) || SPARKLE) } : null; f.carbon = null; } // switched on: the livery's sparkle
     else if (all) { if (!f.sparkle) return; f.sparkle[part] = value; }
     else f[part] = value;
     // it keeps the name of the finish it started from while its numbers are moved
@@ -1438,12 +1449,12 @@ const actions = {
     app.finishKind = presetOf(readFinish(src.material, src.params)) || src.material;
     change({ now: true });
   },
-  // the three sliders back to where the named finish has them; sparkle stays
+  // the three sliders back to where the named finish has them; sparkle or carbon stays
   resetFinish() {
     const now = actions.finishNow();
     if (!now) return;
-    const key = FINISHES.includes(now.material) ? now.material : 'gloss', m = MATERIALS[key];
-    if (actions.applyFinish(writeFinish({ met: m.met, rough: m.rough, clear: m.clear, sparkle: readFinish(now.material, now.params).sparkle }, key))) change({ now: true });
+    const key = FINISHES.includes(now.material) ? now.material : 'gloss', m = MATERIALS[key], { sparkle, carbon } = readFinish(now.material, now.params);
+    if (actions.applyFinish(writeFinish({ met: m.met, rough: m.rough, clear: m.clear, sparkle, carbon }, key))) change({ now: true });
   },
   // "all of this colour" or "just this layer", for a target that came from a shape or text
   finishScope(scope) {
@@ -2871,7 +2882,7 @@ const actions = {
   },
   // a logo kit, in the colours and with the words picked: one layer per part and word, as a group in the middle of the view
   async addKit({ item: k, texts, colours }) {
-    if (!await loadWebFont(k.font, k.weight || null, !!k.italic)) ui.say(`${k.font} could not be loaded, so the words may sit a little off. Check your connection.`, true);
+    if (k.words.length && !await loadWebFont(k.font, k.weight || null, !!k.italic)) ui.say(`${k.font} could not be loaded, so the words may sit a little off. Check your connection.`, true);
     const g = document.createElement('canvas').getContext('2d');
     const measure = (text, size) => { g.font = textFont({ font: k.font, fontWeight: k.weight, italic: k.italic }, size); return g.measureText(text).width; };
     let made;
@@ -2889,9 +2900,11 @@ const actions = {
       }));
     } catch { ui.say(`The ${k.name} logo could not be loaded. Check your connection.`, true); return; }
     const d = app.doc, gid = 'g' + newId();
-    if (!GOOGLE_FONTS.includes(k.font)) d.googleFonts = [...new Set([...(d.googleFonts || []), k.font])];
-    for (const l of made) l.groupId = gid;
-    d.groups = [...(d.groups || []), { id: gid, name: k.name + ' logo', collapsed: true }];
+    if (k.words.length && !GOOGLE_FONTS.includes(k.font)) d.googleFonts = [...new Set([...(d.googleFonts || []), k.font])];
+    if (made.length > 1) {
+      for (const l of made) l.groupId = gid;
+      d.groups = [...(d.groups || []), { id: gid, name: k.name + ' logo', collapsed: true }];
+    }
     d.layers.push(...made);
     ensureDocFonts();
     actions.setTool('select');

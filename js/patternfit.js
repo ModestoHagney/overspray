@@ -114,7 +114,7 @@ export function layPanels(map, ids) {
 }
 // how each panel lies on the pattern's own plane, at a size, a turn and a slide
 // (all about the middle of the panel the others were laid beside)
-function placedAt(laid, { size, turn, dx, dy }) {
+export function placedAt(laid, { size, turn, dx, dy }) {
   const k = 100 / size, t = -turn * Math.PI / 180, c = Math.cos(t) * k, s = Math.sin(t) * k;
   return new Map(laid.ids.map(id => {
     const { place, mid } = laid.panels.get(id), x = mid.x + dx, y = mid.y + dy;

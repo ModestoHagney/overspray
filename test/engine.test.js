@@ -162,7 +162,7 @@ test('a finish starts from its own numbers, and a layer\'s changes go over them'
   assert.deepEqual(resolveParams('chrome', { rough: 50 }), { met: 255, rough: 50, clear: 0 });
   assert.deepEqual(resolveParams('flake', null), defaultParams('flake'));
   assert.notEqual(defaultParams('gloss'), defaultParams('gloss')); // a new object each time
-  assert.deepEqual(Object.keys(MATERIALS), ['gloss', 'satin', 'matte', 'flat', 'metallic', 'pearl', 'candy', 'chrome', 'velvet', 'flake', 'glitter']);
+  assert.deepEqual(Object.keys(MATERIALS), ['gloss', 'satin', 'matte', 'flat', 'metallic', 'pearl', 'candy', 'chrome', 'velvet', 'flake', 'glitter', 'carbon']);
 });
 
 test('readPalettes: one palette, a list of them, or just colours', () => {

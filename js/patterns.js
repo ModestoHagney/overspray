@@ -51,7 +51,7 @@ export function patternOutline(map, ids) {
 // sliders ask for the same ones every frame
 const known = new WeakMap(); // map → Map(ids → { key, n, laid })
 let count = 0;
-function laidOut(map, ids) {
+export function laidOut(map, ids) {
   if (!known.has(map)) known.set(map, new Map());
   const all = known.get(map), name = ids.join('|'), has = new Set(ids);
   const key = JSON.stringify([ids.map(id => regionById(map, id)), (map.links || []).filter(l => has.has(l.a.region) && has.has(l.b.region))]);

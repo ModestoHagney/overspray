@@ -1,0 +1,97 @@
+{
+  "name": "Overspray",
+  "colours": [
+    {
+      "key": "name",
+      "name": "Name",
+      "hex": "#ffffff"
+    },
+    {
+      "key": "can",
+      "name": "Can",
+      "hex": "#7aa5ff"
+    },
+    {
+      "key": "spray",
+      "name": "Spray",
+      "hex": "#7aa5ff"
+    }
+  ],
+  "variants": [
+    {
+      "name": "Logo and name",
+      "w": 1150,
+      "h": 231,
+      "parts": [
+        {
+          "name": "Overspray can",
+          "file": "can.png",
+          "colour": "can",
+          "x": 110,
+          "y": 22,
+          "w": 110,
+          "h": 209
+        },
+        {
+          "name": "Overspray spray",
+          "file": "spray.png",
+          "colour": "spray",
+          "x": 0,
+          "y": 0,
+          "w": 110,
+          "h": 110
+        },
+        {
+          "name": "Overspray name",
+          "file": "name.png",
+          "colour": "name",
+          "x": 250,
+          "y": 39,
+          "w": 900,
+          "h": 154
+        }
+      ]
+    },
+    {
+      "name": "Just the name",
+      "w": 900,
+      "h": 154,
+      "parts": [
+        {
+          "name": "Overspray name",
+          "file": "name.png",
+          "colour": "name",
+          "x": 0,
+          "y": 0,
+          "w": 900,
+          "h": 154
+        }
+      ]
+    },
+    {
+      "name": "Just the logo",
+      "w": 220,
+      "h": 231,
+      "parts": [
+        {
+          "name": "Overspray can",
+          "file": "can.png",
+          "colour": "can",
+          "x": 110,
+          "y": 22,
+          "w": 110,
+          "h": 209
+        },
+        {
+          "name": "Overspray spray",
+          "file": "spray.png",
+          "colour": "spray",
+          "x": 0,
+          "y": 0,
+          "w": 110,
+          "h": 110
+        }
+      ]
+    }
+  ]
+}

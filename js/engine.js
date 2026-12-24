@@ -2,6 +2,7 @@
 
 import { parseRegionMap } from './regions.js';
 import { SHAPES, placed, flatten, contains } from './shapes.js';
+import { weaveIn, weaveOver, carbonSpec, carbonTone } from './carbon.js';
 import { cleanPattern, loadPattern, drawPattern, patternKind } from './patterns.js';
 
 export const SIZE = 2048; // iRacing paints are 2048 px square
@@ -25,8 +26,10 @@ export const MATERIALS = {
   velvet:   { label: 'Velvet',   met: 204, rough: 255, clear: 0 },
   flake:    { label: 'Flake',    met: 160, rough: 45,  clear: 0, tex: 'flake', density: 18, contrast: 100 },
   glitter:  { label: 'Glitter',  met: 170, rough: 60,  clear: 0, tex: 'glitter', density: 30, scale: 4, contrast: 100 },
+  // a weave over the finish (see carbon.js): weave 0 twill, 1 forged; scale how wide a strand is; show how much of it is in the paint too
+  carbon:   { label: 'Carbon',   met: 0,   rough: 0,   clear: 0, tex: 'carbon', weave: 0, scale: 6, contrast: 45, show: 0 },
 };
-const SPARKLE_KNOBS = ['density', 'scale', 'contrast'];
+const SPARKLE_KNOBS = ['density', 'scale', 'contrast', 'weave', 'show'];
 
 // a finish's numbers, as a new object a layer can change
 export function defaultParams(key) {
@@ -106,11 +109,21 @@ function sparklePattern(kind, p) {
 }
 // The sparkle over a finish of these three numbers, written into the pixels of
 // ctx's box (x, y, w, h: sheet coordinates from ctx's own 0, 0) that are not
-// see-through; those keep their alpha.
-export function paintSparkle(ctx, kind, p, x, y, w, h) {
+// see-through; those keep their alpha. The same for carbon's weave; map: the
+// car's, for the weave to follow its panels (none: straight across).
+export function paintSparkle(ctx, kind, p, x, y, w, h, map = null) {
   x = Math.max(0, Math.floor(x)); y = Math.max(0, Math.floor(y));
   w = Math.min(SIZE, Math.ceil(x + w), ctx.canvas.width) - x; h = Math.min(SIZE, Math.ceil(y + h), ctx.canvas.height) - y;
   if (w <= 0 || h <= 0) return;
+  if (kind === 'carbon') {
+    const img = ctx.getImageData(x, y, w, h), d = img.data, spec = carbonSpec(p);
+    const { v, e } = map ? weaveOver(p, map) : weaveIn(p, x, y, w, h);
+    let o = 0;
+    const set = (met, rough) => { d[o] = met; d[o + 1] = rough; d[o + 2] = p.clear; };
+    for (let j = 0; j < h; j++) for (let i = 0, q = map ? (y + j) * SIZE + x : j * w; i < w; i++, o += 4, q++) if (d[o + 3]) spec(v[q], e[q], set);
+    ctx.putImageData(img, x, y);
+    return;
+  }
   const { a, b, n } = sparklePattern(kind, p), img = ctx.getImageData(x, y, w, h), d = img.data;
   for (let j = 0; j < h; j++) for (let i = 0, o = (j * w) * 4, q = (y + j) * SIZE + x; i < w; i++, o += 4, q++) {
     if (!d[o + 3]) continue;
@@ -1087,24 +1100,31 @@ function paintBase(ctx, doc) {
 }
 
 // A sparkle finish whose flecks also lighten the paint (params.bright, 0 to
-// 100): → { lights, amount } (see sparkleLights), or null.
+// 100): → { lights, amount } (see sparkleLights), or null. Carbon that shows
+// in the paint too: → { weave, amount }.
+let carMap = null; // the map of the livery being painted, which the weave follows
 function sparkleLight(material, params) {
   const mat = MATERIALS[material];
+  if (mat && mat.tex === 'carbon') {
+    const p = resolveParams(material, params), amount = Math.max(0, Math.min(1, p.show / 100));
+    return amount ? { weave: weaveOver(p, carMap), amount } : null;
+  }
   if (!mat || (mat.tex !== 'flake' && mat.tex !== 'glitter')) return null;
   const p = resolveParams(material, params), amount = Math.max(0, Math.min(1, (p.bright || 0) / 100));
   return amount ? { lights: sparkleLights(mat.tex, p), amount } : null;
 }
 // White laid over the paint in box, as strong at each pixel as its fleck's
 // light times amount times mask (the layer's own alpha there, box-sized; null:
-// everywhere), mixed as drawing it would
-function lightenFlecks(ctx, { lights, amount }, box, mask) {
+// everywhere), mixed as drawing it would. A weave darkens as well: black, there.
+function lightenFlecks(ctx, { lights, weave, amount }, box, mask) {
   if (box.w <= 0 || box.h <= 0) return;
   const img = ctx.getImageData(box.x, box.y, box.w, box.h), d = img.data;
   for (let j = 0, o = 0; j < box.h; j++) for (let i = 0, q = (box.y + j) * SIZE + box.x; i < box.w; i++, o += 4, q++) {
-    const al = lights[q] / 255 * amount * (mask ? mask[o + 3] / 255 : 1);
+    const tone = weave ? carbonTone(weave.v[q], weave.e[q], amount) : lights[q] / 255 * amount, ink = tone > 0 ? 255 : 0;
+    const al = Math.abs(tone) * (mask ? mask[o + 3] / 255 : 1);
     if (!al) continue;
     const da = d[o + 3] / 255, k = da * (1 - al), oa = al + k;
-    d[o] = (255 * al + d[o] * k) / oa; d[o + 1] = (255 * al + d[o + 1] * k) / oa; d[o + 2] = (255 * al + d[o + 2] * k) / oa;
+    d[o] = (ink * al + d[o] * k) / oa; d[o + 1] = (ink * al + d[o + 1] * k) / oa; d[o + 2] = (ink * al + d[o + 2] * k) / oa;
     d[o + 3] = oa * 255;
   }
   ctx.putImageData(img, box.x, box.y);
@@ -1272,6 +1292,7 @@ export function renderPaint(doc, { linearEdges: lin = false } = {}) {
 // a clear sheet, the base coat, the pitboard's colour, then those of `layers`
 // shown in the paint
 function paintUnder(ctx, doc, layers) {
+  carMap = doc.regionMap;
   ctx.clearRect(0, 0, SIZE, SIZE);
   paintBase(ctx, doc);
   paintSwatches(ctx, doc, true);
@@ -1330,6 +1351,7 @@ export function renderPaintWithDrag(doc, { movingIds, below, above }) {
   const ctx = paintCanvas.getContext('2d');
   ctx.clearRect(0, 0, SIZE, SIZE);
   ctx.drawImage(below, 0, 0);
+  carMap = doc.regionMap;
   paintMoving(ctx, doc.layers.filter(l => movingIds.has(l.id) && inPaintMap(l)));
   ctx.drawImage(above, 0, 0);
   return paintCanvas;
@@ -1356,7 +1378,7 @@ export function renderSpec(doc) {
   const base = resolveParams(doc.baseMaterial, doc.baseMatParams);
   ctx.fillStyle = `rgb(${base.met},${base.rough},${base.clear})`;
   ctx.fillRect(0, 0, SIZE, SIZE); // opaque: covers the last map
-  if (tex) paintSparkle(ctx, tex, base, 0, 0, SIZE, SIZE);
+  if (tex) paintSparkle(ctx, tex, base, 0, 0, SIZE, SIZE, doc.regionMap);
 
   // Layers are stamped in runs: neighbours in the stack that carry the very
   // same finish go down as one silhouette, filled once. A livery of many
@@ -1392,7 +1414,7 @@ export function renderSpec(doc) {
     sctx.fillStyle = `rgb(${p.met},${p.rough},${p.clear})`;
     sctx.fillRect(x0, y0, w, h);
     sctx.restore();
-    if (mat.tex) paintSparkle(sctx, mat.tex, p, x0, y0, w, h);
+    if (mat.tex) paintSparkle(sctx, mat.tex, p, x0, y0, w, h, doc.regionMap);
     ctx.drawImage(scratch, x0, y0, w, h, x0, y0, w, h);
     sctx.clearRect(x0, y0, w, h); // left clean for the next run
   }
@@ -1504,7 +1526,7 @@ export function cleanFinishRules(rules) {
       const out = { color: r.color.toLowerCase(), material: r.material };
       // the finish's own numbers, when it has been tweaked or carries sparkle
       const p = {};
-      for (const k of ['met', 'rough', 'clear', 'density', 'scale', 'contrast', 'bright']) if (r.params && Number.isFinite(r.params[k])) p[k] = r.params[k];
+      for (const k of ['met', 'rough', 'clear', 'density', 'scale', 'contrast', 'bright', 'weave', 'show']) if (r.params && Number.isFinite(r.params[k])) p[k] = r.params[k];
       if (Object.keys(p).length) out.params = p;
       return out;
     })

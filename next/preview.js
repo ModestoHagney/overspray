@@ -15,6 +15,7 @@
 // the panel first opens.
 
 import { SIZE, MATERIALS, paintSparkle, sparkleLights, resolveParams } from '../js/engine.js';
+import { weaveIn, carbonTone } from '../js/carbon.js';
 import { hexToRgb } from './picker.js';
 
 const EW = 256, EH = 128, LV = 8;
@@ -115,8 +116,10 @@ export function renderTile(canvas, material, params, colour) {
     return ca.map((v, j) => v + (cb[j] - v) * f);
   });
   // Sparkle with Brightness: each fleck lightens the paint under it by this much (0 to 1), per pixel
+  // (carbon with Show in paint: lightened or darkened, by its weave)
+  const weave = MATERIALS[key].tex === 'carbon' && p.show > 0 ? weaveIn(p, 0, 0, W, Ht) : null;
   let lit = null;
-  if (MATERIALS[key].tex && p.bright > 0) lit = sparkleLights(MATERIALS[key].tex, p); // by the pixel on the sheet: the canvas is its top left corner
+  if (!weave && MATERIALS[key].tex && p.bright > 0) lit = sparkleLights(MATERIALS[key].tex, p); // by the pixel on the sheet: the canvas is its top left corner
   const out = ctx.createImageData(W, Ht), d = out.data;
   for (let y = 0; y < Ht; y++) {
     for (let x = 0; x < W; x++) {
@@ -125,7 +128,8 @@ export function renderTile(canvas, material, params, colour) {
       if (edge < -0.5) continue; // outside the ball: left see-through
       const nz = Math.sqrt(Math.max(0, 1 - rr)), n = [nx, ny, nz];
       const metallic = spec[i] / 255, roughness = spec[i + 1] / 255, coat = 1 - spec[i + 2] / 255;
-      const base = cols[x], lift = lit ? lit[y * SIZE + x] / 255 * p.bright / 100 : 0, alb = lift ? base.map(a => a + (1 - a) * lift) : base;
+      const base = cols[x], lift = lit ? lit[y * SIZE + x] / 255 * p.bright / 100 : weave ? carbonTone(weave.v[y * W + x], weave.e[y * W + x], p.show / 100) : 0;
+      const alb = lift ? base.map(a => (lift > 0 ? a + (1 - a) * lift : a * (1 + lift))) : base;
       // the light falling on it, and what it mirrors: straight back towards the viewer from the ball's middle
       const irr = envAt(n, 1), env = envAt([2 * nz * nx, 2 * nz * ny, 2 * nz * nz - 1], roughness);
       const fr = (1 - nz) ** 5, a = (0.04 + 0.96 * fr) * coat * (1 - roughness) ** 2; // the clear coat's own shine, stronger at the edge
