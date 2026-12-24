@@ -4,6 +4,7 @@
 
 import { pieces, hue, pairList, PAIR_COLOURS } from './map.js';
 import { SHAPES, PLAIN_SHAPES, roundedOf, plainOf, hollowOf, hollowed, softened, boxOutline, aspect, hasInner } from '../js/shapes.js';
+import { PATTERNS, PATTERN_LIMITS } from '../js/patterns.js';
 import { TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops, strayExtras, mostBend } from '../js/engine.js';
 import { FINISHES, finishName, finishLabel, finishList, layerColour, isArea, readFinish, presetOf } from '../js/finish.js';
 import { MIRROR_NAMES } from '../js/regions.js';
@@ -371,6 +372,14 @@ export function initUI(app, actions, version) {
       field('Fades to', `<span class="pair"><input id="f-fade-to" type="color" value="${esc(out ? '#ffffff' : hexOf(l.color2 || '') || '#ffffff')}"${out ? ' disabled' : ''} aria-label="The colour it fades to"><label class="inline"><input id="f-fade-out" type="checkbox"${out ? ' checked' : ''}>Nothing</label></span>`) +
       aimNote);
   }
+  // A shape's colour in a pattern: which, and how it lies. `l`: as fadeHtml.
+  function patternHtml(l) {
+    const p = l.pattern, s = (k, label, title) => slider(`f-pat-${k}`, ...PATTERN_LIMITS[k], p[k], label, title);
+    return field('Pattern', `<select id="f-pat" title="The colour in a pattern, with the gaps left see-through. Over several panels it runs on across the edges linked in the Map tab">${opt('', 'None', !p)}${PATTERNS.map((k) => opt(k.id, k.name, !!p && p.id === k.id)).join('')}</select>`) + (!p ? '' :
+      '<label class="switch" title="The gaps take the colour, and the shapes are left see-through">Reverse<input id="f-pat-reverse" type="checkbox"' + (p.reverse ? ' checked' : '') + '></label>' +
+      s('size', 'Pattern size', 'How big the pattern is') + s('turn', 'Pattern turn', 'Which way the pattern runs. The shape stays as it is') +
+      `<div class="two">${s('dx', 'X', 'Slides the pattern across, inside the shape')}${s('dy', 'Y', 'Slides the pattern down, inside the shape')}</div>`);
+  }
   // Repeat: the layer copied in a line, a grid, or scattered, from where it
   // is. `l`: the layer whose settings show (the first, when several are selected).
   function repeatHtml(l) {
@@ -482,7 +491,7 @@ export function initUI(app, actions, version) {
         fold('f-place', 'Place', posBoxes() + (turn === null ? '' : slider('f-turn', -180, 180, turn, 'Turn', 'They turn as one, about their middle. A group keeps its angle; a loose selection starts at 0 each time.')) +
           `<label class="switch" title="Where they hang over an edge linked in the Map tab, they carry on onto the panel that edge meets. A piece placed over their panel in the Map tab shows them too">Continue across edges<input id="f-continues" type="checkbox"${many.some((x) => x.continues) ? ' checked' : ''}></label>` +
           `<div class="acts">${trimButtons(l0)}${mirroredBtn(many.some((x) => x.mirrored))}${trimClear(many.find((x) => trimCount(x)) || l0)}</div>` + flipBtns()) +
-        fold('f-look', 'Look', (fills.length ? fadeHtml(fills.find((x) => x.fillType === 'linear' || x.fillType === 'radial') || fills[0]) : '') +
+        fold('f-look', 'Look', (fills.length ? patternHtml(fills.find((x) => x.pattern) || fills[0]) + (fills.some((x) => x.pattern) ? '' : fadeHtml(fills.find((x) => x.fillType === 'linear' || x.fillType === 'radial') || fills[0])) : '') +
           slider('f-opacity', 0, 100, (l0.opacity ?? 1) * 100, 'Opacity') +
           field('Blend', `<select id="f-blend" title="Multiply darkens what is under it, for a texture such as worn cardboard">${opt('', 'Normal', !l0.blend)}${opt('multiply', 'Multiply', l0.blend === 'multiply')}</select>`)) +
         repeatHtml(many.find((x) => x.repeat) || many[0]) +
@@ -526,7 +535,7 @@ export function initUI(app, actions, version) {
       `<label class="switch" title="Where it hangs over an edge linked in the Map tab, it carries on onto the panel that edge meets. A piece placed over its panel in the Map tab shows it too">Continue across edges<input id="f-continues" type="checkbox"${l.continues ? ' checked' : ''}></label>` +
       `<div class="acts">${trimButtons(l)}${mirroredBtn(l.mirrored)}<button class="btn" data-act="separate" title="Make the mirrored side a layer of its own"${l.mirrored ? '' : ' disabled'}>Separate</button>${trimClear(l)}</div>` + flipBtns();
     // a shape's fill can fade to a second colour, or to nothing
-    const look = (l.type !== 'fill' ? '' : fadeHtml(l)) +
+    const look = (l.type !== 'fill' ? '' : (l.specOnly ? '' : patternHtml(l)) + (l.pattern ? '' : fadeHtml(l))) +
       (!isText ? '' :
       `<div class="with">${slider('f-outlineWidth', 0, 30, l.outlineWidth || 0, 'Outline')}<input id="f-outlineColor" type="color" value="${esc(hexOf(l.outlineColor || '') || '#000000')}" aria-label="Outline colour"></div>` +
       slider('f-letterSpacing', -40, 40, l.letterSpacing || 0, 'Spacing') +
@@ -813,6 +822,8 @@ export function initUI(app, actions, version) {
     if (t.dataset.repc !== undefined) { if (+t.dataset.repc < 0) actions.setColour(t.value); else actions.repeatColour(+t.dataset.repc, t.value); return; } // -1: the layer's own colour
     const rep = /^f-rep-(count|rows|gapX|gapY|angle|space|rSize|rTurn)$/.exec(t.id || '');
     if (rep) { actions.setRepeat({ [rep[1]]: +t.value }, false); return; }
+    const pat = /^f-pat-(size|turn|dx|dy)$/.exec(t.id || '');
+    if (pat) { actions.setPattern(pat[1], +t.value); return; }
     if (t.id === 'f-turn') { actions.turnTo(+t.value); return; }
     // plain settings: the control's id names the layer setting it sets
     const m = /^f-(fx-)?(fontSize|outlineWidth|outlineColor|letterSpacing|lineSpacing|curve|rotation|shadow|shadowColor|shadowDX|shadowDY|text)$/.exec(t.id || '');
@@ -971,6 +982,8 @@ export function initUI(app, actions, version) {
     if (id === 'f-font') return actions.setFont(e.target.value);
     if (id === 'f-fontWeight') { actions.setProp('fontWeight', +e.target.value === 400 ? null : +e.target.value); return; }
     if (id === 'f-align') { actions.setProp('align', e.target.value === 'center' ? null : e.target.value); return; }
+    if (id === 'f-pat') return actions.setPattern('id', e.target.value);
+    if (id === 'f-pat-reverse') return actions.setPattern('reverse', e.target.checked);
     if (id === 'f-fade') return actions.setFade('on', e.target.checked);
     if (id === 'f-rep-on') return actions.setRepeat(e.target.checked ? {} : null);
     if (id === 'f-rep-way') return actions.setRepeat({ way: e.target.value });
@@ -1480,7 +1493,8 @@ export function initUI(app, actions, version) {
       else end();
     }
     end();
-    if (!body) body = `<div class="note">The change notes didn't load. <a href="${GH_NOTES}" target="_blank" rel="noopener">Read them on GitHub</a></div>`;
+    if (body) actions.notesSeen();
+    else body = `<div class="note">The change notes didn't load. <a href="${GH_NOTES}" target="_blank" rel="noopener">Read them on GitHub</a></div>`;
     const p = ask({ title: "What's new", ok: 'Close', cancel: null, lightClose: true, body: `<div class="notes">${body}</div>` });
     dlg.classList.add('notes-dlg');
     return p.then(() => dlg.classList.remove('notes-dlg'));
@@ -1656,5 +1670,5 @@ export function initUI(app, actions, version) {
 
   // put the cursor in a Properties box, ready to type over what is there
   const focusField = (id) => { const el = $(id); if (el) { el.focus(); if (el.select) el.select(); } };
-  return { layout, setLayout, refresh, refreshChrome, say, ask, askText, zoneSubmit, pictureParts, pickList, pickProject, carSetup, shortcuts, editColour, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
+  return { layout, setLayout, refresh, refreshChrome, say, ask, askText, zoneSubmit, pictureParts, pickList, pickProject, carSetup, shortcuts, whatsNew, editColour, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
 }

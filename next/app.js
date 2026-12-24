@@ -24,7 +24,7 @@ import { saveToIracing, nextLivePart, paintFilenames, validCustid, exportPaintCa
 import { initUI } from './ui.js';
 import * as maplib from './maplib.js';
 import { hexToRgb } from './picker.js';
-import { initTools, isShape, isBox, moveLayer, setShape, fadeEnds, hasFade, hasAim } from './tools.js';
+import { initTools, isShape, isBox, toOutline, moveLayer, setShape, fadeEnds, hasFade, hasAim } from './tools.js';
 import { moved, joined, boxOutline, placed, pieces, SHAPES, hasInner, outerOnly, wrapped, bounds as shapeBounds, mapped as shapeMapped } from '../js/shapes.js';
 import { searchIcons, iconShape, svgToShape } from './icons.js';
 import { loadFlags, findFlags, flagPicture } from './flags.js';
@@ -34,6 +34,7 @@ import { finishSpec, finishList, withFinishes, setRule, clearRule, ruleFor, laye
 import { initMap, syncGuide, guideLayer, guideParts, pairList, setGuidePink, GUIDE } from './map.js';
 import { initCarGradient } from './cargrad.js';
 import { startTour } from './tour.js';
+import { cleanPattern, loadPattern, panelsUnder } from '../js/patterns.js';
 import { mirrorLayer, mirrorImage, withMirrors, withSeams, seamsOf, seamBase } from '../js/mirror.js';
 import { pointInPolygon, regionOutline, parseRegionMap, mapFit, regionById, renameRegion, setMirror, addTwins, setMirrorKind, MIRROR_NAMES } from '../js/regions.js';
 
@@ -1976,6 +1977,32 @@ const actions = {
     aim(ls, part === 'style');
     change(part === 'to' ? { panels: false } : { now: true });
   },
+  // ---- patterns ----
+  // A shape's colour in a pattern instead of all over (see js/patterns.js).
+  // Several selected take it as one, running on from panel to panel.
+  // part: id ('' for none) | reverse | size | turn | dx | dy
+  async setPattern(part, value) {
+    const ls = selectedLayers().filter(l => l.type === 'fill' && !isArea(l) && !l.car);
+    if (!ls.length || !canChange()) return;
+    if (part !== 'id') {
+      for (const l of ls) if (l.pattern) l.pattern = cleanPattern({ ...l.pattern, [part]: value });
+      change(part === 'reverse' ? { now: true } : { panels: false });
+      return;
+    }
+    if (value) {
+      const doc = app.doc;
+      try { await loadPattern(value); } catch { ui.say('That pattern did not load. Check the internet connection and try again.', true); ui.refresh(); return; }
+      if (app.doc !== doc) return; // another livery (or an undo) came in while it loaded
+      for (const l of ls) if (isBox(l)) toOutline(l);
+      const had = ls.find(l => l.pattern), first = ls[0];
+      const panels = [...new Set(ls.flatMap(l => panelsUnder(doc.regionMap, l.pts)))];
+      // its middle starts on the middle of the first piece
+      const r = panels.length ? regionById(doc.regionMap, panels[0]) : null, box = r ? { rx: r.x, ry: r.y, rw: r.w, rh: r.h } : first;
+      const fresh = had ? had.pattern : cleanPattern({ at: { x: box.rx + box.rw / 2, y: box.ry + box.rh / 2 }, panels, id: value });
+      for (const l of ls) l.pattern = { ...(l.pattern || fresh), id: value };
+    } else for (const l of ls) l.pattern = null;
+    change({ now: true });
+  },
   // The colours a fade passes through between its own colour and the one it
   // fades to, [{ color, at: 0–1 }]. f(stops) → the new list, which every
   // selected shape takes, so they still fade as one. `panels`: as setRepeat.
@@ -2207,6 +2234,7 @@ const actions = {
     const sameColour = same(l => (l.color || '').toLowerCase());
     const sameRest = same(l => l.fillType || 'solid') && same(l => l.color2 || '') && same(l => JSON.stringify(l.stops || [])) && same(l => l.opacity ?? 1) && same(l => l.blend || '')
       && same(l => !!l.mirrored) && same(l => JSON.stringify(finishSpec(app.doc, l))) && same(l => JSON.stringify(l.clip || null))
+      && same(l => JSON.stringify(l.pattern || null))
       && same(l => JSON.stringify(l.repeat || null)); // copies and a plain shape are not the same thing
     // They cannot simply become one shape as they are: ask what is wanted.
     // → 'shape' (like the top one) | a colour for them all | 'group' | 'picture'
@@ -2221,6 +2249,7 @@ const actions = {
       if (how !== 'shape') { top.color = how; top.colorRef = null; keepFadeOut(top); } // the colour chosen for them all
       setShape(top, joined(targets.map(l => (isShape(l) ? l.pts : boxOutline(l.shape, l.rx, l.ry, l.rw, l.rh)))));
       top.shape = 'path';
+      if (top.pattern) top.pattern = cleanPattern({ ...top.pattern, panels: [...top.pattern.panels, ...panelsUnder(app.doc.regionMap, top.pts)] });
       if (credits.length) top.credits = credits;
       app.doc.layers = app.doc.layers.filter(l => l === top || !targets.includes(l));
       pruneGroups();
@@ -2549,6 +2578,10 @@ const actions = {
     ui.say(`Downloaded ${safeName()}.overspray`);
   },
   pickLivery: () => $('file-livery').click(),
+  notesSeen() {
+    $('btn-news').hidden = true;
+    try { localStorage.setItem(NOTES_KEY, self.VERSION); } catch { /* asked again next visit */ }
+  },
   // The whole library as one file: every picture, shape, set and palette, to
   // keep somewhere safe or bring into another browser (File › Open › Library file)
   async exportLibrary() {
@@ -3277,6 +3310,7 @@ $('file-map').addEventListener('change', (e) => {
 $('btn-empty-template').addEventListener('click', actions.pickTemplate);
 $('btn-empty-paint').addEventListener('click', actions.pickPaint);
 $('btn-empty-livery').addEventListener('click', actions.pickLivery);
+$('btn-news').addEventListener('click', () => ui.whatsNew());
 $('btn-tour').addEventListener('click', () => actions.tour());
 $('btn-undo').addEventListener('click', undo);
 $('btn-redo').addEventListener('click', redo);
@@ -3299,6 +3333,25 @@ new ResizeObserver(() => (app.workshop ? fit() : requestDraw())).observe($('stag
 // _lab shares the live site's origin, so it keeps its own view as it keeps its own database:
 // otherwise a tab of one moved where the other came back after a reload
 const VIEW_KEY = persist.DB_NAME === 'overspray' ? 'next-view' : 'next-view-lab';
+// the version whose change notes were last opened here; _lab has its own again
+const NOTES_KEY = persist.DB_NAME === 'overspray' ? 'next-notes-seen' : 'next-notes-seen-lab';
+const NOTES_ASK = 'next-notes-open'; // this tab is reloading for Update now: open the notes after it
+// After an update: the notes open by themselves if Update now was clicked,
+// else What's new glows in the bar until they are opened. Goes by VERSION, so
+// a build with no notes of its own brings up neither. Someone new to the site
+// has nothing to catch up on.
+function offerNotes(newHere) {
+  let seen = null, asked = false;
+  try {
+    seen = localStorage.getItem(NOTES_KEY);
+    asked = !!sessionStorage.getItem(NOTES_ASK);
+    sessionStorage.removeItem(NOTES_ASK);
+  } catch { return; } // storage blocked: it would come back on every visit
+  if (seen === self.VERSION) return;
+  if (newHere && !seen) actions.notesSeen();
+  else if (asked) ui.whatsNew();
+  else $('btn-news').hidden = !$('btn-update').hidden; // one or the other: Update now leads to the notes too
+}
 function saveView() {
   if (!ui) return;
   const view = aside ? aside.view : app.view; // drawing a shape: the livery's view, not the shape window's
@@ -3382,7 +3435,7 @@ async function boot() {
   } catch { /* an empty library */ }
   if (stuck) return splashFail('Could not load your saved work. Reload the page to try again');
   splashSay('Starting…');
-  const saved = loadView();
+  const saved = loadView(), newHere = !app.projectId && !Object.keys(saved).length;
   takeBools(app.show, saved.show);
   takeBools(app.mapShow, saved.mapShow);
   Object.assign(guideParts, { colours: app.mapShow.carColours, links: app.mapShow.carLinks, centres: app.mapShow.carCentres });
@@ -3469,6 +3522,7 @@ async function boot() {
   ui.refresh();
   requestDraw();
   $('splash').remove();
+  offerNotes(newHere);
 }
 function applyStoredTheme(theme) {
   if (theme !== 'light' && theme !== 'dark') return;
@@ -3491,7 +3545,10 @@ if ('serviceWorker' in navigator) {
     flush().finally(() => location.reload());
   };
   const updateBtn = document.getElementById('btn-update');
-  updateBtn.addEventListener('click', reload);
+  updateBtn.addEventListener('click', () => {
+    try { sessionStorage.setItem(NOTES_ASK, '1'); } catch { /* What's new glows instead */ }
+    reload();
+  });
   // A page opened online already runs the newest files (the worker fetches
   // network first), so a worker taking over at that build changes nothing: no
   // reload, no button. Only a page opened from the offline copy is behind.
@@ -3499,7 +3556,7 @@ if ('serviceWorker' in navigator) {
     .then((r) => r.text()).then((t) => Number((t.match(/BUILD\s*=\s*(\d+)/) || [])[1])).catch(() => NaN);
   navigator.serviceWorker.addEventListener('controllerchange', async () => {
     if (await newest() === self.BUILD) return;
-    if (working) updateBtn.hidden = false;
+    if (working) { updateBtn.hidden = false; $('btn-news').hidden = true; }
     else reload();
   });
   const take = (w) => w && w.postMessage({ type: 'SKIP_WAITING' });
