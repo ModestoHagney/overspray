@@ -185,7 +185,6 @@ export function createDoc() {
     palette: [],                // the livery's saved colours { id, name, color }; a layer's colorRef (or baseRef) points at one
     baseRef: null,              // palette id the base coat follows, if any
     swatches: [],               // the car's extra colours (pit box, cockpit, roll bar…) as squares from the template, and areas (pitboard, name plate) with points: { name, x, y, w, h, color, ref } (ref: palette id it follows)
-    pieces: {},                 // loose pieces with a colour of their own: region id → colour. The rest match the car (see pieces.js)
   };
 }
 
@@ -1508,7 +1507,6 @@ export function serializeDoc(doc) {
     palette: cleanPalette(doc.palette),
     baseRef: doc.baseRef || null,
     swatches: doc.swatches || [],
-    pieces: doc.pieces && Object.keys(doc.pieces).length ? doc.pieces : undefined,
     googleFonts: (doc.googleFonts || []).filter(f => typeof f === 'string' && f).slice(0, 60),
     finishRules: cleanFinishRules(doc.finishRules),
     groups: (doc.groups || []).map(g => ({ id: g.id, name: g.name, collapsed: !!g.collapsed, ...(g.turn ? { turn: g.turn } : {}) })),
@@ -1725,7 +1723,6 @@ export async function deserializeDoc(data) {
     .filter(p => p && /^#[0-9a-f]{6}$/i.test(p.color))
     .map((p, i, all) => ({ name: typeof p.name === 'string' && p.name ? p.name.slice(0, 40) : all.length > 1 ? `Pit box ${i + 1}` : 'Pit box', x: n(p.x), y: n(p.y), w: n(p.w), h: n(p.h), color: p.color, ref: doc.palette.some(c => c.id === p.ref) ? p.ref : null,
       ...(Array.isArray(p.points) && p.points.length >= 3 ? { points: p.points.slice(0, 2000).map(q => ({ x: n(q && q.x), y: n(q && q.y) })), ...(p.clear ? { clear: true } : {}), ...(p.hole ? { hole: true } : {}) } : {}) }));
-  doc.pieces = Object.fromEntries(Object.entries(data.pieces || {}).filter(([, c]) => /^#[0-9a-f]{6}$/i.test(c)).slice(0, 500));
   // the livery's own fonts go live first, so its text is drawn in them
   doc.fontWarnings = []; // fonts that would not load: their text is drawn in a stand-in
   doc.missingPictures = []; // names of picture layers that would not load: kept blank, see below

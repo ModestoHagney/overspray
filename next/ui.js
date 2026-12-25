@@ -5,7 +5,7 @@
 import { pieces, hue, pairList, partName, PAIR_COLOURS } from './map.js';
 import { SHAPES, PLAIN_SHAPES, roundedOf, plainOf, hollowOf, hollowed, softened, boxOutline, aspect, hasInner } from '../js/shapes.js';
 import { PATTERNS, PATTERN_LIMITS, patternKind } from '../js/patterns.js';
-import { placedSets } from '../js/pieces.js';
+import { partSets } from '../js/pieces.js';
 import { CARBON_SIZE, TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops, strayExtras, mostBend } from '../js/engine.js';
 import { FINISHES, finishName, finishLabel, finishList, layerColour, isArea, readFinish, presetOf } from '../js/finish.js';
 import { MIRROR_NAMES, groupNames, inGroup, panelLabel } from '../js/regions.js';
@@ -101,7 +101,7 @@ const TOOLS = [
   ['image', 'Library'],
   ['piece', 'Fill panel (G). Panels you click share a layer. A group fills together. Pick it again for a new one'],
   ['cargrad', 'Car gradient'],
-  ['extras', 'Car extras: pit box, colour squares, pitboard'],
+  ['extras', 'Car extras: parts such as mirrors, pit box, colour squares, pitboard'],
 ];
 // Finish mode: the same drawing tools, but what they draw is an area
 const FINISH_TOOLS = [
@@ -504,36 +504,37 @@ export function initUI(app, actions, version) {
       `<label class="switch" title="Where it hangs over an edge linked in the Map tab, it carries on onto the panel that edge meets.">Continue across edges<input id="f-continues" type="checkbox"${on('continues')}></label>` +
       `<div class="acts">${trimButtons(l)}${trimClear(ls.find((x) => trimCount(x)) || l)}${more}</div>`;
   }
-  // Car extras: the loose pieces placed in the map, folded away. A pair is one tile
-  function looseHtml(loose, piece, more) {
-    if (!loose.length) return '';
-    const tiles = loose.map(({ ids, name }) => {
-      const id = 'pc:' + ids[0], p = actions.swatchAt(id), says = p.own ? esc(p.color.toUpperCase()) : 'Matches the car';
-      return `<div class="extile${piece && piece.ids.includes(ids[0]) ? ' on' : ''}" data-loose="${esc(ids[0])}"><button class="tsw${p.own ? '' : ' match'}" data-swcolour="${esc(id)}" title="${says}. Click to give it its own colour" aria-label="Colour of ${esc(name)}"${p.own ? ` style="background:${esc(p.color)}"` : ''}>${p.own ? '' : 'Match'}</button><button class="tname" data-swpick="${esc(id)}" title="${esc(name)}">${esc(name)}</button></div>`;
+  // Car extras: the map's groups and placed parts. A colour on one is a layer that fills it
+  function partsHtml(parts, piece, more) {
+    if (!parts.length) return '';
+    const bare = (p) => (p.placed ? 'Match' : 'Not painted');
+    const tiles = parts.map((set) => {
+      const id = 'pc:' + set.ids[0], p = actions.swatchAt(id), says = p.own ? esc(p.color.toUpperCase()) : p.placed ? 'Matches the car' : 'Not painted';
+      return `<div class="extile${piece && piece.ids.includes(set.ids[0]) ? ' on' : ''}" data-loose="${esc(set.ids[0])}"><button class="tsw${p.own ? '' : ' match'}" data-swcolour="${esc(id)}" title="${says}. Click to fill it with a colour" aria-label="Colour of ${esc(set.name)}"${p.own ? ` style="background:${esc(p.color)}"` : ''}>${p.own ? '' : bare(p)}</button><button class="tname" data-swpick="${esc(id)}" title="${esc(set.name)}">${esc(set.name)}</button></div>`;
     }).join('');
-    const body = `<div class="extiles">${tiles}</div>` + (piece ? `<div class="acts"><button class="btn" data-act="matchCar" title="It shows what is painted at its spot on the car"${piece.own ? '' : ' disabled'}>Match the car</button></div>` : '');
-    if (!more) return body; // nothing else in Car extras: no need to fold it
-    return fold('f-loose', 'Loose pieces', body, String(loose.length));
+    return `<div class="sub">Parts</div><div class="extiles">${tiles}</div>` +
+      (piece ? `<div class="acts"><button class="btn" data-act="matchCar" title="${piece.placed ? 'Its fill comes off, and it shows what is painted at its spot on the car' : 'Its fill comes off, and it shows the base coat'}"${piece.own ? '' : ' disabled'}>${piece.placed ? 'Match the car' : 'Take the colour off'}</button></div>` : '') +
+      (more ? '<div class="sub">Pit box and squares</div>' : '');
   }
   function propsHtml() {
     if (app.sel === 'base') return colourHead('<span class="pname">Base coat</span>');
     if (actions.swatchAt(app.sel)) { // Car extras: the pit box, colour squares, pitboard and name plate, one at a time
-      const all = app.doc.swatches || [], loose = placedSets(app.doc.regionMap), piece = actions.swatchAt(app.sel).ids ? actions.swatchAt(app.sel) : null, board = !!actions.swatchAt(app.sel).points;
+      const all = app.doc.swatches || [], parts = partSets(app.doc.regionMap), piece = actions.swatchAt(app.sel).ids ? actions.swatchAt(app.sel) : null, board = !!actions.swatchAt(app.sel).points;
       const plate = board && /name\s*plate/i.test(actions.swatchAt(app.sel).name) ? actions.swatchAt(app.sel) : null;
       const part = /^headlight/i.test(actions.swatchAt(app.sel).name) ? 'headlight tape' : 'pitboard';
       const stray = strayExtras(all), named = (i) => esc(all[i].name) + (stray.has(i) ? ' *' : '');
       // just its name: the colour is changed in the pop-up its swatch opens, which holds the used and
       // saved colours too; the colour box it reports to is out of sight, moved under the swatch clicked
       return `<div class="phead"><input data-colour="pick" id="c-pick" type="color" value="${esc(actions.currentColour())}" tabindex="-1" aria-hidden="true" style="position:fixed;opacity:0;pointer-events:none;width:1px;height:1px;left:0;top:0"><span class="pnames"><span class="pname">${piece ? esc(piece.name) : named(+app.sel.slice(2))}</span></span></div>` +
-        `<div class="extiles">${all.map((p, i) => `<div class="extile${app.sel === 'sw' + i ? ' on' : ''}"><button class="tsw${p.hole ? ' glass' : p.clear ? ' none' : ''}" data-swcolour="sw${i}" title="${p.hole ? 'See-through' : p.clear ? 'No colour' : esc(p.color.toUpperCase())}. Click to choose a colour" aria-label="Colour of ${named(i)}"${p.hole || p.clear ? '' : ` style="background:${esc(p.color)}"`}></button><button class="tname" data-swpick="sw${i}" aria-pressed="${app.sel === 'sw' + i}">${named(i)}</button></div>`).join('')}</div>` +
+        partsHtml(parts, piece, all.length) + (!all.length ? '' : `<div class="extiles">${all.map((p, i) => `<div class="extile${app.sel === 'sw' + i ? ' on' : ''}"><button class="tsw${p.hole ? ' glass' : p.clear ? ' none' : ''}" data-swcolour="sw${i}" title="${p.hole ? 'See-through' : p.clear ? 'No colour' : esc(p.color.toUpperCase())}. Click to choose a colour" aria-label="Colour of ${named(i)}"${p.hole || p.clear ? '' : ` style="background:${esc(p.color)}"`}></button><button class="tname" data-swpick="sw${i}" aria-pressed="${app.sel === 'sw' + i}">${named(i)}</button></div>`).join('')}</div>`) +
         (plate ? `<div class="sub">Background</div><div class="seg">${[['colour', 'Colour', 'The plate is painted its colour'], ['livery', 'Livery', 'What is under the plate shows: your livery, or the pitboard'], ['clear', 'See-through', 'Clear glass on the car. Any layer over the plate still shows']]
           .map(([k, n, tip]) => `<button data-plate="${k}" title="${tip}" aria-pressed="${k === (plate.hole ? 'clear' : plate.clear ? 'livery' : 'colour')}">${n}</button>`).join('')}</div>` +
           '<div class="note">Logos, text and shapes you add while it\'s selected stay inside the name plate.</div>'
           : board ? `<label class="switch" title="Paint no colour here, so your livery under it shows. Text added here still shows">Transparent background<input id="f-swclear" type="checkbox"${actions.swatchAt(app.sel).clear ? ' checked' : ''}></label>` +
           `<div class="note">The ${part}'s colour is its background. Logos, text and shapes you add while it's selected stay inside the ${part}.</div>`
           : piece || !all.length ? '' : (app.doc.target === 'suit' && all.some((p) => /glove/i.test(p.name)) ? '<div class="note">The driver\'s gloves are coloured here. The big glove shapes on the sheet are the pit crew\'s.</div>' : '') +
-            '<div class="note">iRacing colours these parts from small squares on the sheet. Flat colours only: a fade there just blends or makes patterns.</div>') +
-        (stray.size ? '<div class="note small">* Not found on the car. This square may set a colour that only shows in a session, or may not be used.</div>' : '') + looseHtml(loose, piece, all.length);
+            '<div class="note">iRacing colours these from small squares on the sheet. Flat colours only: a fade there just blends or makes patterns.</div>') +
+        (stray.size ? '<div class="note small">* Not found on the car. This square may set a colour that only shows in a session, or may not be used.</div>' : '');
     }
     const many = actions.selectedLayers();
     if (many.length > 1) { // several: what can be done to them together
@@ -799,14 +800,9 @@ export function initUI(app, actions, version) {
   }
   // something the panel has, with the × that takes it off
   const removable = (label, value, act, tip) => field(label, `<span class="xval"><span>${esc(value)}</span><button class="rowx" data-act="${act}" title="${tip}" aria-label="${tip}">${svg('close')}</button></span>`);
-  const groupRows = (m, data, tip) => groupNames(m).map((g) => `<div class="row" data-${data}="${esc(g)}" title="${tip}"><span class="name">${esc(g)}</span>${data === 'editgroup' ? `<button class="rowx" data-delgroup="${esc(g)}" title="Delete the group. Its panels stay" aria-label="Delete ${esc(g)}">${svg('close')}</button>` : ''}<span class="tags">${inGroup(m, g).length}</span></div>`).join('');
-  const groupsList = (m) => '<div class="sub">Groups</div>' + groupRows(m, 'editgroup', 'See its panels, add some or take some out') +
+  const groupRows = (m) => groupNames(m).map((g) => `<div class="row" data-editgroup="${esc(g)}" title="See its panels, add some or take some out"><span class="name">${esc(g)}</span><button class="rowx" data-delgroup="${esc(g)}" title="Delete the group. Its panels stay" aria-label="Delete ${esc(g)}">${svg('close')}</button><span class="tags">${inGroup(m, g).length}</span></div>`).join('');
+  const groupsList = (m) => '<div class="sub">Groups</div>' + groupRows(m) +
     '<div class="acts"><button class="btn" data-act="groupStartNew" title="Panels in a group are filled together">New group</button></div>';
-  // Fill panel is in use: the map's groups, to fill from a list
-  function groupsHtml() {
-    const m = app.tool === 'piece' && app.mode !== 'map' && app.doc.regionMap;
-    return m && groupNames(m).length ? '<div class="sub">Groups</div>' + groupRows(m, 'fillgroup', 'Fill the whole group') + '<hr class="rule">' : '';
-  }
   // Place a part: which of its three steps this is
   function layHtml(m, r) {
     const step = actions.layStep(), pl = r && (m.places || []).find((x) => x.piece.region === r.id), on = pl && m.regions.find((x) => x.id === pl.at.region);
@@ -862,7 +858,7 @@ export function initUI(app, actions, version) {
     panels.layers.querySelector('h2').textContent = inMap ? 'Panels' : inFinish ? 'Spec map' : 'Layers';
     panels.props.querySelector('h2').textContent = inMap ? 'Panel' : inFinish ? 'Finish' : 'Properties';
     panels.layers.querySelector('.body').innerHTML = inMap ? piecesHtml() : inFinish ? finishesHtml() : layersHtml();
-    panels.props.querySelector('.body').innerHTML = inMap ? pieceHtml() : groupsHtml() + (inFinish ? finishHtml() : propsHtml());
+    panels.props.querySelector('.body').innerHTML = inMap ? pieceHtml() : inFinish ? finishHtml() : propsHtml();
     greyPanelControls();
     drawTile();
     const cur = panels.layers.querySelector('.row.sel');
@@ -1071,10 +1067,9 @@ export function initUI(app, actions, version) {
     box.focus();
     box.select();
   }
-  // Car extras: the tile under the pointer lights its loose piece
+  // Car extras: the tile under the pointer lights its part
   panels.props.addEventListener('pointerover', (e) => { const t = e.target.closest('[data-loose]'); actions.looseHover(t ? t.dataset.loose : null); });
-  panels.props.addEventListener('pointerleave', () => { actions.looseHover(null); actions.groupHover(null); });
-  panels.props.addEventListener('pointerover', (e) => { const t = e.target.closest('[data-fillgroup]'); actions.groupHover(t ? t.dataset.fillgroup : null); });
+  panels.props.addEventListener('pointerleave', () => actions.looseHover(null));
   // the name of the group being picked: kept as it is typed, as each panel clicked rebuilds the box
   panels.props.addEventListener('input', (e) => { if (e.target.id === 'm-groupname') actions.groupName(e.target.value); });
   panels.props.addEventListener('keydown', (e) => {
@@ -1729,7 +1724,6 @@ export function initUI(app, actions, version) {
     if (t.dataset.finish) return actions.setFinish(t.dataset.finish);
     if (t.dataset.scope) return actions.finishScope(t.dataset.scope);
     if (t.dataset.plate) return actions.plateBackground(t.dataset.plate);
-    if (t.dataset.fillgroup) return actions.fillGroup(t.dataset.fillgroup, e);
     if (t.dataset.fade) return actions.setFade('style', t.dataset.fade);
     if (t.dataset.weave) return actions.setCarbon('weave', +t.dataset.weave);
     if (t.dataset.repsdrop !== undefined) return actions.dropRepeatShape(+t.dataset.repsdrop);
