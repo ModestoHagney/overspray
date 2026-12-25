@@ -236,6 +236,7 @@ export function initTools(app, env) {
   function fillPanel(p, e) {
     const r = pieceAt(app.doc.regionMap, p.x, p.y);
     if (!r) { env.say(app.doc.regionMap ? 'Click inside a panel' : 'Open a blank template first'); return; }
+    if (!e.altKey && !e.shiftKey && env.fillPart(r)) { fillRun = null; return; } // one of the car's parts: a layer of its own, in Parts
     const all = e.altKey ? [r] : groupOf(app.doc.regionMap, r);
     const name = all.length > 1 ? r.group : r.name, sel = selShape(), into = sel && (e.shiftKey || sel.id === fillRun) ? sel : null;
     const has = (o) => { const q = o === r ? p : labelPoint(o); return contains(into.pts, q.x, q.y); };

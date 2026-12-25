@@ -6,6 +6,7 @@
 // a layer on it goes over that.
 
 import { createFillLayer, paintBox } from './engine.js';
+import { asArea } from './finish.js';
 import { homeOf } from './mirror.js';
 import { bounds, contains, joined, pieces as partsOf } from './shapes.js';
 import { MIRROR_KINDS, regionById, regionOutline, growOutline, centerLine, mirrorAcross, mirrorPointKind, guessMirrorKind, placeMatrix, carriedOnto, labelPoint, groupNames, inGroup } from './regions.js';
@@ -104,6 +105,38 @@ function fillsOf(l, r) {
   });
 }
 // ---- a part's colour is an ordinary layer: the one that fills its panels ----
+// They are kept in one group of the Layers list. The car's parts look fitted
+// after it was painted: a colour there covers whatever runs across, unless the
+// layer's paintOver is on.
+export const PARTS = 'parts'; // that group's id
+const exactly = (l, rs) => !!rs.length && rs.every(r => fillsOf(l, r).length) && numbers(l, rs).size === partsOf(l.pts).length;
+// every layer that fills a part and nothing else goes in the group, in the order they are in; a new one on top
+function gather(doc) {
+  for (const { ids } of partSets(doc.regionMap)) {
+    const rs = regionsOf(doc.regionMap, ids);
+    for (const l of doc.layers) if (!l.specOnly && !l.groupId && exactly(l, [...rs, ...stripsFor(doc.regionMap, ids).filter(r => fillsOf(l, r).length)])) l.groupId = PARTS;
+  }
+  const mine = doc.layers.filter(l => l.groupId === PARTS);
+  if (!mine.length) return;
+  if (!(doc.groups || []).some(g => g.id === PARTS)) doc.groups = [...(doc.groups || []), { id: PARTS, name: 'Parts', collapsed: true }];
+  const at = doc.layers.indexOf(mine[0]), rest = doc.layers.filter(l => l.groupId !== PARTS);
+  rest.splice(at, 0, ...mine);
+  doc.layers = rest;
+}
+const stripsFor = (map, ids) => ids.filter(id => placeOf(map, id)).flatMap(id => stripsOf(map, id));
+// Carbon or sparkle on a part, over whatever paint and finish it has: an area → it, or null
+export const partTexture = (doc, ids) => { const rs = regionsOf(doc.regionMap, ids); return doc.layers.findLast(l => l.under && numbers(l, rs).size) || null; };
+// finish: { material, params } with that texture, or null to take it off
+export function textPart(doc, { ids, name }, finish) {
+  const had = partTexture(doc, ids);
+  if (!finish) { doc.layers = doc.layers.filter(l => l !== had); return null; }
+  const l = had || asArea(Object.assign(createFillLayer('#808080'), { shape: 'path', name, pts: [], under: true }));
+  if (!had) {
+    reshape(l, joined([...new Set([...regionsOf(doc.regionMap, ids), ...stripsFor(doc.regionMap, ids)])].map(fillOutline)));
+    doc.layers.push(l);
+  }
+  return Object.assign(l, finish);
+}
 const regionsOf = (map, ids) => ids.map(id => regionById(map, id)).filter(Boolean);
 const numbers = (l, rs) => new Set(rs.flatMap(r => fillsOf(l, r)));
 // the shown layer on top of those that fill any of the part, or null
@@ -120,14 +153,14 @@ function takeOut(doc, l, rs, name) {
 function reshape(l, pts) { const b = bounds(pts); Object.assign(l, { pts, rx: b.x, ry: b.y, rw: b.w, rh: b.h }); }
 // Fill a part: its own layer takes the colour, or one is made, and any other that fills it lets go of it → the layer
 export function paintPart(doc, { ids, name }, color) {
-  const rs = regionsOf(doc.regionMap, ids), with_ = [...rs, ...ids.filter(id => placeOf(doc.regionMap, id)).flatMap(id => stripsOf(doc.regionMap, id))];
-  const all = [...new Set(with_)], own = doc.layers.findLast(l => !l.specOnly && numbers(l, rs).size && numbers(l, all).size === partsOf(l.pts).length);
+  const rs = regionsOf(doc.regionMap, ids), all = [...new Set([...rs, ...stripsFor(doc.regionMap, ids)])], own = doc.layers.findLast(l => !l.specOnly && numbers(l, rs).size && numbers(l, all).size === partsOf(l.pts).length);
   for (const l of [...doc.layers]) if (l !== own && !l.specOnly) takeOut(doc, l, all, name);
   let l = own;
   if (!l) { l = Object.assign(createFillLayer(color), { shape: 'path', name, pts: [] }); doc.layers.push(l); }
   const missing = all.filter(r => !l.pts.length || !fillsOf(l, r).length).map(fillOutline);
   if (missing.length) reshape(l, joined([...(l.pts.length ? [l.pts] : []), ...missing]));
   l.color = color; l.visible = true;
+  gather(doc);
   return l;
 }
 // Not filled any more: it matches the car, or shows the base coat
@@ -135,14 +168,17 @@ export function unpaintPart(doc, { ids, name }) {
   const rs = [...regionsOf(doc.regionMap, ids), ...ids.flatMap(id => stripsOf(doc.regionMap, id))];
   for (const l of [...doc.layers]) if (!l.specOnly) takeOut(doc, l, rs, name);
 }
-// A group's panels or name changed (was, now: { ids, name }): the layer that fills it keeps up
+// A group's panels or name changed (was, now: { ids, name }): its layers keep up
 export function refillPart(doc, was, now) {
-  const old = regionsOf(doc.regionMap, was.ids), l = old.length && doc.layers.findLast(x => !x.specOnly && old.every(r => fillsOf(x, r).length) && numbers(x, old).size === partsOf(x.pts).length);
-  if (!l) return;
-  if (l.name === was.name) l.name = now.name;
-  const more = regionsOf(doc.regionMap, now.ids).filter(r => !fillsOf(l, r).length).map(fillOutline);
-  if (more.length) reshape(l, joined([l.pts, ...more]));
-  takeOut(doc, l, old.filter(r => !now.ids.includes(r.id)), null);
+  const old = regionsOf(doc.regionMap, was.ids);
+  // its colour, and the texture over it
+  for (const l of [false, true].map(area => doc.layers.findLast(x => (area ? x.under : !x.specOnly) && exactly(x, old)))) {
+    if (!l) continue;
+    if (l.name === was.name) l.name = now.name;
+    const more = regionsOf(doc.regionMap, now.ids).filter(r => !fillsOf(l, r).length).map(fillOutline);
+    if (more.length) reshape(l, joined([l.pts, ...more]));
+    takeOut(doc, l, old.filter(r => !now.ids.includes(r.id)), null);
+  }
 }
 // Strips joined to a placed piece and to nothing else (the inside of a scoop): they go with it
 export function stripsOf(map, id) {
@@ -160,33 +196,42 @@ function outlineOf(r) {
 }
 const ALL = { x0: -1e6, y0: -1e6, x1: 1e6, y1: 1e6 };
 
-// The doc as it is painted, with its loose pieces seen to: each is left for the
-// engine to copy once the car is painted, doc.copies = [{ m, clip }], the matrix
-// from the spot on the car to the piece, and the outlines it is kept to. What is
-// put on a piece itself, a fill of it included, goes over that (onPiece).
+// The doc as it is painted, with the car's parts seen to. A placed piece is left
+// for the engine to copy once the car is painted: doc.copies = [{ m, clip, of }],
+// the matrix from the spot on the car to the piece, the outlines it is kept to,
+// and the piece. What is put on a piece itself goes over that (onPiece).
+// Layers go in this order: the car's; the colours of parts drawn in their place
+// (a mirror), with what is put on those; what goes on the placed pieces; and
+// last the textures that lie over whatever paint and finish there is.
 export function withPieces(doc) {
-  const map = doc.regionMap, places = (map && map.places || []).filter(pl => regionById(map, pl.piece.region) && regionById(map, pl.at.region));
-  if (!places.length) return doc;
+  const map = doc.regionMap;
+  if (!map) return doc;
+  const places = (map.places || []).filter(pl => regionById(map, pl.piece.region) && regionById(map, pl.at.region));
+  const fills = new Map(); // a part's colour → the panels it fills
+  for (const l of doc.layers) if (l.groupId === PARTS && !l.specOnly && l.visible !== false) { const rs = map.regions.filter(r => fillsOf(l, r).length); if (rs.length) fills.set(l, rs); }
+  const fitted = [...fills].filter(([l]) => !l.paintOver);
+  if (!places.length && !fitted.length && !doc.layers.some(l => l.under)) return doc;
   const copies = [], theirs = new Set();
   for (const pl of places) {
     const r = regionById(map, pl.piece.region), strips = stripsOf(map, r.id), m = placeMatrix(pl);
     for (const o of [r, ...strips]) theirs.add(o.id);
     if (!m) continue;
-    copies.push({ m, clip: [outlineOf(r)] });
-    if (strips.length) for (const c of carriedOnto(map, r, ALL)) if (strips.includes(c.to)) copies.push({ m: c.m, clip: [outlineOf(c.to), c.strip] });
+    copies.push({ m, clip: [outlineOf(r)], of: r.id });
+    if (strips.length) for (const c of carriedOnto(map, r, ALL)) if (strips.includes(c.to)) copies.push({ m: c.m, clip: [outlineOf(c.to), c.strip], of: r.id });
   }
-  // on one of those pieces: a pattern only when every panel it is on is one, and
-  // anything else trimmed to one or no bigger than it. (A picture over the whole
-  // sheet has its middle on some panel too.)
-  const onPiece = (l) => {
-    if (l.pattern) return l.pattern.panels.every(id => theirs.has(id));
-    if (l.car) return false;
+  const parts = new Set(fitted.flatMap(([, rs]) => rs.map(r => r.id)).filter(id => !theirs.has(id)));
+  // The panel of these a layer is on, by its id, or null: a pattern only when
+  // every panel it is on is one, and anything else trimmed to one or no bigger
+  // than it. (A picture over the whole sheet has its middle on some panel too.)
+  const onOne = (l, ids) => {
+    if (l.pattern) return l.pattern.panels.every(id => ids.has(id)) ? l.pattern.panels[0] || null : null;
+    if (l.car || !ids.size) return null;
     const at = [].concat(l.clipAt || [])[0], box = l.rw !== undefined && l.type === 'fill';
     const r = homeOf(map, l, at ? at.x : box ? l.rx + l.rw / 2 : l.x, at ? at.y : box ? l.ry + l.rh / 2 : l.y);
-    if (!r || !theirs.has(r.id)) return false;
-    if (at) return true;
+    if (!r || !ids.has(r.id)) return null;
+    if (at) return r.id;
     const b = paintBox(l), px = r.w / 2, py = r.h / 2;
-    return b.x > r.x - px && b.y > r.y - py && b.x + b.w < r.x + r.w + px && b.y + b.h < r.y + r.h + py;
+    return b.x > r.x - px && b.y > r.y - py && b.x + b.w < r.x + r.w + px && b.y + b.h < r.y + r.h + py ? r.id : null;
   };
   // Several panels filled as one layer (a group, or clicked one by one), some of
   // them such pieces: that part of it goes over them too, trimmed to them
@@ -195,8 +240,26 @@ export function withPieces(doc) {
     const on = [...theirs].map(id => regionById(map, id)).filter(r => fillsOf(l, r).length);
     return on.length ? { ...l, onPiece: true, clip: on.map(outlineOf) } : null;
   };
-  const under = doc.layers.filter(l => !onPiece(l)), over = doc.layers.flatMap(l => (onPiece(l) ? { ...l, onPiece: true } : partly(l) || []));
-  return { ...doc, layers: [...under, ...over], copies };
+  const base = [], late = [], over = [];
+  // a logo on a part shows whether it was put there before the part's colour or after: rank, just past that colour
+  const rank = (l, i, id) => (l.pattern || fillsOf(l, regionById(map, id)).length ? i
+    : Math.max(i, ...fitted.filter(([, rs]) => rs.some(r => r.id === id)).map(([f]) => doc.layers.indexOf(f) + 0.5)));
+  doc.layers.forEach((l, i) => {
+    if (l.under) return;
+    const id = onOne(l, theirs), mine = id ? { ...l, onPiece: true } : partly(l);
+    if (mine) {
+      if (l.paintOver && fills.has(l)) {
+        const on = new Set(fills.get(l).map(r => r.id)), ids = new Set(doc.layers.slice(i + 1).filter(x => !fills.has(x) && !x.under && !onOne(x, theirs)).map(x => x.id));
+        if (ids.size) mine.after = { ids, copies: copies.filter(c => on.has(c.of)) };
+      }
+      over.push([mine, id ? rank(l, i, id) : i]);
+    }
+    if (id) return;
+    const part = onOne(l, parts);
+    if (part || (fills.has(l) && !l.paintOver)) late.push([l, part ? rank(l, i, part) : i]); else base.push(l);
+  });
+  const inOrder = (list) => list.sort((a, b) => a[1] - b[1]).map(([l]) => l);
+  return { ...doc, layers: [...base, ...inOrder(late), ...inOrder(over), ...doc.layers.filter(l => l.under).map(l => ({ ...l, onPiece: true }))], copies };
 }
 
 // ---------- snap to the drawn lines ----------

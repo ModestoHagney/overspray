@@ -22,7 +22,7 @@ const setup = () => {
   });
   const app = { tool: 'piece', mode: 'paint', colour: '#ff0000', doc: { regionMap, layers: [] }, sel: null };
   const tools = initTools(app, {
-    screenToDoc: (x, y) => ({ x, y }), change() {}, requestDraw() {}, created() {}, say() {},
+    screenToDoc: (x, y) => ({ x, y }), change() {}, requestDraw() {}, fillPart: () => false, created() {}, say() {},
     selectedLayers: () => app.doc.layers.filter(l => l.id === app.sel),
   });
   const click = (x, y, shiftKey = false) => tools.down({ shiftKey }, { x, y });

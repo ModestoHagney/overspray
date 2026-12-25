@@ -63,7 +63,7 @@ const TUTORIALS = {
     { at: tool('image'), text: '<b>Library.</b> Logos, pictures and the shapes you have saved. The Library tutorial shows it.' },
     { at: tool('piece'), start: () => { if (app.doc.template) pick('piece', app)(); }, text: '<b>Fill panel (G).</b> Click a panel to fill it. The next panels you click join the same layer. Press G again to start a new one.' + NEEDS },
     { at: tool('cargrad'), text: '<b>Car gradient.</b> A fade along the whole car, matching on both sides.' + NEEDS },
-    { at: tool('extras'), text: '<b>Car extras.</b> The pit box, colour squares and pitboard. iRacing colours these from small squares on the sheet.' + NEEDS },
+    { at: tool('extras'), text: '<b>Car extras.</b> The car\'s own parts, such as mirrors and door handles, then the pit box, colour squares and pitboard.' + NEEDS },
     { at: () => $('c-pick'), start: doThen(toPaint, pick('select', app)), text: '<b>Colour.</b> Click the box to pick a colour for what is selected. The dots under it are colours already in this livery: click one to use it again.' },
     { skip: noSpec, at: () => q('[data-mode="finish"]'), text: '<b>Spec tab.</b> This is where parts get their finish.', done: () => app.mode === 'finish' },
     { skip: noSpec, at: () => q('[data-panel="layers"]'), start: toMode('finish'), text: '<b>Spec map.</b> Click a colour on the sheet, or a layer, to pick it. This list shows everything that has a finish of its own; the rest is gloss.' },

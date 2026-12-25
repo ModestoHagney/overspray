@@ -1045,8 +1045,10 @@ export function drawLayer(ctx, layer, forSpec = false) {
   ctx.restore();
 }
 
-// shown in the paint: visible, and not an area that is only in the spec map
-const inPaintMap = (layer) => layer.visible && !layer.specOnly;
+// shown in the paint: visible, and not an area that is only in the spec map. One on
+// a part (under: true when it keeps the finish that is there, 'own' when it has its own)
+// shades the paint too: its weave or flecks, and no colour
+const inPaintMap = (layer) => layer.visible && (!layer.specOnly || !!layer.under);
 
 // the extra colours' squares go over everything, so iRacing reads the colours
 // set for them; the pitboard's colour goes under the layers, as its background
@@ -1075,7 +1077,7 @@ export function seeThroughMask(doc) {
   ctx.globalCompositeOperation = 'source-over';
   ctx.clearRect(0, 0, SIZE, SIZE);
   for (const l of doc.layers) {
-    if (!inPaintMap(l) || l.car) continue;
+    if (!inPaintMap(l) || l.car || l.under) continue;
     const box = paintBox(l); // most layers are nowhere near a plate, and this runs for every frame of a drag
     if (plates.some(p => box.x < p.x + p.w && box.x + box.w > p.x && box.y < p.y + p.h && box.y + box.h > p.y)) paintLayerInto(ctx, l);
   }
@@ -1230,7 +1232,7 @@ function mixLinearInto(ctx, src, box) {
 
 // a layer onto the sheet, with its sparkle's lighter flecks over it
 function paintLayerInto(ctx, layer) {
-  paintLayerPaint(ctx, layer);
+  if (!layer.under) paintLayerPaint(ctx, layer);
   const light = sparkleLight(layer.material, layer.matParams);
   if (!light) return;
   // the flecks, only where the layer is: its own pixels, drawn alone on the
@@ -1307,12 +1309,28 @@ export function renderPaint(doc, { linearEdges: lin = false } = {}) {
 // at its spot (doc.copies, see withPieces in pieces.js). What is put on a piece
 // itself (onPiece) goes over that, so it is painted last.
 function paintPieces(ctx, doc) {
-  copyPieces(ctx, doc);
-  for (const l of doc.layers) if (l.onPiece && inPaintMap(l)) paintLayerInto(ctx, l);
+  copyPieces(ctx, doc.copies);
+  for (const l of doc.layers) {
+    if (!l.onPiece || !inPaintMap(l)) continue;
+    paintLayerInto(ctx, l);
+    if (l.after) layAfter(ctx, doc, l, (c, layers) => { for (const x of layers) if (inPaintMap(x)) paintLayerInto(c, x); });
+  }
 }
-function copyPieces(ctx, doc) {
+// A placed part with a colour that paint goes over (l.after, see withPieces): the
+// layers put on the car since, by themselves on a clear sheet, copied from its spot onto it.
+// ponytail: one set to Multiply lies on the part as plain paint, as there is nothing under it on that sheet
+let later = null;
+function layAfter(ctx, doc, { after }, draw) {
+  later ??= slab();
+  const c = later.getContext('2d');
+  c.clearRect(0, 0, SIZE, SIZE);
+  draw(c, doc.layers.filter(x => !x.onPiece && after.ids.has(String(x.id).replace(/~s\d+\.\d+$/, '')))); // (~s: its pieces carried over a linked edge)
+  copyPieces(ctx, after.copies, later);
+}
+// from: the sheet they are copied off, this one unless told
+function copyPieces(ctx, copies, off = ctx.canvas) {
   const s = scratch.getContext('2d');
-  for (const { m, clip } of doc.copies || []) {
+  for (const { m, clip } of copies || []) {
     // the part of the sheet it takes, read off the box it fills
     const xs = clip[clip.length - 1].map(q => q.x), ys = clip[clip.length - 1].map(q => q.y), k = m.a * m.d - m.b * m.c;
     const from = [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)], [Math.min(...xs), Math.max(...ys)]]
@@ -1321,7 +1339,7 @@ function copyPieces(ctx, doc) {
     const w = Math.min(SIZE, Math.ceil(Math.max(...from.map(q => q[0]))) + 2) - x, h = Math.min(SIZE, Math.ceil(Math.max(...from.map(q => q[1]))) + 2) - y;
     if (!(w > 0 && h > 0)) continue;
     s.clearRect(x, y, w, h);
-    s.drawImage(ctx.canvas, x, y, w, h, x, y, w, h);
+    s.drawImage(off, x, y, w, h, x, y, w, h);
     ctx.save();
     for (const poly of clip) { ctx.beginPath(); poly.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath(); ctx.clip(); }
     ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
@@ -1425,6 +1443,32 @@ export function renderSpec(doc) {
   ctx.fillRect(0, 0, SIZE, SIZE); // opaque: covers the last map
   if (tex) paintSparkle(ctx, tex, base, 0, 0, SIZE, SIZE, doc.regionMap);
 
+  let copied = false; // the loose pieces that match the car take its finish too, before what is put on them
+  stampFinishes(ctx, doc, doc.layers, (l) => { if (l.onPiece && !copied) { copyPieces(ctx, doc.copies); copied = true; } });
+  if (!copied) copyPieces(ctx, doc.copies);
+  return specCanvas;
+}
+// Carbon or sparkle laid over the finish that is already there: each pixel keeps
+// its own three numbers and takes the texture round those. sctx: where, by its alpha.
+function textureOver(ctx, sctx, kind, p, x, y, w, h, map) {
+  const img = ctx.getImageData(x, y, w, h), d = img.data, mask = sctx.getImageData(x, y, w, h).data;
+  const weave = kind === 'carbon' ? weaveOver(p, map) : null, pat = weave ? null : sparklePattern(kind, p), specs = new Map();
+  for (let j = 0, o = 0; j < h; j++) for (let i = 0, q = (y + j) * SIZE + x; i < w; i++, o += 4, q++) {
+    const k = mask[o + 3] / 255;
+    if (!k) continue;
+    const met = d[o], rough = d[o + 1];
+    const set = (m, r) => { d[o] = met + (m - met) * k; d[o + 1] = rough + (r - rough) * k; };
+    if (weave) {
+      const key = met << 8 | rough;
+      let spec = specs.get(key);
+      if (!spec) specs.set(key, spec = carbonSpec({ ...p, met, rough }));
+      spec(weave.v[q], weave.e[q], set);
+    } else set(met + (255 - met) * pat.a[q] / 255, clamp255(rough * pat.b[q] / 255 + pat.n[q]));
+  }
+  ctx.putImageData(img, x, y);
+}
+// each visible layer's finish stamped in its outline, back to front. before(layer): called ahead of each run
+function stampFinishes(ctx, doc, layers, before = () => {}) {
   // Layers are stamped in runs: neighbours in the stack that carry the very
   // same finish go down as one silhouette, filled once. A livery of many
   // shapes (every panel filled) is mostly one finish, so
@@ -1434,16 +1478,15 @@ export function renderSpec(doc) {
   // touches only the box its layers lie in.
   const sctx = scratch.getContext('2d');
   sctx.clearRect(0, 0, SIZE, SIZE);
-  const stamped = doc.layers.filter(l => l.visible).flatMap(byCopyFinish);
-  let copied = false; // the loose pieces that match the car take its finish too, before what is put on them
-  const finishKey = (l) => (l.onPiece ? 'on|' : '') + (l.material || 'gloss') + '|' + JSON.stringify(l.matParams || null);
+  const stamped = layers.filter(l => l.visible).flatMap(byCopyFinish);
+  const finishKey = (l) => (l.after ? l.id : '') + (l.under === true ? 'under|' : '') + (l.onPiece ? 'on|' : '') + (l.material || 'gloss') + '|' + JSON.stringify(l.matParams || null);
   for (let i = 0; i < stamped.length;) {
     const layer = stamped[i], key = finishKey(layer);
     let j = i + 1;
     while (j < stamped.length && finishKey(stamped[j]) === key) j++;
     const run = stamped.slice(i, j);
     i = j;
-    if (layer.onPiece && !copied) { copyPieces(ctx, doc); copied = true; }
+    before(layer);
     const mat = MATERIALS[layer.material] || MATERIALS.gloss;
     const p = resolveParams(layer.material, layer.matParams);
     // the box round the run
@@ -1454,6 +1497,11 @@ export function renderSpec(doc) {
     // the run's shapes in any colour, then their insides set to the finish's
     // three numbers, with sparkle laid on top for flake and glitter
     for (const l of run) drawLayer(sctx, l, true); // silhouette pass: no shadow
+    if (layer.under === true) {
+      if (mat.tex) textureOver(ctx, sctx, mat.tex, p, x0, y0, w, h, doc.regionMap);
+      sctx.clearRect(x0, y0, w, h);
+      continue;
+    }
     sctx.save();
     sctx.globalCompositeOperation = 'source-in';
     // only inside the box: outside it there is nothing of this run to fill
@@ -1464,9 +1512,8 @@ export function renderSpec(doc) {
     if (mat.tex) paintSparkle(sctx, mat.tex, p, x0, y0, w, h, doc.regionMap);
     ctx.drawImage(scratch, x0, y0, w, h, x0, y0, w, h);
     sctx.clearRect(x0, y0, w, h); // left clean for the next run
+    if (layer.after) layAfter(ctx, doc, layer, (c, over) => stampFinishes(c, doc, over));
   }
-  if (!copied) copyPieces(ctx, doc);
-  return specCanvas;
 }
 
 // ---------- picking ----------
@@ -1532,6 +1579,8 @@ export function serializeDoc(doc) {
       // its finish was chosen for this layer itself, so it does not follow a
       // colour's finish rule (see finish.js)
       finishOwn: l.finishOwn ? true : undefined,
+      under: (l.specOnly && l.under) || undefined, // an area on a part, over all its paint: true when it only adds carbon or sparkle to the finish that is there, 'own' with a finish of its own
+      paintOver: l.paintOver ? true : undefined, // a part's colour that later paint goes over (see pieces.js)
       keepColour: l.keepColour ? true : undefined, // a logo whose owner wants its colours left alone
       credits: Array.isArray(l.credits) && l.credits.length ? l.credits : undefined, // see cleanCredits
       repeat: l.repeat || undefined, // copies in a line or a grid, see repeatOffsets
@@ -1803,6 +1852,8 @@ export async function deserializeDoc(data) {
     if (l.mirrorFlip) loaded.get(l.id).mirrorFlip = true;
     if (typeof l.continues === 'string') loaded.get(l.id).continues = l.continues;
     if (l.finishOwn) loaded.get(l.id).finishOwn = true;
+    if (l.under && l.specOnly) loaded.get(l.id).under = l.under === 'own' ? 'own' : true;
+    if (l.paintOver) loaded.get(l.id).paintOver = true;
     if (l.keepColour) loaded.get(l.id).keepColour = true;
     if (l.linearMix) loaded.get(l.id).linearMix = true;
     const at = (q) => (q && Number.isFinite(q.x) && Number.isFinite(q.y) ? { x: q.x, y: q.y } : null);

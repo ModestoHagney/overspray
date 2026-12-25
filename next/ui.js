@@ -5,7 +5,7 @@
 import { pieces, hue, pairList, partName, PAIR_COLOURS } from './map.js';
 import { SHAPES, PLAIN_SHAPES, roundedOf, plainOf, hollowOf, hollowed, softened, boxOutline, aspect, hasInner } from '../js/shapes.js';
 import { PATTERNS, PATTERN_LIMITS, patternKind } from '../js/patterns.js';
-import { partSets } from '../js/pieces.js';
+import { partSets, PARTS } from '../js/pieces.js';
 import { CARBON_SIZE, TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops, strayExtras, mostBend } from '../js/engine.js';
 import { FINISHES, finishName, finishLabel, finishList, layerColour, isArea, readFinish, presetOf } from '../js/finish.js';
 import { MIRROR_NAMES, groupNames, inGroup, panelLabel } from '../js/regions.js';
@@ -505,17 +505,24 @@ export function initUI(app, actions, version) {
       `<div class="acts">${trimButtons(l)}${trimClear(ls.find((x) => trimCount(x)) || l)}${more}</div>`;
   }
   // Car extras: the map's groups and placed parts. A colour on one is a layer that fills it
-  function partsHtml(parts, piece, more) {
+  function partsHtml(parts, piece) {
     if (!parts.length) return '';
-    const bare = (p) => (p.placed ? 'Match' : 'Not painted');
     const tiles = parts.map((set) => {
       const id = 'pc:' + set.ids[0], p = actions.swatchAt(id), says = p.own ? esc(p.color.toUpperCase()) : p.placed ? 'Matches the car' : 'Not painted';
-      return `<div class="extile${piece && piece.ids.includes(set.ids[0]) ? ' on' : ''}" data-loose="${esc(set.ids[0])}"><button class="tsw${p.own ? '' : ' match'}" data-swcolour="${esc(id)}" title="${says}. Click to fill it with a colour" aria-label="Colour of ${esc(set.name)}"${p.own ? ` style="background:${esc(p.color)}"` : ''}>${p.own ? '' : bare(p)}</button><button class="tname" data-swpick="${esc(id)}" title="${esc(set.name)}">${esc(set.name)}</button></div>`;
+      return `<div class="extile${piece && piece.ids.includes(set.ids[0]) ? ' on' : ''}" data-loose="${esc(set.ids[0])}"><button class="tsw${p.own ? '' : ' match'}" data-swcolour="${esc(id)}" title="${says}. Click to fill it with a colour" aria-label="Colour of ${esc(set.name)}"${p.own ? ` style="background:${esc(p.color)}"` : ''}>${p.own ? '' : p.placed ? 'Match' : 'Not painted'}</button><button class="tname" data-swpick="${esc(id)}" title="${esc(set.name)}">${esc(set.name)}</button></div>`;
     }).join('');
-    return `<div class="sub">Parts</div><div class="extiles">${tiles}</div>` +
-      (piece ? `<div class="acts"><button class="btn" data-act="matchCar" title="${piece.placed ? 'Its fill comes off, and it shows what is painted at its spot on the car' : 'Its fill comes off, and it shows the base coat'}"${piece.own ? '' : ' disabled'}>${piece.placed ? 'Match the car' : 'Take the colour off'}</button></div>` : '') +
-      (more ? '<div class="sub">Pit box and squares</div>' : '');
+    return `<div class="sub">Car parts</div><div class="extiles">${tiles}</div>` + (piece ? partHtml(piece) : '');
   }
+  // the picked part's own settings
+  function partHtml(p) {
+    const f = p.texture ? readFinish(p.texture.material, p.texture.matParams) : {};
+    return `<div class="acts"><button class="btn" data-act="matchCar" title="${p.placed ? 'It shows what is painted at its spot on the car again' : 'It shows the base coat again'}"${p.own ? '' : ' disabled'}>Clear colour</button></div>` +
+      (p.own ? paintOverHtml(p.layer) : '') +
+      `<label class="switch" title="A carbon weave over whatever paint and finish it has">Carbon<input id="pt-carbon" type="checkbox"${f.carbon ? ' checked' : ''}></label>` +
+      `<label class="switch" title="Specks that catch the light, over whatever paint and finish it has">Sparkle<input id="pt-sparkle" type="checkbox"${f.sparkle ? ' checked' : ''}></label>` +
+      (f.carbon || f.sparkle ? `<div class="acts"><button class="btn full" data-act="partSettings" title="Its size, strength and the rest, on the Spec tab">${f.carbon ? 'Carbon' : 'Sparkle'} settings</button></div>` : '');
+  }
+  const paintOverHtml = (l) => `<label class="switch" title="Off: it looks fitted after the car was painted, and nothing running across the panel covers it. On: what is above Parts in the Layers list goes over it. A logo put on the part itself always shows.">Paint goes over it<input id="f-paintover" type="checkbox"${l.paintOver ? ' checked' : ''}></label>`;
   function propsHtml() {
     if (app.sel === 'base') return colourHead('<span class="pname">Base coat</span>');
     if (actions.swatchAt(app.sel)) { // Car extras: the pit box, colour squares, pitboard and name plate, one at a time
@@ -526,7 +533,7 @@ export function initUI(app, actions, version) {
       // just its name: the colour is changed in the pop-up its swatch opens, which holds the used and
       // saved colours too; the colour box it reports to is out of sight, moved under the swatch clicked
       return `<div class="phead"><input data-colour="pick" id="c-pick" type="color" value="${esc(actions.currentColour())}" tabindex="-1" aria-hidden="true" style="position:fixed;opacity:0;pointer-events:none;width:1px;height:1px;left:0;top:0"><span class="pnames"><span class="pname">${piece ? esc(piece.name) : named(+app.sel.slice(2))}</span></span></div>` +
-        partsHtml(parts, piece, all.length) + (!all.length ? '' : `<div class="extiles">${all.map((p, i) => `<div class="extile${app.sel === 'sw' + i ? ' on' : ''}"><button class="tsw${p.hole ? ' glass' : p.clear ? ' none' : ''}" data-swcolour="sw${i}" title="${p.hole ? 'See-through' : p.clear ? 'No colour' : esc(p.color.toUpperCase())}. Click to choose a colour" aria-label="Colour of ${named(i)}"${p.hole || p.clear ? '' : ` style="background:${esc(p.color)}"`}></button><button class="tname" data-swpick="sw${i}" aria-pressed="${app.sel === 'sw' + i}">${named(i)}</button></div>`).join('')}</div>`) +
+        partsHtml(parts, piece) + [['Pit box, cockpit and small trim', false], ['Pitboard, name plate and headlight tape', true]].map(([title, area]) => (!all.some((p) => !!p.points === area) ? '' : `<div class="sub">${title}</div><div class="extiles">${all.map((p, i) => (!!p.points !== area ? '' : `<div class="extile${app.sel === 'sw' + i ? ' on' : ''}"><button class="tsw${p.hole ? ' glass' : p.clear ? ' none' : ''}" data-swcolour="sw${i}" title="${p.hole ? 'See-through' : p.clear ? 'No colour' : esc(p.color.toUpperCase())}. Click to choose a colour" aria-label="Colour of ${named(i)}"${p.hole || p.clear ? '' : ` style="background:${esc(p.color)}"`}></button><button class="tname" data-swpick="sw${i}" aria-pressed="${app.sel === 'sw' + i}">${named(i)}</button></div>`)).join('')}</div>`)).join('') +
         (plate ? `<div class="sub">Background</div><div class="seg">${[['colour', 'Colour', 'The plate is painted its colour'], ['livery', 'Livery', 'What is under the plate shows: your livery, or the pitboard'], ['clear', 'See-through', 'Clear glass on the car. Any layer over the plate still shows']]
           .map(([k, n, tip]) => `<button data-plate="${k}" title="${tip}" aria-pressed="${k === (plate.hole ? 'clear' : plate.clear ? 'livery' : 'colour')}">${n}</button>`).join('')}</div>` +
           '<div class="note">Logos, text and shapes you add while it\'s selected stay inside the name plate.</div>'
@@ -597,7 +604,7 @@ export function initUI(app, actions, version) {
       `<button class="btn" data-act="makeShapes" title="${shapeHow}"${off(isPic && !l.keepColour)}>Make shapes</button>` +
       `<button class="btn" data-act="ownColours" title="Take the colour off again"${off(l.type === 'image' && l.color && !l.keepColour)}>Original colours</button>` +
       `${partsBtn(l.type === 'image')}</div>`;
-    return head + fold('f-place', 'Place', place) + fold('f-look', 'Look', look) + (l.specOnly ? '' : repeatHtml(l)) + fold('f-shape', 'Shape', turnInto);
+    return head + (l.groupId === PARTS ? paintOverHtml(l) : '') + fold('f-place', 'Place', place) + fold('f-look', 'Look', look) + (l.specOnly ? '' : repeatHtml(l)) + fold('f-shape', 'Shape', turnInto);
   }
   const partsBtn = (can = true) => `<button class="btn full" data-act="partsOff" title="For a flat-colour picture such as a flag or logo: click the parts to leave out. It stays one picture, and they can be turned on again."${can ? '' : ' disabled'}>Turn off parts…</button>`;
   // what a text layer says, and in what font: in Properties, and at the top of the Finish panel for text in the shine
@@ -635,7 +642,7 @@ export function initUI(app, actions, version) {
       const on = t && [t, ...app.fmore].some((x) => x.kind === f.kind && (f.kind === 'colour' ? x.colour === f.colour : x.id === f.id));
       const layer = f.kind === 'colour' ? null : app.doc.layers.find((l) => l.id === f.id);
       const sw = f.kind === 'colour' ? `background:${esc(f.colour)}` : f.kind === 'area' ? 'background:var(--accent-soft);border-style:dashed' : swatch(layer);
-      const what = f.kind === 'colour' ? finishLabel(f.material, f.params) : `${esc(f.name)} · ${finishLabel(f.material, f.params)}`;
+      const what = f.kind === 'colour' ? finishLabel(f.material, f.params) : `${esc(f.name)} · ${finishLabel(f.material, f.params, f.under === true)}`;
       // already the default: nothing to put back
       const plain = f.material === 'gloss' && !f.params;
       const reset = plain ? '' : `<button class="eye" data-findef="${f.kind}:${esc(key)}" title="Back to Gloss, the default" aria-label="Reset this finish to Gloss">${svg('reset')}</button>`;
@@ -661,7 +668,7 @@ export function initUI(app, actions, version) {
     if (!now) return;
     try { renderTile(c, now.material, now.params, targetColour()); } catch { c.hidden = true; }
     const name = $('f-label');
-    if (name) name.textContent = finishLabel(now.material, now.params);
+    if (name) name.textContent = finishLabel(now.material, now.params, (actions.finishLayer() || {}).under === true);
   }
   function finishHtml() {
     const t = app.ftarget, d = app.doc;
@@ -670,11 +677,13 @@ export function initUI(app, actions, version) {
     const now = actions.finishNow() || { material: 'gloss', params: null };
     const f = readFinish(now.material, now.params), preset = presetOf(f);
     const many = app.fmore.length + 1;
+    const under = many === 1 && t.kind === 'area' && !!layer && layer.under === true; // only a texture, over the finish that is there
     const areas = [t, ...app.fmore].every((x) => x.kind === 'area'), held = actions.selectedLayers();
     // an area is not in the paint, so what shows there does nothing for it. Brightness is the
     // whole livery's, so it stays while something painted has Sparkle too
     const NOT_PAINT = 'This only changes the shine, so there is no paint of its own to show in';
-    const noBright = areas && !finishList(d).some((o) => o.kind !== 'area' && readFinish(o.material, o.params).sparkle);
+    const onPart = many === 1 && !!layer && !!layer.under; // it shades the paint as well
+    const noBright = areas && !onPart && !finishList(d).some((o) => o.kind !== 'area' && readFinish(o.material, o.params).sparkle);
     const lone = many === 1 && t.kind === 'area' && layer && app.sel === layer.id, words = lone && layer.type === 'text';
     const label = many > 1 ? `${many} picked` : t.kind === 'colour' ? `<span class="dot" style="background:${esc(t.colour)}"></span>Everything this colour` : t.kind === 'area' ? esc(layer ? layer.name : 'Area') : `Just ${esc(layer ? layer.name : 'this layer')}`;
     // a shape or text can be finished with its whole colour, or by itself
@@ -688,15 +697,16 @@ export function initUI(app, actions, version) {
     return (app.picking ? pickingHtml() + '<hr class="rule">' : '') + (words ? textHtml(layer) + slider('f-outlineWidth', 0, 30, layer.outlineWidth || 0, 'Outline', 'Thickens the letters') + '<hr class="rule">' : '') +
       '<canvas id="f-tile" class="ftile" width="472" height="300" aria-hidden="true"></canvas>' +
       `<div class="ftarget"><span id="f-target">${label}</span><b id="f-label"></b></div>` + scope +
-      `<div class="finishes">${FINISHES.map((k) => `<button data-finish="${k}" aria-pressed="${k === preset}" title="${FINISH_TIPS[k]}">${finishName(k)}</button>`).join('')}</div>` +
+      `<div class="finishes">${FINISHES.map((k) => `<button data-finish="${k}" aria-pressed="${!under && k === preset}" title="${FINISH_TIPS[k]}">${finishName(k)}</button>`).join('')}</div>` +
+      (onPart ? `<div class="acts"><button class="btn full" data-under aria-pressed="${under}" title="The finish that is under it stays. Only the carbon or sparkle below is added">Same as the paint</button></div>` : '') +
       same +
-      slider('fn-met', 0, 255, f.met, 'Metallic') + slider('fn-rough', 0, 255, f.rough, 'Roughness') + slider('fn-clear', 0, 255, f.clear, 'Clearcoat') +
-      `<div class="acts"><button class="btn" data-act="resetFinish" title="Put the three sliders back"${preset ? ' disabled' : ''}>Reset</button></div>` +
+      (under ? '' : slider('fn-met', 0, 255, f.met, 'Metallic') + slider('fn-rough', 0, 255, f.rough, 'Roughness') + slider('fn-clear', 0, 255, f.clear, 'Clearcoat') +
+      `<div class="acts"><button class="btn" data-act="resetFinish" title="Put the three sliders back"${preset ? ' disabled' : ''}>Reset</button></div>`) +
       `<label class="switch" title="Specks or chips that catch the light, over this finish">Sparkle<input id="fn-sparkle" type="checkbox"${f.sparkle ? ' checked' : ''}></label>` +
       (!f.sparkle ? '' : slider('fn-amount', 1, 60, f.sparkle.amount, 'Amount') + slider('fn-size', 1, 12, f.sparkle.size, 'Size') + slider('fn-strength', 0, 100, f.sparkle.strength, 'Strength') + slider('fn-bright', 0, 100, f.sparkle.bright, 'Brightness', noBright ? NOT_PAINT : 'Each fleck also lightens the paint under it, so it shows bright even when it has nothing to mirror', 1, noBright)) +
       `<label class="switch" title="A carbon weave in the shine, over whatever paint is there">Carbon<input id="fn-carbon" type="checkbox"${f.carbon ? ' checked' : ''}></label>` +
       (!f.carbon ? '' : `<div class="seg"><button data-weave="0" aria-pressed="${!f.carbon.weave}" title="Woven strands, stepping diagonally">Twill</button><button data-weave="1" aria-pressed="${!!f.carbon.weave}" title="Short chips pressed together, lying every way">Forged</button></div>` +
-        slider('fn-c-size', ...CARBON_SIZE, f.carbon.size, 'Size', 'How wide a strand is, in pixels of the sheet', 0.5) + slider('fn-c-contrast', 0, 100, f.carbon.contrast, 'Contrast', 'How differently the strands shine') + slider('fn-c-show', 0, 100, f.carbon.show, 'Show in paint', areas ? NOT_PAINT : 'Shades the weave into the paint too, so it shows in the shade. For bare carbon: near-black paint, and a little of this', 1, areas) +
+        slider('fn-c-size', ...CARBON_SIZE, f.carbon.size, 'Size', 'How wide a strand is, in pixels of the sheet', 0.5) + slider('fn-c-contrast', 0, 100, f.carbon.contrast, 'Contrast', 'How differently the strands shine') + slider('fn-c-show', 0, 100, f.carbon.show, 'Show in paint', areas && !onPart ? NOT_PAINT : 'Shades the weave into the paint too, so it shows in the shade. For bare carbon: near-black paint, and a little of this', 1, areas && !onPart) +
         (f.carbon.weave ? '' : `<label class="switch" title="On: the weave runs on from panel to panel over their linked edges. Off: each panel looks like a piece of its own.">Weave across panels<input id="fn-c-across" type="checkbox"${f.carbon.across ? ' checked' : ''}></label>`)) +
       (!pattern ? '' : '<hr class="rule"><div class="sub">Pattern</div>' + (app.picking ? '' : choosePanels(pattern)) + patternKinds(pattern) + shineFade(pattern) + patternSliders(pattern)) +
       // where it shows on the car, at the bottom so the finishes stay put
@@ -1034,7 +1044,7 @@ export function initUI(app, actions, version) {
     if (!row || row.dataset.layer === 'base' || e.target.matches('.rename') || !e.target.closest('.name') || e.shiftKey || e.ctrlKey || e.metaKey || app.mode !== 'paint') return;
     const gid = row.dataset.group, key = gid || row.dataset.layer, sel = actions.selectedLayers();
     const twice = nameClick.key === key && performance.now() - nameClick.at < 450;
-    const already = gid ? row.classList.contains('sel') && sel.every((l) => l.groupId === gid) : sel.length === 1 && sel[0].id === key;
+    const already = gid ? sel.length === app.doc.layers.filter((l) => l.groupId === gid).length && sel.every((l) => l.groupId === gid) : sel.length === 1 && sel[0].id === key;
     nameClick = twice ? { key: null, at: 0 } : { key, at: performance.now() };
     if (!twice && !already) return;
     e.stopPropagation(); // it is already selected: nothing else to do with this click
@@ -1121,6 +1131,8 @@ export function initUI(app, actions, version) {
   }, true);
   panels.props.addEventListener('change', (e) => {
     const id = e.target.id;
+    if (id === 'pt-carbon' || id === 'pt-sparkle') return actions.partTexture(id.slice(3), e.target.checked);
+    if (id === 'f-paintover') return actions.setPaintOver(e.target.checked);
     if (id === 'fn-carbon') return actions.setCarbon('on', e.target.checked);
     if (id === 'fn-c-across') return actions.setCarbon('across', e.target.checked ? 1 : 0);
     if (id === 'fn-sparkle') return actions.tweakFinish('sparkle', e.target.checked);
@@ -1721,6 +1733,7 @@ export function initUI(app, actions, version) {
     if (t.dataset.mode) return actions.setMode(t.dataset.mode);
     if (t.dataset.findef) { const [kind, key] = t.dataset.findef.split(/:(.*)/); return actions.finishDefault(kind, key); }
     if (t.dataset.fin) { const [kind, key] = t.dataset.fin.split(/:(.*)/); return actions.finishSelect(kind, key, e.shiftKey ? 'range' : (e.ctrlKey || e.metaKey) && 'add'); }
+    if (t.dataset.under !== undefined) return actions.finishUnder();
     if (t.dataset.finish) return actions.setFinish(t.dataset.finish);
     if (t.dataset.scope) return actions.finishScope(t.dataset.scope);
     if (t.dataset.plate) return actions.plateBackground(t.dataset.plate);

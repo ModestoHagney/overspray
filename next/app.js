@@ -36,7 +36,7 @@ import { initMap, syncGuide, guideLayer, guideParts, pairList, setGuidePink, GUI
 import { initCarGradient } from './cargrad.js';
 import { startTour } from './tour.js';
 import { cleanPattern, cleanAlong, layBars, nextBar, linesFor, withPanels, patternOutline, patternKind, loadPattern, patternPicture } from '../js/patterns.js';
-import { withPieces, partSets, partLayer, paintPart, unpaintPart, refillPart, dropPlace, placeOf } from '../js/pieces.js';
+import { withPieces, partSets, partLayer, paintPart, unpaintPart, refillPart, partTexture, textPart, PARTS, dropPlace, placeOf } from '../js/pieces.js';
 import { mirrorLayer, mirrorImage, withMirrors, withSeams, seamsOf, seamBase } from '../js/mirror.js';
 import { pointInPolygon, regionOutline, parseRegionMap, mapFit, regionById, renameRegion, setMirror, addTwins, setMirrorKind, setGroup, inGroup, editGroup, togglePick, MIRROR_NAMES } from '../js/regions.js';
 
@@ -1045,7 +1045,7 @@ function looseAt(id) {
   const set = /^pc:/.test(id || '') && partSets(app.doc.regionMap).find(s => s.ids.includes(id.slice(3)));
   if (!set) return null;
   const layer = () => partLayer(app.doc, set.ids);
-  return { ...set, own: !!layer(), get color() { return (layer() || {}).color || app.doc.baseColor; }, set color(c) { paintPart(app.doc, set, c); }, get ref() { return (layer() || {}).colorRef; }, set ref(r) { const l = layer(); if (l) l.colorRef = r; } };
+  return { ...set, own: !!layer(), layer: layer(), texture: partTexture(app.doc, set.ids) || layer(), get color() { return (layer() || {}).color || app.doc.baseColor; }, set color(c) { paintPart(app.doc, set, c); pruneGroups(); }, get ref() { return (layer() || {}).colorRef; }, set ref(r) { const l = layer(); if (l) l.colorRef = r; } };
 }
 // the base coat or an extra colour: a colour of the livery's, not a layer
 const fixedSel = () => app.sel === 'base' || !!swatchAt(app.sel);
@@ -1055,10 +1055,11 @@ function selectedLayers() {
   return app.doc.layers.filter(l => ids.includes(l.id));
 }
 let anchor = null; // the layer clicked last in the Layers list: where a Shift+click's range starts
-// the ids picked up with this one: its group, or just itself
-function groupOf(id) {
+// the ids picked up with this one: its group, or just itself. The car's parts are each
+// picked alone, unless the whole group is asked for (its row in the Layers list)
+function groupOf(id, whole = false) {
   const l = app.doc.layers.find(x => x.id === id);
-  return l && l.groupId ? app.doc.layers.filter(x => x.groupId === l.groupId).map(x => x.id) : [id];
+  return l && l.groupId && (whole || l.groupId !== PARTS) ? app.doc.layers.filter(x => x.groupId === l.groupId).map(x => x.id) : [id];
 }
 // after a move: a layer put between two of a group's layers joins that group;
 // one moved away from the rest of its own leaves it
@@ -1073,12 +1074,12 @@ function settleGroups(ids) {
   }
   pruneGroups();
 }
-// a group needs two members to mean anything
+// a group needs two members to mean anything (but one part is still in Parts)
 function pruneGroups() {
   const d = app.doc, n = new Map();
   for (const l of d.layers) if (l.groupId) n.set(l.groupId, (n.get(l.groupId) || 0) + 1);
-  for (const l of d.layers) if (l.groupId && n.get(l.groupId) < 2) l.groupId = null;
-  d.groups = (d.groups || []).filter(g => n.get(g.id) >= 2);
+  for (const l of d.layers) if (l.groupId && l.groupId !== PARTS && n.get(l.groupId) < 2) l.groupId = null;
+  d.groups = (d.groups || []).filter(g => n.get(g.id) >= (g.id === PARTS ? 1 : 2));
 }
 // a fill that fades to nothing ends in its own colour, see-through: keep that true when the colour changes
 function keepFadeOut(l) {
@@ -1622,13 +1623,14 @@ const actions = {
     return l ? { material: l.material || 'gloss', params: l.matParams || null } : null;
   },
   // on the target and everything picked with it: the same whole finish on each
-  applyFinish({ material, params }) {
+  // keep: only its carbon or sparkle changed, so one laid over the finish that is there still is
+  applyFinish({ material, params }, keep = false) {
     if (!app.ftarget) return false;
     let did = false;
     for (const t of [app.ftarget, ...app.fmore]) {
       const own = params && structuredClone(params), l = t.kind !== 'colour' && app.doc.layers.find(x => x.id === t.id);
       if (t.kind === 'colour') { setRule(app.doc, t.colour, material, own); did = true; }
-      else if (l) { l.material = material; l.matParams = own; l.finishOwn = true; did = true; }
+      else if (l) { l.material = material; l.matParams = own; l.finishOwn = true; if (!keep && l.under) l.under = 'own'; did = true; }
     }
     return did;
   },
@@ -1641,6 +1643,13 @@ const actions = {
     app.finishKind = key;
     change({ now: true });
   },
+  // an area that leaves the finish under it as it is, and only adds its carbon or sparkle
+  finishUnder() {
+    const l = actions.finishLayer();
+    if (!isArea(l)) return;
+    l.under = true;
+    change({ now: true });
+  },
   // Carbon's switch and settings, of this finish alone. part: on | weave | across | size | contrast | show
   setCarbon(part, value) {
     const now = actions.finishNow();
@@ -1649,7 +1658,7 @@ const actions = {
     if (part === 'on') { f.carbon = value ? { ...CARBON } : null; f.sparkle = null; } // one or the other
     else if (f.carbon) f.carbon[part] = value;
     else return;
-    if (!actions.applyFinish(writeFinish(f, presetOf(f) || now.material))) return;
+    if (!actions.applyFinish(writeFinish(f, presetOf(f) || now.material), true)) return;
     change(part === 'on' || part === 'weave' || part === 'across' ? { now: true } : { panels: false });
   },
   // a slider or the Sparkle switch. part: met | rough | clear | sparkle | amount | size | strength
@@ -1662,7 +1671,7 @@ const actions = {
     else if (all) { if (!f.sparkle) return; f.sparkle[part] = value; }
     else f[part] = value;
     // it keeps the name of the finish it started from while its numbers are moved
-    if (!actions.applyFinish(writeFinish(f, presetOf(readFinish(now.material, now.params)) || now.material))) return;
+    if (!actions.applyFinish(writeFinish(f, presetOf(readFinish(now.material, now.params)) || now.material), part === 'sparkle' || all)) return;
     if (all) oneSparkle(app.doc, f.sparkle); // one sparkle for the whole livery: every sparkly finish moves with it
     change(part === 'sparkle' ? { now: true } : { panels: false });
   },
@@ -1714,7 +1723,7 @@ const actions = {
   // ---- the map ----
   pickPiece(id) {
     const g = groupEditing();
-    if (g) { if (id) { g.ids = togglePick(g.ids, id); relight(); ui.refresh(); } return; } // a click beside the panels loses nothing
+    if (g) { if (id) { g.ids = togglePick(g.ids, id); const r = regionById(app.doc.regionMap, id); if (r.group && r.group !== g.was && g.ids.includes(id)) ui.say(`${r.name} is in ${r.group}. Done takes it out of there`); relight(); ui.refresh(); } return; } // a click beside the panels loses nothing
     app.piece = id; app.mapMark = null; layStart(); requestDraw(); ui.refresh();
   },
   // every edit to the map ends here
@@ -1888,6 +1897,33 @@ const actions = {
     const p = swatchAt(app.sel);
     if (!p || !p.ids) return;
     unpaintPart(app.doc, p);
+    pruneGroups();
+    change({ now: true });
+  },
+  // a part's Carbon and Sparkle: over whatever paint and finish it has. kind: carbon | sparkle
+  partTexture(kind, on) {
+    const p = swatchAt(app.sel);
+    if (!p || !p.ids) return;
+    const l = p.texture, has = l && l.under !== true; // a finish of its own, which stays
+    if (!on && has) Object.assign(l, (({ material, params }) => ({ material, matParams: params }))(writeFinish({ ...readFinish(l.material, l.matParams), sparkle: null, carbon: null })), { finishOwn: true });
+    else {
+      const w = on && writeFinish({ ...(l && l.under === 'own' ? readFinish(l.material, l.matParams) : readFinish('gloss')), sparkle: kind === 'sparkle' ? liverySparkle(app.doc) || SPARKLE : null, carbon: kind === 'carbon' ? { ...CARBON, show: 40 } : null });
+      textPart(app.doc, p, w ? { material: w.material, matParams: w.params } : null);
+    }
+    change({ now: true });
+  },
+  // …and their sliders, on the Spec tab
+  partSettings() {
+    const p = swatchAt(app.sel), l = p && p.texture;
+    if (!l) return;
+    actions.setMode('finish');
+    actions.finishSelect(isArea(l) ? 'area' : 'layer', l.id);
+  },
+  // off: the part looks fitted after painting. on: paint above it in the Layers list goes over it
+  setPaintOver(on) {
+    const p = swatchAt(app.sel), l = p ? p.layer : actions.selected();
+    if (!l) return;
+    if (on) l.paintOver = true; else delete l.paintOver;
     change({ now: true });
   },
   addCarGradient() {
@@ -2845,7 +2881,7 @@ const actions = {
   // join: the group the layer is in after (null: none)
   // whole: every layer of id's group goes, in the order they were in, beside another group, never into it
   reorder(id, targetId, inFront, whole = false, join = null) {
-    const L = app.doc.layers, moving = new Set(whole ? groupOf(id) : [id]);
+    const L = app.doc.layers, moving = new Set(whole ? groupOf(id, true) : [id]);
     if (!L.some(l => l.id === id) || moving.has(targetId)) return;
     const tg = whole && (L.find(l => l.id === targetId) || {}).groupId;
     if (tg) { const ms = L.filter(l => l.groupId === tg); targetId = (inFront ? ms[ms.length - 1] : ms[0]).id; }
@@ -3636,7 +3672,8 @@ const actions = {
   },
   // alone: just this layer, though it is in a group (its own row in the
   // Layers list, or a double click on the sheet). Otherwise one of a group brings the rest.
-  select(id, add = false, alone = false) {
+  // false (not left out): the group's own row, so all of it
+  select(id, add = false, alone) {
     if (app.picking) { app.picking = null; toolChanged(); } // another layer: done with that pattern's panels
     anchor = id;
     const b = swatchAt(id);
@@ -3645,12 +3682,12 @@ const actions = {
     if (id !== 'base' && !swatchAt(id) && !real) { app.sel = null; app.sels = []; }
     else if (add && real && app.sel && app.sel !== 'base') {
       const cur = new Set(selectedLayers().map(l => l.id)), had = cur.has(id);
-      for (const m of (alone ? [id] : groupOf(id))) had ? cur.delete(m) : cur.add(m);
+      for (const m of (alone ? [id] : groupOf(id, alone === false))) had ? cur.delete(m) : cur.add(m);
       app.sels = app.doc.layers.filter(l => cur.has(l.id)).map(l => l.id);
       app.sel = had ? app.sels[app.sels.length - 1] || null : id;
       if (app.sels.length < 2) app.sels = [];
     } else {
-      const g = real && !alone ? groupOf(id) : [];
+      const g = real && !alone ? groupOf(id, alone === false) : [];
       app.sel = id;
       app.sels = g.length > 1 ? g : [];
     }
@@ -3950,6 +3987,16 @@ async function boot() {
     endTrim: actions.endTrim, endPicking: actions.endPicking, pickPanel: actions.pickPanel, addText: actions.addText,
     selectedLayers, selectMany: actions.selectMany,
     looseSet: looseAt, // the part of a Car extras tile
+    // Fill panel on one of the car's parts: the part takes the colour, in its own layer → false when it is not one
+    fillPart(r) {
+      const set = app.mode === 'paint' && looseAt('pc:' + r.id);
+      if (!set) return false;
+      const l = paintPart(app.doc, set, app.colour);
+      pruneGroups();
+      app.sel = l.id; app.sels = [];
+      change({ now: true });
+      return true;
+    },
     // a shape made in Finish mode is an area: it paints nothing and carries a finish
     motif: (key) => motifOf(key) || { kind: 'star' },
     created(layer) {

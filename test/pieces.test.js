@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 // pieces.js pulls in engine.js; stub the DOM it touches at import
 globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => null }) };
-const { placeOf, placeAt, laidOver, shifted, setPlace, dropPlace, partSets, partLayer, paintPart, unpaintPart, refillPart, stripsOf, withPieces, linesNear, snapTo } = await import('../js/pieces.js');
+const { placeOf, placeAt, laidOver, shifted, setPlace, dropPlace, partSets, partLayer, paintPart, unpaintPart, refillPart, partTexture, textPart, PARTS, stripsOf, withPieces, linesNear, snapTo } = await import('../js/pieces.js');
 const { createDoc, createFillLayer, serializeDoc, deserializeDoc } = await import('../js/engine.js');
 const { bounds, joined } = await import('../js/shapes.js');
 const { finishList } = await import('../js/finish.js');
@@ -144,6 +144,44 @@ test('a strip linked only to a placed piece goes with it; one linked elsewhere t
   assert.ok(partLayer(filled, ['strip'])); // filled with it
   m.links.push({ a: { region: 'strip', from: { x: 1000, y: 310 }, to: { x: 1100, y: 310 } }, b: { region: 'other', from: { x: 1300, y: 300 }, to: { x: 1400, y: 300 } } });
   assert.deepEqual(stripsOf(m, 'lidA'), []);
+});
+
+test('part colours are kept in one group, and look fitted: over the paint, under a logo on the part', () => {
+  const m = map(), old = shape('#00ff00', 1320, 320, 20, 20), stripe = shape('#ff0000', 0, 0, 2048, 2048), doc = { ...createDoc(), regionMap: m, layers: [old] };
+  setGroup(m, regionById(m, 'other'), 'Mirror');
+  const [set] = partSets(m), l = paintPart(doc, set, '#111111');
+  doc.layers.push(stripe);
+  assert.deepEqual([l.groupId, doc.groups.map(g => g.id)], [PARTS, [PARTS]]);
+  assert.deepEqual(withPieces(doc).layers.map(x => x.id), [stripe.id, l.id, old.id]);
+  l.paintOver = true;
+  assert.deepEqual(withPieces(doc).layers.map(x => x.id), [old.id, l.id, stripe.id]);
+});
+
+test('paint goes over a placed part: what is on the car after its colour is copied onto it', () => {
+  const m = map();
+  setPlace(m, at(m, 'other', 200, 100));
+  const before = shape('#00ff00', 0, 0, 400, 400), after = shape('#ff0000', 150, 0, 100, 400), doc = { ...createDoc(), regionMap: m, layers: [before] };
+  const l = paintPart(doc, partSets(m)[0], '#111111');
+  doc.layers.push(after);
+  const top = () => withPieces(doc).layers.at(-1);
+  assert.deepEqual([top().id, top().after], [l.id, undefined]);
+  l.paintOver = true;
+  assert.deepEqual([[...top().after.ids], top().after.copies.map(c => c.of)], [[after.id], ['other']]);
+});
+
+test('carbon on a part is an area over what is there, painted last, and it needs no colour', async () => {
+  const m = map(), doc = { ...createDoc(), regionMap: m, layers: [] };
+  setGroup(m, regionById(m, 'other'), 'Mirror');
+  const [set] = partSets(m), l = textPart(doc, set, { material: 'carbon', matParams: { show: 40 } });
+  doc.layers.push(shape('#ff0000', 0, 0, 2048, 2048));
+  assert.deepEqual([l.specOnly, l.under, partLayer(doc, set.ids), partTexture(doc, set.ids)], [true, true, null, l]);
+  assert.equal(withPieces(doc).layers.at(-1).id, l.id);
+  const back = await deserializeDoc(JSON.parse(JSON.stringify(serializeDoc(doc))));
+  assert.equal(back.layers.find(x => x.id === l.id).under, true);
+  refillPart(doc, set, { ids: ['other', 'lidA'], name: 'Bits' });
+  assert.ok(partTexture(doc, ['lidA']) === l && l.name === 'Bits');
+  textPart(doc, set, null);
+  assert.equal(partTexture(doc, set.ids), null);
 });
 
 test('snap lays the outline on the drawn one from a rough start, and says when there is none', () => {
