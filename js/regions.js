@@ -338,8 +338,10 @@ export function renameRegion(map, region, name, layers = [], pieces = null) {
 const groupName = (name) => String(name || '').replace(/\s+/g, ' ').trim().slice(0, MAP_LIMITS.name).trim();
 // every group in the map, in the order they are first met
 export const groupNames = (map) => [...new Set(map.regions.filter(r => !r.kind && r.group).map(r => r.group))];
+// the panels in a group, by its name; none once the last one is taken out
+export const inGroup = (map, name) => (name ? map.regions.filter(r => !r.kind && r.group === name) : []);
 // the panels in this one's group, itself included; on its own when it has none
-export const groupOf = (map, region) => (region.group ? map.regions.filter(r => !r.kind && r.group === region.group) : [region]);
+export const groupOf = (map, region) => (region.group ? inGroup(map, region.group) : [region]);
 // Put a panel in a group, or in none (an empty name). A group already there is
 // found whatever its capitals → the group's name, or ''
 export function setGroup(map, region, name) {

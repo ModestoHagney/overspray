@@ -100,8 +100,9 @@ export function pairList(m) {
 // even a piece too small for its name shows which is which
 export const GREY = '#d4d4d8', PAIR_COLOURS = ['#ff2bd6', '#00a3ff'];
 const pairColour = (id, ...lists) => { for (const l of lists) if (l && l.includes(id)) return PAIR_COLOURS[l.indexOf(id)]; return GREY; };
-let pink = null; // ids of the panels the guide on the car shows pink, or null for the usual guide
-export const setGuidePink = (ids) => { pink = ids; };
+let pink = null, pinkAll = false; // ids of the panels the guide on the car shows pink, or null for the usual guide; pinkAll: every one, not just the first
+export const setGuidePink = (ids, all = false) => { pink = ids; pinkAll = all; };
+const litColour = (id, ids) => (ids.includes(id) ? PAIR_COLOURS[0] : GREY);
 // what the guide on the car shows (set on the Map tab, under Sim)
 export const guideParts = { colours: true, links: true, centres: true };
 
@@ -116,7 +117,7 @@ export function guideCanvas(map) {
   const trace = (pts) => { ctx.beginPath(); pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath(); };
   if (pink || guideParts.colours) list.forEach((r, i) => {
     trace(regionOutline(r));
-    ctx.fillStyle = pink ? pairColour(r.id, pink) : hue(i); ctx.fill();
+    ctx.fillStyle = pink ? (pinkAll ? litColour : pairColour)(r.id, pink) : hue(i); ctx.fill();
     ctx.strokeStyle = '#101114'; ctx.lineWidth = 3; ctx.stroke();
   });
   if (pink) return c; // just the panels being checked, nothing else to look past
@@ -750,6 +751,7 @@ export function initMap(app, env) {
     list.forEach((r, i) => {
       trace(regionOutline(r));
       if (pairing) { ctx.fillStyle = pairColour(r.id, app.pairOpen && app.pairOpen.ids, app.pairHover); ctx.fill(); }
+      else if (app.lit) { ctx.fillStyle = litColour(r.id, app.lit); ctx.fill(); }
       else if (app.mapShow.colours) { ctx.fillStyle = hue(i, 0.82); ctx.fill(); }
       ctx.strokeStyle = '#101114'; ctx.lineWidth = 1.25; ctx.stroke();
     });

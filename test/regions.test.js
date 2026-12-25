@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REGIONS_FORMAT, MAP_LIMITS, mapFit, createRegionMap, parseRegionMap, regionById, regionAt, uniqueRegionId, detectPieces, piecesRegionMap, simplifyOutline, renameRegion, labelPoint, pointInPolygon, snapToOutline, slideAlong, edgeSpan, matchPoint, linkPoints, linkLength, linkDir, twinLink, twinOf, syncTwin, addTwins, nearestIsStretch, setMirrorKind, seamField, carriedOnto, centerLine, mirrorAcross, setMirror, trimShape, growOutline, guessMirrorKind, regionOutline, suggestPairs, edgeAt, edgeSide, edgeLink, swapLinkEnds, linkMids, midsFit, addMid, moveMid, removeMid, slideSide, shiftMid, centreSpot, linkParts, setGroup, groupOf, groupNames, togglePick } from '../js/regions.js';
+import { REGIONS_FORMAT, MAP_LIMITS, mapFit, createRegionMap, parseRegionMap, regionById, regionAt, uniqueRegionId, detectPieces, piecesRegionMap, simplifyOutline, renameRegion, labelPoint, pointInPolygon, snapToOutline, slideAlong, edgeSpan, matchPoint, linkPoints, linkLength, linkDir, twinLink, twinOf, syncTwin, addTwins, nearestIsStretch, setMirrorKind, seamField, carriedOnto, centerLine, mirrorAcross, setMirror, trimShape, growOutline, guessMirrorKind, regionOutline, suggestPairs, edgeAt, edgeSide, edgeLink, swapLinkEnds, linkMids, midsFit, addMid, moveMid, removeMid, slideSide, shiftMid, centreSpot, linkParts, setGroup, groupOf, groupNames, inGroup, togglePick } from '../js/regions.js';
 
 // Two doors, each the other's twin. Fields in `extra` replace the map's own.
 const rawMap = (extra = {}) => ({
@@ -1041,8 +1041,11 @@ test('a panel\'s group is saved with the map, follows a rename, and takes the sp
   assert.deepEqual(groupOf(back, back.regions[0]).map(r => r.id), ['a', 'arm']);
   assert.deepEqual(groupOf(back, back.regions[2]).map(r => r.id), ['c']);
   setGroup(back, back.regions[0], ' ');
+  assert.deepEqual(inGroup(back, 'Wing mirrors').map(r => r.id), ['arm']); // one out, the rest stay
+  assert.deepEqual(inGroup(back, null), []);
   setGroup(back, back.regions[1], '');
   assert.deepEqual(groupNames(back), []);
+  assert.deepEqual(inGroup(back, 'Wing mirrors'), []);
   assert.equal(parseRegionMap({ ...m, regions: [{ ...box('a'), group: 5 }] }).regions[0].group, undefined);
 });
 
