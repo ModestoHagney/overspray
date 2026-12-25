@@ -36,7 +36,7 @@ import { initMap, syncGuide, guideLayer, guideParts, pairList, setGuidePink, GUI
 import { initCarGradient } from './cargrad.js';
 import { startTour } from './tour.js';
 import { cleanPattern, cleanAlong, layBars, nextBar, linesFor, withPanels, patternOutline, patternKind, loadPattern, patternPicture } from '../js/patterns.js';
-import { withPieces, placedSets, dropPlace } from '../js/pieces.js';
+import { withPieces, placedSets, dropPlace, placeOf } from '../js/pieces.js';
 import { mirrorLayer, mirrorImage, withMirrors, withSeams, seamsOf, seamBase } from '../js/mirror.js';
 import { pointInPolygon, regionOutline, parseRegionMap, mapFit, regionById, renameRegion, setMirror, addTwins, setMirrorKind, setGroup, inGroup, editGroup, togglePick, MIRROR_NAMES } from '../js/regions.js';
 
@@ -1131,6 +1131,8 @@ const guideAsItWas = () => { const g = guideLayer(app.doc); return g ? { ...g } 
 // Map tab: while a group is being picked its panels are pink on the sheet and
 // the car and the rest grey, so a wrong one is easy to spot. Another tool or
 // tab only puts it aside: it is still there on coming back to Select
+let layWas = '[]'; // the map's places when the part being placed was picked, for Cancel
+function layStart() { layWas = JSON.stringify((app.doc.regionMap && app.doc.regionMap.places) || []); }
 const groupEditing = () => (app.groupEdit && app.mode === 'map' && (app.tool === 'mpick' || (app.tool === 'hand' && handFrom === 'mpick')) ? app.groupEdit : null);
 let litOnCar = null; // the ones the car shows now, null while it is not showing any this way
 async function lightCar() {
@@ -1714,7 +1716,7 @@ const actions = {
   pickPiece(id) {
     const g = groupEditing();
     if (g) { if (id) { g.ids = togglePick(g.ids, id); relight(); ui.refresh(); } return; } // a click beside the panels loses nothing
-    app.piece = id; app.mapMark = null; requestDraw(); ui.refresh();
+    app.piece = id; app.mapMark = null; layStart(); requestDraw(); ui.refresh();
   },
   // every edit to the map ends here
   async mapChanged(msg) {
@@ -1750,11 +1752,9 @@ const actions = {
     const n = g.ids.length;
     return actions.groupEnd(`${n} panel${n > 1 ? 's' : ''} in ${g.name.trim()}`);
   },
-  groupDelete() {
-    const g = groupEditing();
-    if (!g || !g.was) return;
-    for (const r of inGroup(app.doc.regionMap, g.was)) setGroup(app.doc.regionMap, r, '');
-    return actions.groupEnd(`${g.was} deleted. Its panels are still there`);
+  groupDelete(name) {
+    for (const r of inGroup(app.doc.regionMap, name)) setGroup(app.doc.regionMap, r, '');
+    return actions.mapChanged(`${name} deleted. Its panels are still there`);
   },
   // the car is showing the group being picked, so the map can't go on or off it
   groupBusy() { if (app.lit) ui.say('Finish the group first: Done or Cancel', true); return !!app.lit; },
@@ -1909,10 +1909,20 @@ const actions = {
   },
   openAlong() { const l = actions.selected(); if (l && l.pattern && !l.locked && canChange() && !needTemplate()) { if (app.picking || app.trimming || app.tool !== 'select') actions.setTool('select'); carGrad.open(l.id); } },
   openCarGradient() { const l = actions.selected(); if (l && l.car) carGrad.open(l.id); },
-  // the piece no longer placed on the car (Map › Place a piece)
+  layStep: () => mapTools.layStep(),
+  // Place a part: on to the next one, or back to how this one was when it was picked
+  layDone: () => actions.pickPiece(null),
+  layCancel() {
+    const m = app.doc.regionMap, r = regionById(m, app.piece), changed = JSON.stringify(m.places || []) !== layWas;
+    if (changed) m.places = JSON.parse(layWas);
+    actions.pickPiece(null);
+    if (changed) actions.mapChanged(`${r ? r.name : 'The part'} is back as it was`);
+  },
+  // the part no longer placed on the car
   unplace() {
     const m = app.doc.regionMap, r = m && regionById(m, app.piece);
     if (!r || !dropPlace(m, r.id)) return;
+    layStart(); // Cancel does not bring it back
     actions.mapChanged(`${r.name} no longer placed`);
   },
   snapPlace: () => mapTools.snapPlace(),
@@ -2535,6 +2545,10 @@ const actions = {
       // Fill panel picked again while it is on: the next panel starts a new
       // layer, so the last one is let go of and keeps its colour and finish
       if (id === 'piece' && app.tool === 'piece') { app.sel = null; app.sels = []; app.ftarget = null; app.fmore = []; }
+    }
+    if (id === 'mplace' && !aside) { // a part already placed can be changed at once; else one is picked first
+      if (!placeOf(app.doc.regionMap, app.piece)) app.piece = null;
+      layStart();
     }
     app.tool = id;
     if (id === 'shape') app.shapeMenu = true;
@@ -3989,7 +4003,10 @@ async function boot() {
   mapTools = initMap(app, {
     screenToDoc, docToScreen, requestDraw,
     say: ui.say, refreshChrome: ui.refreshChrome,
-    setTool: actions.setTool, pickPiece: actions.pickPiece, groupEditing, groupDone: actions.groupDone, groupCancel: actions.groupCancel, mapChanged: actions.mapChanged, mapFlip: actions.mapFlip,
+    setTool: actions.setTool, pickPiece: actions.pickPiece, unplace: actions.unplace, layDone: actions.layDone, layCancel: actions.layCancel, groupEditing,
+    // the pointer over the sheet, for a tool that changes it as it goes; null: the usual one
+    pointer: (c) => { cv.classList.toggle('cur', !!c); cv.style.setProperty('--cur', c || 'auto'); },
+    groupDone: actions.groupDone, groupCancel: actions.groupCancel, mapChanged: actions.mapChanged, mapFlip: actions.mapFlip,
     pairPick: actions.pairPick, pairClose: actions.pairClose,
     lines: () => { const L = templateLines(app.doc); return [L.mesh, L.borders].filter(Boolean); }, // the template's lines, those switched on
   });
