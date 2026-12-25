@@ -65,6 +65,8 @@ export function parseRegionMap(data) {
     if (r.rot === 90 || r.rot === 180 || r.rot === 270) out.rot = r.rot;
     if (out.mirror && MIRROR_KINDS.includes(r.mirrorKind)) out.mirrorKind = r.mirrorKind;
     if (r.noPair === true && !out.mirror) out.noPair = true; // checked: it has no twin (see suggestPairs)
+    const group = !r.kind && typeof r.group === 'string' && groupName(r.group);
+    if (group) out.group = group;
     regions.push(out);
   });
   const orphan = regions.find(r => r.mirror && !seen.has(r.mirror));
@@ -328,6 +330,23 @@ export function renameRegion(map, region, name, layers = [], pieces = null) {
   region.id = id;
   region.name = name;
   return region;
+}
+
+// ---------- groups ----------
+// Panels that are painted together (a mirror's shell, arm and triangle, on both
+// sides) carry the same `group`, and Fill panel fills them all at once.
+const groupName = (name) => String(name || '').replace(/\s+/g, ' ').trim().slice(0, MAP_LIMITS.name).trim();
+// every group in the map, in the order they are first met
+export const groupNames = (map) => [...new Set(map.regions.filter(r => !r.kind && r.group).map(r => r.group))];
+// the panels in this one's group, itself included; on its own when it has none
+export const groupOf = (map, region) => (region.group ? map.regions.filter(r => !r.kind && r.group === region.group) : [region]);
+// Put a panel in a group, or in none (an empty name). A group already there is
+// found whatever its capitals → the group's name, or ''
+export function setGroup(map, region, name) {
+  const clean = groupName(name);
+  if (!clean) { delete region.group; return ''; }
+  region.group = groupNames(map).find(g => g.toLowerCase() === clean.toLowerCase()) || clean;
+  return region.group;
 }
 
 // what each mirrorKind looks like, for the panel settings

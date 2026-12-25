@@ -10,7 +10,7 @@
 // from the app is in `env`.
 
 import { placeOf, setPlace, dropPlace } from '../js/pieces.js';
-import { regionOutline, regionById, snapToOutline, edgeLink, swapLinkEnds, twinLink, addTwins, setMirror, setMirrorKind, sameLink, centerLine, cornersAndEdges, linkMatch, linkPoints, endsPastCorners, twinGap, linkMids, midsFit, addMid, moveMid, removeMid, syncTwin, alongLink, MIRROR_KINDS } from '../js/regions.js';
+import { regionOutline, regionById, snapToOutline, edgeLink, swapLinkEnds, twinLink, addTwins, setMirror, setMirrorKind, sameLink, centerLine, cornersAndEdges, linkMatch, linkPoints, endsPastCorners, twinGap, linkMids, midsFit, addMid, moveMid, removeMid, syncTwin, alongLink, renameRegion, cleanName, groupNames, setGroup, MIRROR_KINDS, MAP_LIMITS } from '../js/regions.js';
 
 const REACH = 60;        // a position further than this (px) from the edge it is for is a mistake
 const CORNER_PULL = 4;   // a position this near a corner lands on it, as a click does
@@ -20,7 +20,7 @@ const EVEN = 3;          // left and right further apart than this get a mention
 
 const HELP = {
   'help()': 'This list, and what is open now.',
-  'panels()': 'Every panel: its number, colour on the map, place on the sheet, corners, edges, twin and centreline. panels(13) for one, panels(13, 15) for some.',
+  'panels()': 'Every panel: its number, colour on the map, place on the sheet, corners, edges, twin, centreline and group. panels(13) for one, panels(13, 15) for some.',
   'corners(13)': "Shows a panel's corner and edge numbers on the sheet, zooms to it, and lists spots along its longer edges; corners(13, 15) for two at once, corners() to clear them.",
   'find(13)': 'To look for a panel on the car: it turns pink and every other one grey, on the sheet and in the sim, where the numbers, links and centrelines go too. find(13, 15) shows the second one blue. find() puts the usual colours back: do that before going on.',
   'pair(13, 14)': 'Makes two panels twins, left and right. Links on one side are copied to the other. pair(13, null) unpairs. How they lie is worked out; a third value sets it: flip, flipV, rot180 or same.',
@@ -30,6 +30,9 @@ const HELP = {
   'link(..., ..., { swap: true })': 'The other ends meet. swap(4) does it to link 4 afterwards, and to its twin.',
   'point(4, [x, y], [x, y])': "A middle point on link 4: the spot on its first panel (a) meets the spot on its second (b). For edges whose ends meet but whose middle does not. A spot can be a corner number. Giving a point's b spot again moves it; the other side of the car follows. Across the middle of the car the centreline is a lock by itself. point(4, [x, y], null) removes the one nearest that spot, point(4, null) all of them.",
   'place({ panel: 20, from: [x, y], to: [x, y] }, { panel: 3, from: [x, y], to: [x, y] })': 'Where a loose piece (a wing) sits on a bigger panel: a line along the piece, front to back, and the matching line on the panel. Its twin is placed on the other side too. place(20, null) removes both.',
+  'snap(20)': 'Fits a placed piece to the lines the template draws on the panel under it, as Snap to lines does, and its twin with it. Put it roughly in place first.',
+  "rename(13, 'bonnet')": 'Names a panel: small letters, digits and _. Links, twins, groups and places follow. From then on it goes by that name. rename(\'bonnet\', 13) gives it a number again.',
+  "group('Mirrors', 17, 18)": "Puts panels in a group, so Fill panel fills them all at once. More can be added later the same way. A panel is in one group at most. group(null, 17) takes it out, group('Mirrors') lists one, group() lists them all.",
   'links()': 'Every link: its number, what it joins, the lengths, and its twin. Numbers change when a link is removed.',
   'check()': 'What looks wrong: lengths or shapes that do not match, ends just past a corner, left and right that differ, panels with no link or no twin.',
   'unlink(4)': 'Removes link 4 and its twin.',
@@ -47,7 +50,7 @@ const pointAt = ([x, y]) => ({ x, y });
 const isSpot = (v) => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite);
 class Wrong extends Error {} // said back to whoever ran the command
 
-// app.doc is the livery; env: { colour(i) → { hue, light }, changed(msg), settle(), undo(), save(), show(ids), find(ids), state() }
+// app.doc is the livery; env: { colour(i) → { hue, light }, changed(msg), settle(), undo(), save(), show(ids), find(ids), snap(id) → whether it fitted, state() }
 export function initMapCommands(app, env) {
   const map = () => {
     if (!app.doc.regionMap || !app.doc.template) throw new Wrong("Open a car's blank template first (File › Template)");
@@ -169,6 +172,7 @@ export function initMapCommands(app, env) {
           centreline: cl ? [xy(r.center.a), xy(r.center.b)] : null,
           links: (map().links || []).filter((l) => l.a.region === r.id || l.b.region === r.id).map(numberOf),
           ...(on ? { placedOver: nameOf(on.at.region) } : {}),
+          ...(r.group ? { group: r.group } : {}),
         };
       });
     },
@@ -298,6 +302,43 @@ export function initMapCommands(app, env) {
       const twin = setPlace(m, placed); // one place per piece: placing again moves it
       const len = (s) => Math.round(Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y));
       return done(`${r.name} placed over ${home.name}`, () => ({ panel: numOf(r), placedOver: numOf(home), lengths: [len(placed.piece), len(placed.at)], ...(twin ? { twin: nameOf(twin.piece.region) } : {}) }));
+    },
+
+    async snap(v) {
+      const r = panel(v), at = () => placeOf(map(), r.id);
+      if (!at()) throw new Wrong(`Panel ${numOf(r)} is not placed yet: place() it roughly first`);
+      if (!await env.snap(r.id)) throw new Wrong('No lines near it that fit. Move it closer with place(), or leave it for the user to place by hand');
+      const { at: on } = at();
+      return { ok: true, panel: numOf(r), placedOver: nameOf(on.region), from: xy(on.from), to: xy(on.to), ...await env.settle() };
+    },
+
+    rename(v, name) {
+      const m = map(), r = panel(v), was = numOf(r), t = typeof name === 'string' || Number.isInteger(name) ? cleanName(name) : '';
+      if (!t) throw new Wrong('rename() needs a panel and a name with letters or digits in it');
+      const to = /^\d+$/.test(t) ? `panel_${+t}` : t; // a number alone is what an unnamed panel goes by
+      if (to.length > MAP_LIMITS.name) throw new Wrong(`That name is too long: ${MAP_LIMITS.name} letters at most`);
+      if (panels().some((x) => x !== r && x.name === to)) throw new Wrong(`Another panel is already called ${to}`);
+      const answer = () => ({ panel: numOf(r), was });
+      if (to === r.name) return { ok: true, ...answer() };
+      const before = r.name;
+      renameRegion(m, r, to, app.doc.layers, app.doc.pieces);
+      return done(`${before} is now ${to}`, answer);
+    },
+
+    group(name, ...which) {
+      const m = map(), inIt = (g) => panels().filter((r) => r.group === g).map(numOf);
+      if (name === undefined) return { ok: true, groups: Object.fromEntries(groupNames(m).map((g) => [g, inIt(g)])) };
+      if (name !== null && (typeof name !== 'string' || !name.trim())) throw new Wrong("group() needs the group's name first, then its panels: group('Mirrors', 17, 18)");
+      if (!which.length) {
+        const g = name && groupNames(m).find((x) => x.toLowerCase() === name.trim().toLowerCase());
+        if (!g) throw new Wrong(name === null ? 'group(null, 17) needs the panels to take out' : `There is no group ${name}. group() lists them`);
+        return { ok: true, group: g, panels: inIt(g) };
+      }
+      const rs = which.flat().map(panel); // all of them found before any is changed
+      let g = '';
+      for (const r of rs) g = setGroup(m, r, name);
+      const list = rs.map(numOf);
+      return done(g ? `${list.join(', ')} in ${g}` : `${list.join(', ')} in no group`, () => (g ? { group: g, panels: inIt(g) } : { group: null, takenOut: list }));
     },
 
     links: () => (map().links || []).map(linkSays),

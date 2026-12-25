@@ -553,24 +553,25 @@ export function initMap(app, env) {
     requestDraw();
   }
   // the piece's place changed: its twin's follows
-  function layDone(place, msg) { setPlace(map(), place); env.mapChanged(msg); env.refreshChrome(); }
-  // Fit the picked piece's copy to the lines drawn on the panel under it
-  async function snapPlace() {
+  async function layDone(place, msg) { setPlace(map(), place); const saved = env.mapChanged(msg); env.refreshChrome(); await saved; }
+  // Fit a piece's copy (the picked one's) to the lines drawn on the panel under it → whether any fitted
+  async function snapPlace(id = app.piece) {
     const t = app.doc.template, img = t && await loadImage(t.src); // kept only as its lines (see templateLines)
-    const place = img && t === app.doc.template && map() && placeOf(map(), app.piece), over = place && laidOver(map(), place);
-    if (!over) return;
+    const place = img && t === app.doc.template && map() && placeOf(map(), id), over = place && laidOver(map(), place);
+    if (!over) return false;
     const xs = over.pts.map(q => q.x), ys = over.pts.map(q => q.y), pad = 12 + 0.6 * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
     const x0 = Math.max(0, Math.floor(Math.min(...xs) - pad)), y0 = Math.max(0, Math.floor(Math.min(...ys) - pad));
     const w = Math.min(SIZE, Math.ceil(Math.max(...xs) + pad)) - x0, h = Math.min(SIZE, Math.ceil(Math.max(...ys) + pad)) - y0;
-    if (w < 4 || h < 4) return;
+    if (w < 4 || h < 4) return false;
     const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d', { willReadFrequently: true });
     g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
     g.drawImage(img, -x0, -y0, SIZE, SIZE);
     const px = g.getImageData(0, 0, w, h).data, gray = Uint8Array.from({ length: w * h }, (_, i) => Math.min(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]));
     const to = snapTo(linesNear(gray, w, h, x0, y0), over.pts, over.mid);
-    if (!to) { env.say('No lines near it that fit. Move it closer, or place it by hand'); return; }
+    if (!to) { env.say('No lines near it that fit. Move it closer, or place it by hand'); return false; }
     place.at = shifted(place.at, over.mid, to);
-    layDone(place, 'Snapped to the lines');
+    await layDone(place, 'Snapped to the lines');
+    return true;
   }
 
   function down(e, s) {

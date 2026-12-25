@@ -55,7 +55,7 @@ Where it runs:
 
 `renderPaint` and `renderSpec` in the engine then make the two files iRacing reads: the paint, and the spec map (R metallic, G roughness, B clearcoat).
 
-**The region map** (`js/regions.js`, format `overspray-regions/1`) is what the app knows about the car's sheet: panel outlines found from the template's wire layer, which panel is the twin of which, centrelines, and edge links. A link joins two stretches of edge, matched evenly from end to end; `mids` on each side pin spots in between that meet on the car, and a centreline both panels share pins the middle by itself. Map mode (`next/map.js`) edits it; Fill a panel, Trim, Mirrored, Continue across edges and patterns read it.
+**The region map** (`js/regions.js`, format `overspray-regions/1`) is what the app knows about the car's sheet: panel outlines found from the template's wire layer, which panel is the twin of which, centrelines, and edge links. A link joins two stretches of edge, matched evenly from end to end; `mids` on each side pin spots in between that meet on the car, and a centreline both panels share pins the middle by itself. Panels painted together share a `group` name, kept on each panel, and Fill panel fills them all at once. Map mode (`next/map.js`) edits it; Fill a panel, Trim, Mirrored, Continue across edges and patterns read it.
 
 **The screen** is three modules wired together in `next/app.js`:
 - `app.js` owns the state (`app`), the `actions` object every control calls, drawing, undo, autosave and the live save.

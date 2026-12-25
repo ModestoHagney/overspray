@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => null }) };
 const { placeOf, placeAt, laidOver, shifted, setPlace, dropPlace, placedSets, stripsOf, withPieces, linesNear, snapTo } = await import('../js/pieces.js');
 const { createDoc, createFillLayer, serializeDoc, deserializeDoc } = await import('../js/engine.js');
+const { bounds, joined } = await import('../js/shapes.js');
 const { finishList } = await import('../js/finish.js');
 const { parseRegionMap, setMirror, placeMatrix, renameRegion, regionById } = await import('../js/regions.js');
 
@@ -144,4 +145,17 @@ test('snap lays the outline on the drawn one from a rough start, and says when t
   assert.ok(to && to.off < 1);
   assert.ok(Math.abs(to.dx + 8) < 1 && Math.abs(to.dy - 7) < 1 && Math.abs(to.turn - 0.2) < 0.03 && Math.abs(to.size - 60 / 54) < 0.03, JSON.stringify(to));
   assert.equal(snapTo(linesNear(new Uint8Array(w * h).fill(255), w, h, 350, 300), pts, mid), null);
+});
+
+test('several panels filled as one layer: the part on a placed piece goes over it, trimmed to it', () => {
+  const m = map();
+  setPlace(m, at(m, 'lidA', 200, 100));
+  const lid = regionById(m, 'lidA'), box = (x, y, w, h) => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
+  const both = shape('#00ff00', 0, 0, 10, 10);
+  both.shape = 'path';
+  both.pts = joined([box(0, 1000, 300, 300), box(lid.x, lid.y, lid.w, lid.h)]);
+  const { x, y, w, h } = bounds(both.pts);
+  Object.assign(both, { rx: x, ry: y, rw: w, rh: h });
+  const out = withPieces({ ...createDoc(), regionMap: m, layers: [both] });
+  assert.deepEqual(out.layers.map(l => [l.id, !!l.onPiece, (l.clip || []).length]), [[both.id, false, 0], [both.id, true, 1]]);
 });

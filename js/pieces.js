@@ -8,7 +8,8 @@
 import { createFillLayer, paintBox } from './engine.js';
 import { finishSpec } from './finish.js';
 import { homeOf } from './mirror.js';
-import { MIRROR_KINDS, regionById, regionOutline, growOutline, centerLine, mirrorAcross, mirrorPointKind, guessMirrorKind, placeMatrix, carriedOnto } from './regions.js';
+import { bounds, contains, pieces as partsOf } from './shapes.js';
+import { MIRROR_KINDS, regionById, regionOutline, growOutline, centerLine, mirrorAcross, mirrorPointKind, guessMirrorKind, placeMatrix, carriedOnto, labelPoint } from './regions.js';
 
 const round2 = (q) => ({ x: Math.round(q.x * 100) / 100, y: Math.round(q.y * 100) / 100 });
 const inverse = ({ a, b, c, d, e, f }) => { const k = a * d - b * c; return { a: d / k, b: -b / k, c: -c / k, d: a / k, e: (c * f - d * e) / k, f: (b * e - a * f) / k }; };
@@ -127,9 +128,25 @@ export function withPieces(doc) {
     const b = paintBox(l), px = r.w / 2, py = r.h / 2;
     return b.x > r.x - px && b.y > r.y - py && b.x + b.w < r.x + r.w + px && b.y + b.h < r.y + r.h + py;
   };
+  // Several panels filled as one layer (a group, or clicked one by one), some of
+  // them such pieces: that part of it goes over them too, trimmed to them
+  const partly = (l) => {
+    if (l.pattern || l.car || l.clip || l.type !== 'fill' || !Array.isArray(l.pts)) return null;
+    const parts = partsOf(l.pts);
+    if (parts.length < 2) return null;
+    const boxes = parts.map(([a, b]) => bounds(l.pts.slice(a, b)));
+    const on = [...theirs].map(id => regionById(map, id)).filter(r => {
+      const px = r.w / 2, py = r.h / 2;
+      const near = boxes.filter(b => b.x > r.x - px && b.y > r.y - py && b.x + b.w < r.x + r.w + px && b.y + b.h < r.y + r.h + py);
+      if (!near.length) return false;
+      const q = labelPoint(r); // slow, so only for a piece that has something its size on it
+      return contains(l.pts, q.x, q.y) && near.some(b => q.x > b.x && q.y > b.y && q.x < b.x + b.w && q.y < b.y + b.h);
+    });
+    return on.length ? { ...l, onPiece: true, clip: on.map(outlineOf) } : null;
+  };
   const finish = (l) => { const f = finishSpec(doc, l); return Object.assign(l, { material: f.material, matParams: f.params }); }; // what its colour has everywhere else
   const shapes = coloured.flatMap(([color, ...rs]) => rs.map(r => finish(Object.assign(createFillLayer(color), { id: `piece~${r.id}`, name: r.name, shape: 'path', pts: outlineOf(r), rx: r.x - 3, ry: r.y - 3, rw: r.w + 6, rh: r.h + 6 }))));
-  const under = doc.layers.filter(l => !onPiece(l)), over = doc.layers.filter(onPiece).map(l => ({ ...l, onPiece: true }));
+  const under = doc.layers.filter(l => !onPiece(l)), over = doc.layers.flatMap(l => (onPiece(l) ? { ...l, onPiece: true } : partly(l) || []));
   return { ...doc, layers: [...under, ...shapes, ...over], copies };
 }
 
