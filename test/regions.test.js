@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REGIONS_FORMAT, MAP_LIMITS, mapFit, createRegionMap, parseRegionMap, regionById, regionAt, uniqueRegionId, detectPieces, piecesRegionMap, simplifyOutline, renameRegion, labelPoint, pointInPolygon, snapToOutline, slideAlong, edgeSpan, matchPoint, linkPoints, linkLength, linkDir, twinLink, twinOf, syncTwin, addTwins, nearestIsStretch, setMirrorKind, seamField, carriedOnto, centerLine, mirrorAcross, setMirror, trimShape, growOutline, guessMirrorKind, regionOutline, suggestPairs, edgeAt, edgeSide, edgeLink, swapLinkEnds, linkMids, midsFit, addMid, moveMid, removeMid, slideSide, shiftMid, centreSpot, linkParts, setGroup, groupOf, groupNames, inGroup, togglePick } from '../js/regions.js';
+import { REGIONS_FORMAT, MAP_LIMITS, mapFit, createRegionMap, parseRegionMap, regionById, regionAt, uniqueRegionId, detectPieces, piecesRegionMap, simplifyOutline, renameRegion, labelPoint, pointInPolygon, snapToOutline, slideAlong, edgeSpan, matchPoint, linkPoints, linkLength, linkDir, twinLink, twinOf, syncTwin, addTwins, nearestIsStretch, setMirrorKind, seamField, carriedOnto, centerLine, mirrorAcross, setMirror, trimShape, growOutline, guessMirrorKind, regionOutline, suggestPairs, edgeAt, edgeSide, edgeLink, swapLinkEnds, linkMids, midsFit, addMid, moveMid, removeMid, slideSide, shiftMid, centreSpot, linkParts, setGroup, groupOf, groupNames, inGroup, editGroup, togglePick } from '../js/regions.js';
 
 // Two doors, each the other's twin. Fields in `extra` replace the map's own.
 const rawMap = (extra = {}) => ({
@@ -1049,10 +1049,19 @@ test('a panel\'s group is saved with the map, follows a rename, and takes the sp
   assert.equal(parseRegionMap({ ...m, regions: [{ ...box('a'), group: 5 }] }).regions[0].group, undefined);
 });
 
-test('several panels picked: a click with a key held adds one, or takes it out, and the first stays first', () => {
-  assert.deepEqual(togglePick([], 'a'), ['a']);
+test('a group is picked by clicking panels on and off, and made or changed in one go', () => {
   assert.deepEqual(togglePick(['a'], 'b'), ['a', 'b']);
   assert.deepEqual(togglePick(['a', 'b', 'c'], 'b'), ['a', 'c']);
-  assert.deepEqual(togglePick(['a', 'b'], 'a'), ['b']); // the next one is then the first
-  assert.deepEqual(togglePick(['a'], 'a'), []);
+  const m = { ...createRegionMap('Test'), regions: ['a', 'b', 'c', 'd'].map(id => ({ id, name: id, x: 0, y: 0, w: 10, h: 10 })) };
+  const now = () => Object.fromEntries(groupNames(m).map(g => [g, inGroup(m, g).map(r => r.id).join('')]));
+  assert.match(editGroup(m, null, ' ', ['a']), /name/);
+  assert.match(editGroup(m, null, 'Mirrors', []), /Click the panels/);
+  assert.equal(editGroup(m, null, 'mirrors', ['a', 'b']), null);
+  assert.equal(editGroup(m, null, 'Doors', ['c', 'd']), null);
+  assert.match(editGroup(m, null, 'DOORS', ['a']), /already a group called Doors/);
+  assert.match(editGroup(m, 'mirrors', 'doors', ['a']), /already a group called Doors/);
+  assert.match(editGroup(m, 'mirrors', 'mirrors', []), /delete the group/);
+  assert.deepEqual(now(), { mirrors: 'ab', Doors: 'cd' }); // nothing changed by the ones refused
+  assert.equal(editGroup(m, 'mirrors', 'Mirrors', ['a', 'c']), null); // b out, c over from Doors, a capital
+  assert.deepEqual(now(), { Mirrors: 'ac', Doors: 'd' });
 });
