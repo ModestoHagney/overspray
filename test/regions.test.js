@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REGIONS_FORMAT, MAP_LIMITS, mapFit, createRegionMap, parseRegionMap, regionById, regionAt, uniqueRegionId, detectPieces, piecesRegionMap, simplifyOutline, renameRegion, labelPoint, pointInPolygon, snapToOutline, slideAlong, edgeSpan, matchPoint, linkPoints, linkLength, linkDir, twinLink, twinOf, syncTwin, addTwins, nearestIsStretch, setMirrorKind, seamField, carriedOnto, centerLine, mirrorAcross, setMirror, trimShape, growOutline, guessMirrorKind, regionOutline, suggestPairs, edgeAt, edgeSide, edgeLink, swapLinkEnds, linkMids, midsFit, addMid, moveMid, removeMid, slideSide, shiftMid, centreSpot } from '../js/regions.js';
+import { REGIONS_FORMAT, MAP_LIMITS, mapFit, createRegionMap, parseRegionMap, regionById, regionAt, uniqueRegionId, detectPieces, piecesRegionMap, simplifyOutline, renameRegion, labelPoint, pointInPolygon, snapToOutline, slideAlong, edgeSpan, matchPoint, linkPoints, linkLength, linkDir, twinLink, twinOf, syncTwin, addTwins, nearestIsStretch, setMirrorKind, seamField, carriedOnto, centerLine, mirrorAcross, setMirror, trimShape, growOutline, guessMirrorKind, regionOutline, suggestPairs, edgeAt, edgeSide, edgeLink, swapLinkEnds, linkMids, midsFit, addMid, moveMid, removeMid, slideSide, shiftMid, centreSpot, linkParts } from '../js/regions.js';
 
 // Two doors, each the other's twin. Fields in `extra` replace the map's own.
 const rawMap = (extra = {}) => ({
@@ -961,4 +961,13 @@ test('what is carried over a link meets at its middle points', () => {
   moveMid(map, l, 'a', addMid(map, l, 0.25), 125, 200);
   const f = seamField(map, l, 'a');
   for (const [b, a] of [[1100, 125], [1050, 62.5], [1250, 262.5]]) { const q = f.back({ x: b, y: 0 }); assert.ok(Math.hypot(q.x - a, q.y - 200) < 3, `${b}: ${JSON.stringify(q)}`); }
+});
+
+test('linkParts cuts both sides at the same spots of the join, whichever way a middle point stretches them', () => {
+  const map = midSheet(), [l] = map.links;
+  moveMid(map, l, 'a', addMid(map, l, 0.5), 240, 200);
+  const cuts = (side) => { const p = linkParts(map, l, side, 4); return [...p.map(q => q[0]), p[3].at(-1)].map(q => Math.round(q.x)); };
+  assert.deepEqual(cuts('a'), [0, 120, 240, 320, 400]);
+  assert.deepEqual(cuts('b'), [1000, 1100, 1200, 1300, 1400]);
+  assert.deepEqual(linkParts(map, l, 'a', 4, Infinity).map(p => p.length), [2, 2, 2, 2]);
 });

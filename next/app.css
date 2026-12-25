@@ -320,6 +320,10 @@ button.link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1p
 .switch input:checked { background: var(--accent); }
 .switch input:checked::after { left: 16px; }
 .switch input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.maptable { display: grid; grid-template-columns: 1fr auto auto; align-items: center; column-gap: 10px; margin-right: 8px; }
+.maptable .col { padding-top: 8px; color: var(--muted); font-size: 12px; text-align: center; }
+.maptable .name { padding-left: 6px; }
+.maptable .switch { min-height: 28px; margin: 0; padding: 0 4px; border: 0; }
 .switch:has(input:disabled) { opacity: .45; cursor: default; }
 .row .tags { display: flex; gap: 5px; color: var(--muted); font-size: 12px; flex: none; }
 .row .tags i { font-style: normal; }

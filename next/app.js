@@ -1810,7 +1810,7 @@ const actions = {
     actions.mapChanged(`${r.name} no longer placed`);
   },
   toggleMapShow(k) { app.mapShow[k] = !app.mapShow[k]; requestDraw(); ui.refresh(); },
-  // the guide on the car: C or View › Map on car puts it on with the parts last
+  // the guide on the car: C or View › In sim › Map puts it on with the parts last
   // ticked (all, if none were) or takes it off
   toggleGuide: () => guideTurn(async () => {
     if (!app.doc.regionMap) { ui.say(NEEDS_TEMPLATE, true); return; }
@@ -1818,7 +1818,7 @@ const actions = {
     if (on && !s.carColours && !s.carLinks && !s.carCentres) s.carColours = s.carLinks = s.carCentres = true;
     await actions.carGuide(on);
   }),
-  // one part of the map on the car (View › … on car, 1 2 3); the guide is on while any of them is
+  // one part of the map on the car (the Map tab's Sim switches, 1 2 3); the guide is on while any of them is
   toggleCarPart: (k) => guideTurn(async () => {
     if (!app.doc.regionMap) { ui.say(NEEDS_TEMPLATE, true); return; }
     const s = app.mapShow;
@@ -3601,7 +3601,7 @@ window.addEventListener('keydown', (e) => {
   if (mod && k === 'y') { e.preventDefault(); redo(); return; }
   if (mod && k === 's') { e.preventDefault(); app.workshop ? endShape(true) : actions.save(); return; }
   if (!mod && k === 'c' && !app.workshop) { actions.toggleGuide(); return; } // in every mode: the map on the car
-  if (!mod && !app.workshop && ['1', '2', '3'].includes(k)) { actions.toggleCarPart(['carColours', 'carLinks', 'carCentres'][k - 1]); return; } // View › … on car
+  if (!mod && !app.workshop && ['1', '2', '3'].includes(k)) { actions.toggleCarPart(['carColours', 'carLinks', 'carCentres'][k - 1]); return; } // the Map tab's Sim switches
   if (app.workshop && !mod && (k === 'f' || k === '+' || k === '=' || k === '-' || k === 'g' || k === 't' || k === 'h')) return; // its view is held still, and it has no panels or text
   if (app.mode === 'map') { // the layer keys below belong to Paint
     if (mod) return;

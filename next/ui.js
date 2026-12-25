@@ -244,11 +244,8 @@ export function initUI(app, actions, version) {
         ...actions.kitSetNames().map((n, i) => [esc(n), '', 'kitSet:' + i, { tick: app.show.kitDecals && actions.kitSetOn() === i, needs: 1, tip: i ? 'Decals the template keeps hidden, for another series. Only a view: never painted' : 'The decals the template shows. Only a view: never painted' }]),
       ] }],
       ['Number and sponsor boxes', '', 'show:kitBoxes', { tick: app.show.kitBoxes, needs: 1, off: !actions.hasBoxes(), tip: 'Shows where the template says the number and sponsor decals go' }], 0,
-      ['On car', '', '', { sub: [
-        ['Map', 'C', 'toggleGuide', { tick: actions.guideOn(), needs: 1, tip: 'Paints the panel colours, linked edges and centrelines onto the car. ' + SIM_TIP }],
-        ['Panel colours', '1', 'carPart:carColours', { tick: actions.carOn('carColours'), needs: 1, tip: 'Paints each panel\'s colour and name onto the car, so you can see which panel is which in the sim. ' + SIM_TIP }],
-        ['Linked edges', '2', 'carPart:carLinks', { tick: actions.carOn('carLinks'), needs: 1, tip: 'Paints the linked edges onto the car, so you can check they meet in the sim. ' + SIM_TIP }],
-        ['Centrelines', '3', 'carPart:carCentres', { tick: actions.carOn('carCentres'), needs: 1, tip: 'Paints the centrelines onto the car, so you can check them in the sim. ' + SIM_TIP }], 0,
+      ['In sim', '', '', { sub: [
+        ['Map', 'C', 'toggleGuide', { tick: actions.guideOn(), needs: 1, tip: 'Paints the map onto the car. Pick which parts on the Map tab, under Sim. ' + SIM_TIP }],
         ['Exclusion zone', '', 'toggleZoneOnCar', { tick: actions.zoneOnCar(), needs: 1, tip: 'Paints the exclusion zone onto the car, so you can see it in the sim. ' + SIM_TIP }],
         ['Kit decals', '', 'toggleKitOnCar', { tick: actions.kitOnCar('decals'), needs: 1, off: !actions.kitSets(), tip: `Paints the kit decals on show onto the car, so you can see them in the sim. ${SIM_TIP}` }],
         ['Number and sponsor boxes', '', 'toggleBoxesOnCar', { tick: actions.kitOnCar('boxes'), needs: 1, off: !actions.hasBoxes(), tip: `Paints the number and sponsor boxes onto the car, so you can see them in the sim. ${SIM_TIP}` }],
@@ -277,6 +274,8 @@ export function initUI(app, actions, version) {
   // ---------- the strip, modes, hint ----------
   function drawChrome() {
     drawMenus();
+    const why = $('m-carnote'); // Live came on, went off or paused: only this line of the Map panel follows
+    if (why) { why.textContent = carNote(); why.hidden = !why.textContent; }
     const nm = $('doc-name');
     nm.hidden = !app.projectId;
     if (document.activeElement !== nm) nm.value = app.doc.name || '';
@@ -775,6 +774,8 @@ export function initUI(app, actions, version) {
     document.body.classList.toggle('reviewlist', !open);
     if (!open) $('empty').innerHTML = `<div class="reviews"><h3>Map a car</h3><div class="note">Nothing painted here is kept: only the map, in your maps folder.</div>${mapsHtml()}<div class="acts"><button class="btn main" data-act="pickTemplate">Open blank template…</button></div></div>`;
   }
+  // why the map is not reaching the car though it is switched on there
+  const carNote = () => (!actions.guideOn() || (app.live && !app.liveBad) ? '' : app.live ? 'Live is paused, so the car does not have the map. Click Live to reconnect.' : 'Live is off, so the car does not have the map. Click Live at the top.');
   function pieceHtml() {
     const m = app.doc.regionMap, list = pieces(m);
     if (!list.length) return '<div class="note">Open a blank template to get a map</div>' + libraryHtml();
@@ -789,10 +790,13 @@ export function initUI(app, actions, version) {
         })() +
         `<div class="acts"><button class="btn" data-act="centreStart" title="Two matching corners, one each side"${r.center ? ' disabled' : ''}>Set centreline</button><button class="btn" data-act="centreRemove"${r.center ? '' : ' disabled'}>Remove centreline</button></div>`;
     return top + '<hr class="rule">' +
-      '<div class="sub">On the sheet</div>' +
-      `<label class="switch" title="Each panel in its own colour, with its name, so you can tell them apart">Panel colours<input id="m-colours" type="checkbox"${app.mapShow.colours ? ' checked' : ''}></label>` +
-      `<label class="switch" title="Linked edges in their colours (always shown while Link edges is in use)">Linked edges<input id="m-links" type="checkbox"${app.mapShow.links ? ' checked' : ''}></label>` +
-      `<label class="switch" title="Centrelines, dashed yellow (always shown while Set centreline is in use)">Centrelines<input id="m-centres" type="checkbox"${app.mapShow.centres ? ' checked' : ''}></label>` +
+      `<div class="maptable"><span class="sub">Show the map</span><span class="col" title="The sheet on this screen">Sheet</span><span class="col" title="The car in iRacing. C turns it all on or off">Sim</span>` +
+      [['Panel colours', 'colours', 'carColours', '1', 'Each panel in its own colour, with its name, so you can tell them apart', ''],
+        ['Linked edges', 'links', 'carLinks', '2', 'Linked edges in their colours', ' (always shown while Link edges is in use)'],
+        ['Centrelines', 'centres', 'carCentres', '3', 'Centrelines, dashed yellow', ' (always shown while Set centreline is in use)']].map(([name, k, car, key, tip, sheet]) =>
+        `<span class="name">${name}</span><label class="switch" title="${tip}, on the sheet${sheet}"><input id="m-${k}" type="checkbox" aria-label="${name} on the sheet"${app.mapShow[k] ? ' checked' : ''}></label>` +
+        `<label class="switch" title="${tip}, on the car (${key}). ${SIM_TIP}"><input id="m-${car}" type="checkbox" aria-label="${name} in the sim"${actions.carOn(car) ? ' checked' : ''}></label>`).join('') + '</div>' +
+      `<div id="m-carnote" class="note"${carNote() ? '' : ' hidden'}>${carNote()}</div>` +
       '<div class="acts"><button class="btn" data-act="pickMapFile" title="A map saved as a file">Load map…</button><button class="btn" data-act="saveMap" title="Download this map as a file">Save map…</button></div>' +
       '<hr class="rule">' + (app.mapperPage ? mapsHtml() + '<hr class="rule">' : '') + libraryHtml();
   }
@@ -1101,6 +1105,7 @@ export function initUI(app, actions, version) {
     if (id === 'm-colours') return actions.toggleMapShow('colours');
     if (id === 'm-links') return actions.toggleMapShow('links');
     if (id === 'm-centres') return actions.toggleMapShow('centres');
+    if (['m-carColours', 'm-carLinks', 'm-carCentres'].includes(id)) return actions.toggleCarPart(id.slice(2));
     const layer = app.doc.layers.find((x) => x.id === app.sel);
     if (e.target.id === 'f-name' && layer && e.target.value.trim()) { layer.name = e.target.value.trim(); actions.change(); }
   });
@@ -1575,7 +1580,7 @@ export function initUI(app, actions, version) {
     ]],
     ['View', [
       ['Pan', ['Space', 'Drag'], ['Middle-drag']], ['Zoom', ['Scroll']], ['Zoom in', ['+']], ['Zoom out', ['−']], ['Fit to screen', ['F']],
-      ['Map on car', ['C']], ['Panel colours on car', ['1']], ['Linked edges on car', ['2']], ['Centrelines on car', ['3']],
+      ['Map in sim', ['C']], ['Panel colours in sim', ['1']], ['Linked edges in sim', ['2']], ['Centrelines in sim', ['3']],
     ]],
     ['Selection', [
       ['Select all', ['Ctrl', 'A']], ['Deselect', ['Esc']], ['Add to selection', ['Ctrl', 'Click'], ['Shift', 'Click']], ['Select a range in Layers', ['Shift', 'Click']], ['Select one layer of a group', ['Double-click']], ['Marquee select', ['Drag']],
@@ -1642,7 +1647,6 @@ export function initUI(app, actions, version) {
     if (!act) return;
     if (act.startsWith('show:')) { const k = act.slice(5); app.show[k] = !app.show[k]; actions.redraw(); actions.saveView(); return; } // a view choice: nothing in the livery changes
     if (act.startsWith('theme:')) return actions.setTheme(act.slice(6));
-    if (act.startsWith('carPart:')) return actions.toggleCarPart(act.slice(8));
     if (act.startsWith('kitSet:')) return actions.showKitSet(+act.slice(7));
     if (act.startsWith('tour:')) return actions.tour(act.slice(5));
     if (act === 'shortcuts') return shortcuts();
