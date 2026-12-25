@@ -77,6 +77,18 @@ export async function paintsDir(doc, { requestIfNeeded = false } = {}) {
   return root.getDirectoryHandle(doc.car).catch(() => null); // folder gone, or permission pending
 }
 
+// Another tab, iRacing or Trading Paints at the same file makes Chrome refuse it
+// for a moment: a save by hand waits and tries again. Live has tries of its own (see liveTick).
+const BUSY = ['InvalidStateError', 'NoModificationAllowedError', 'NotReadableError'];
+export async function whenFree(run, tries = 5, wait = 400) {
+  for (let k = 0; ; k++) {
+    try { return await run(); } catch (err) {
+      if (!BUSY.includes(err && err.name) || k >= tries) throw err;
+      await new Promise(done => setTimeout(done, wait));
+    }
+  }
+}
+
 // Snapshot whatever is in the folder already (e.g. a Trading Paints livery)
 // into overspray-backup/ — only if no snapshot exists yet, so repeated saves
 // never overwrite the true original.
@@ -170,7 +182,7 @@ async function writeLivery(doc, custid, { quiet = false, paint: made = null, spe
     const handle = await paintsDir(doc, { requestIfNeeded: !quiet });
     if (!handle) return { ok: false, error: 'No iRacing paints folder linked, its permission was lost, or the car\'s folder is not in it.' };
     const [paintName, specName] = paintFilenames(doc, custid);
-    const backed = await backupOriginals(handle, [paintName, specName]);
+    const tries = quiet ? 0 : 5, backed = await whenFree(() => backupOriginals(handle, [paintName, specName]), tries);
     const outside = []; // the files something else changed since the last write
     const put = async (name, blob) => {
       const key = (doc.car || '') + '/' + name, was = written.get(key), sum = await sumOf(blob);
@@ -178,7 +190,7 @@ async function writeLivery(doc, custid, { quiet = false, paint: made = null, spe
       const moved = !!was && (!now || now.lastModified !== was.at);
       if (moved) outside.push(name);
       if (quiet && was && !moved && was.sum === sum) return; // Live: the car has it already
-      await persist.writeFileToFolder(handle, name, blob);
+      await whenFree(() => persist.writeFileToFolder(handle, name, blob), tries);
       const after = await persist.readFileFromFolder(handle, name);
       written.set(key, { sum, at: after ? after.lastModified : 0 });
     };
@@ -194,6 +206,7 @@ async function writeLivery(doc, custid, { quiet = false, paint: made = null, spe
     }
     return { ok: true, paintName, specName, backed, outside };
   } catch (err) {
+    if (BUSY.includes(err.name)) return { ok: false, error: 'The paint file is being used by something else. Close other Overspray tabs, then try again.' };
     return { ok: false, error: err.message || 'Could not write to the folder.' };
   }
 }

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 globalThis.document = {
   createElement: () => ({ width: 0, height: 0, getContext: () => null }),
 };
-const { paintFilenames, validCustid, matchCar, backupOriginals, nextLivePart, templateTarget, keepPaint, putPaintBack } = await import('../js/iracing.js');
+const { paintFilenames, validCustid, matchCar, backupOriginals, nextLivePart, templateTarget, keepPaint, putPaintBack, whenFree } = await import('../js/iracing.js');
 
 test('paintFilenames: car paint and its spec map', () => {
   assert.deepEqual(paintFilenames({ target: 'car', customNumber: false }, '123456'), ['car_123456.tga', 'car_spec_123456.tga']);
@@ -116,4 +116,15 @@ test('a file changed since the review, or never written by it, is left alone', a
 
 test('a file that is there but cannot be read stops the review from starting, and is not taken for missing', async () => {
   await assert.rejects(keepPaint(folder({ 'car_1.tga': 'locked' }), ['car_1.tga']), /locked/);
+});
+
+test('a busy file is tried again, up to a limit; any other error is not', async () => {
+  const failing = (times, name) => { let n = 0; return { run: async () => { n++; if (n <= times) throw Object.assign(new Error('x'), { name }); return n; }, tries: () => n }; };
+  assert.equal(await whenFree(failing(3, 'InvalidStateError').run, 5, 1), 4);
+  const stuck = failing(99, 'InvalidStateError');
+  await assert.rejects(whenFree(stuck.run, 5, 1), { name: 'InvalidStateError' });
+  assert.equal(stuck.tries(), 6);
+  const other = failing(1, 'QuotaExceededError');
+  await assert.rejects(whenFree(other.run, 5, 1), { name: 'QuotaExceededError' });
+  assert.equal(other.tries(), 1);
 });
