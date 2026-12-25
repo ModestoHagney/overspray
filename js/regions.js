@@ -794,6 +794,14 @@ export function linkPoints(map, link, side, t0 = 0, t1 = 1, step = 6) {
   return out;
 }
 
+// One side of a link in `n` even parts of the join, for drawing its colours:
+// [[points of part 1], [points of part 2], …], each starting where the last ends
+export function linkParts(map, link, side, n, step = 6) {
+  const st = linkStretch(map, link, side);
+  if (!st) return [];
+  const m = Math.max(1, Math.ceil(st.len / n / step));
+  return Array.from({ length: n }, (_, k) => Array.from({ length: m + 1 }, (_, i) => spotAt(st, (k + i / m) / n)));
+}
 // length in px of the longer side of a link
 export function linkLength(map, link) {
   const a = linkStretch(map, link, 'a'), b = linkStretch(map, link, 'b');
