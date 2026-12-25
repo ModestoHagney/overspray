@@ -495,6 +495,17 @@ export function nearestIsStretch(outline, stretch, reach) {
   };
 }
 
+// What a panel's label says: only its number while it has the name it was found
+// with (panel_13), as that can be drawn bigger, or the name it was given.
+// line: it would read as another number upside down (6 and 9, 68 and 89), and a
+// panel can lie any way up on the car, so it is underlined.
+export function panelLabel(name) {
+  const n = (/^panel_(\d+)$/.exec(name) || [])[1];
+  if (!n) return { text: name, number: false, line: false };
+  const over = [...n].reverse().map(d => ({ 0: '0', 1: '1', 6: '9', 8: '8', 9: '6' })[d]);
+  return { text: n, number: true, line: !over.includes(undefined) && over[0] !== '0' && over.join('') !== n };
+}
+
 // A point well inside the region to hang a label on, and how much room it has
 // there (px to the nearest edge). Points inside any `avoid` region are skipped,
 // so a label keeps clear of smaller regions sitting on top of this one.
