@@ -53,6 +53,8 @@ const I = { // 20x20 line icons
   dock: '<rect x="3" y="4" width="14" height="12" rx="1.5"/><path d="M12 4v12"/>',
   fold: '<path d="m5 8 5 5 5-5"/>',
   close: '<path d="m5 5 10 10M15 5 5 15"/>',
+  carbon: '<rect x="3" y="3" width="14" height="14" rx="2"/><path d="M3 10l7-7M3 17 17 3M10 17l7-7"/>',
+  sparkle: '<path d="M8 4.5 9.6 9.4 14.5 11 9.6 12.6 8 17.5 6.4 12.6 1.5 11 6.4 9.4zM15.5 2v5M13 4.5h5"/>',
   reset: '<path d="M4.5 10a5.5 5.5 0 1 0 1.8-4.1"/><path d="M4 3.5v3.4h3.4"/>',
   // an open hand
   hand: '<path d="M7.2 10.5V5.2a1.15 1.15 0 0 1 2.3 0V9.4m0-.4V3.9a1.15 1.15 0 0 1 2.3 0V9m0 .2V4.9a1.15 1.15 0 0 1 2.3 0v5m0-1.6a1.15 1.15 0 0 1 2.3 0v3.9c0 3-1.9 4.8-4.8 4.8h-.9c-1.9 0-3-.8-4.1-2.5l-2.2-3.4a1.15 1.15 0 0 1 1.9-1.3l.9 1.2"/>',
@@ -522,7 +524,7 @@ export function initUI(app, actions, version) {
       `<label class="switch" title="Specks that catch the light, over whatever paint and finish it has">Sparkle<input id="pt-sparkle" type="checkbox"${f.sparkle ? ' checked' : ''}></label>` +
       (f.carbon || f.sparkle ? `<div class="acts"><button class="btn full" data-act="partSettings" title="Its size, strength and the rest, on the Spec tab">${f.carbon ? 'Carbon' : 'Sparkle'} settings</button></div>` : '');
   }
-  const paintOverHtml = (l) => `<label class="switch" title="Off: it looks fitted after the car was painted, and nothing running across the panel covers it. On: what is above Parts in the Layers list goes over it. A logo put on the part itself always shows.">Paint goes over it<input id="f-paintover" type="checkbox"${l.paintOver ? ' checked' : ''}></label>`;
+  const paintOverHtml = (l) => `<label class="switch" title="Off: it looks fitted after the car was painted, and nothing running across the panel covers it. On: what is above Parts in the Layers list goes over it. A logo put on the part itself always shows.">Livery on top<input id="f-paintover" type="checkbox"${l.paintOver ? ' checked' : ''}></label>`;
   function propsHtml() {
     if (app.sel === 'base') return colourHead('<span class="pname">Base coat</span>');
     if (actions.swatchAt(app.sel)) { // Car extras: the pit box, colour squares, pitboard and name plate, one at a time
@@ -642,13 +644,15 @@ export function initUI(app, actions, version) {
       const on = t && [t, ...app.fmore].some((x) => x.kind === f.kind && (f.kind === 'colour' ? x.colour === f.colour : x.id === f.id));
       const layer = f.kind === 'colour' ? null : app.doc.layers.find((l) => l.id === f.id);
       const sw = f.kind === 'colour' ? `background:${esc(f.colour)}` : f.kind === 'area' ? 'background:var(--accent-soft);border-style:dashed' : swatch(layer);
-      const what = f.kind === 'colour' ? finishLabel(f.material, f.params) : `${esc(f.name)} · ${finishLabel(f.material, f.params, f.under === true)}`;
+      // one that only adds carbon or sparkle to the paint under it: its name, and a sign for which
+      const only = f.under === true && readFinish(f.material, f.params);
+      const what = only ? esc(f.name) : f.kind === 'colour' ? finishLabel(f.material, f.params) : `${esc(f.name)} · ${finishLabel(f.material, f.params, f.under === true)}`;
       // already the default: nothing to put back
       const plain = f.material === 'gloss' && !f.params;
-      const reset = plain ? '' : `<button class="eye" data-findef="${f.kind}:${esc(key)}" title="Back to Gloss, the default" aria-label="Reset this finish to Gloss">${svg('reset')}</button>`;
+      const reset = plain || only ? '' : `<button class="eye" data-findef="${f.kind}:${esc(key)}" title="Back to Gloss, the default" aria-label="Reset this finish to Gloss">${svg('reset')}</button>`;
       // only what is in the shine alone: deleting a painted layer from here would take its paint too
       const del = f.kind === 'area' ? `<button class="rowx" data-del="${esc(key)}" title="Delete" aria-label="Delete ${esc(f.name)}">${svg('close')}</button>` : '';
-      return `<div class="row${on ? ' sel' : ''}" data-fin="${f.kind}:${esc(key)}"><span class="sw" style="${sw}"></span><span class="name">${what}</span>${del}${reset}</div>`;
+      return `<div class="row${on ? ' sel' : ''}" data-fin="${f.kind}:${esc(key)}"${only ? ` title="${finishLabel(f.material, f.params, true)}"` : ''}><span class="sw" style="${sw}"></span><span class="name">${what}</span>${only && (only.carbon || only.sparkle) ? `<span class="tags"><i>${svg(only.carbon ? 'carbon' : 'sparkle')}</i></span>` : ''}${del}${reset}</div>`;
     });
     return rows.join('');
   }
