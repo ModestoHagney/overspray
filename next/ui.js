@@ -8,7 +8,7 @@ import { PATTERNS, PATTERN_LIMITS, patternKind } from '../js/patterns.js';
 import { placedSets } from '../js/pieces.js';
 import { CARBON_SIZE, TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops, strayExtras, mostBend } from '../js/engine.js';
 import { FINISHES, finishName, finishLabel, finishList, layerColour, isArea, readFinish, presetOf } from '../js/finish.js';
-import { MIRROR_NAMES } from '../js/regions.js';
+import { MIRROR_NAMES, groupNames, groupOf, panelLabel } from '../js/regions.js';
 import { renderTile } from './preview.js';
 import { initPicker, esc } from './picker.js';
 import { carCss } from './cargrad.js';
@@ -99,7 +99,7 @@ const TOOLS = [
   ['stamp', 'Stamp (S)'],
   ['text', 'Text (T)'],
   ['image', 'Library'],
-  ['piece', 'Fill panel (G). Panels you click share a layer. Pick it again for a new one'],
+  ['piece', 'Fill panel (G). Panels you click share a layer. A group fills together. Pick it again for a new one'],
   ['cargrad', 'Car gradient'],
   ['extras', 'Car extras: pit box, colour squares, pitboard'],
 ];
@@ -796,6 +796,8 @@ export function initUI(app, actions, version) {
       : field('Name', `<input id="m-name" type="text" value="${esc(r.name)}">`) +
         field('Twin', `<select id="m-pair">${opt('', 'None', !r.mirror)}${list.filter((x) => x !== r).map((x) => opt(x.id, x.name, x.id === r.mirror)).join('')}</select>`) +
         (r.mirror ? field('Flip', `<select id="m-flip" title="How the twin lies on the sheet compared with this panel">${Object.entries(MIRROR_NAMES).map(([k, v]) => opt(k, v, k === (r.mirrorKind || 'flip'))).join('')}</select>`) : '') +
+        field('Group', `<input id="m-group" type="text" list="m-groups" placeholder="None" title="Panels in the same group are filled together. Type a new name or one already used; empty for none" value="${esc(r.group || '')}"><datalist id="m-groups">${groupNames(m).map((g) => `<option value="${esc(g)}"></option>`).join('')}</datalist>`) +
+        (r.group && groupOf(m, r).length > 1 ? `<div class="note">With ${esc(groupOf(m, r).filter((x) => x !== r).map((x) => panelLabel(x.name).text).join(', '))}</div>` : '') +
         (() => { // a loose piece placed where it sits on the car
           const pl = (m.places || []).find((x) => x.piece.region === r.id), on = pl && list.find((x) => x.id === pl.at.region);
           return !pl ? '' : field('Placed over', `<span>${esc(on ? on.name : '')}</span>`) + '<div class="acts"><button class="btn" data-act="unplace" title="It stops showing what is painted at its spot on the car">Remove place</button><button class="btn" data-act="snapPlace" title="Fit its outline to the lines drawn on the panel. Put it roughly in place first">Snap to lines</button></div>';
@@ -1115,6 +1117,7 @@ export function initUI(app, actions, version) {
     if (id === 'f-blend') { actions.setProp('blend', e.target.value || null); return; }
     if (id === 'f-cname') return actions.nameColour(e.target.value);
     if (id === 'm-name') return actions.mapRename(e.target.value.trim());
+    if (id === 'm-group') return actions.mapGroup(e.target.value);
     if (id === 'm-pair') return actions.mapPair(e.target.value);
     if (id === 'm-flip') return actions.mapFlip(e.target.value);
     if (id === 'm-colours') return actions.toggleMapShow('colours');

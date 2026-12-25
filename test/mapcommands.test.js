@@ -16,15 +16,15 @@ const car = () => ({ ...createRegionMap('Test'), regions: [
 ], links: [] });
 
 function setUp({ template = {}, save = { saved: 'Test.json' } } = {}) {
-  const app = { doc: { template, regionMap: car() } }, steps = [JSON.stringify(app.doc.regionMap)], shown = [], found = [];
+  const app = { doc: { template, regionMap: car() } }, steps = [JSON.stringify(app.doc.regionMap)], shown = [], found = [], snapped = [];
   const env = {
     colour: (i) => ({ hue: (i * 137.5) % 360, light: i % 2 === 1 }),
     changed: async () => { steps.push(JSON.stringify(app.doc.regionMap)); },
     settle: async () => save, save: async () => save,
     undo: async () => { if (steps.length < 2) return false; steps.pop(); app.doc.regionMap = JSON.parse(steps.at(-1)); return true; },
-    show: (ids) => shown.push(ids), find: async (ids) => { found.push(ids); }, state: () => ({ car: 'Test', live: true }),
+    show: (ids) => shown.push(ids), find: async (ids) => { found.push(ids); }, snap: async (id) => { snapped.push(id); return id !== 'piece_1'; }, state: () => ({ car: 'Test', live: true }),
   };
-  return { app, o: initMapCommands(app, env), steps, shown, found, map: () => app.doc.regionMap };
+  return { app, o: initMapCommands(app, env), steps, shown, found, snapped, map: () => app.doc.regionMap };
 }
 
 test('corners and edges are numbered round the outline, each edge from its corner to the next', () => {
@@ -250,4 +250,42 @@ test('point: pins two spots, moves and removes them, on the twin too, and says w
   assert.equal((await o.point(1, null)).points, undefined);
   assert.equal(map().links[1].a.mids, undefined);
   assert.match((await o.point(1, null)).error, /no middle points/);
+});
+
+test('rename names a panel, keeps its links, and refuses a name in use', async () => {
+  const { o, map } = setUp();
+  await o.link([1, 1], [2, 3]);
+  assert.deepEqual(await o.rename(2, 'Left Wing'), { ok: true, panel: 'left_wing', was: 2, saved: 'Test.json' });
+  assert.ok((await o.links())[0].b.panel === 'left_wing' || (await o.links())[0].a.panel === 'left_wing');
+  assert.match((await o.rename(3, 'left wing')).error, /already called left_wing/);
+  assert.match((await o.rename(3, '!!')).error, /needs a panel and a name/);
+  assert.match((await o.rename(3)).error, /needs a panel and a name/);
+  assert.equal((await o.rename('left_wing', 2)).panel, 2);
+  assert.ok(map().regions.some(r => r.name === 'panel_2'));
+});
+
+test('group puts panels in a group, lists it, and takes them out', async () => {
+  const { o, map } = setUp();
+  assert.deepEqual((await o.group('Mirrors', 2, 3)).panels, [2, 3]);
+  assert.deepEqual((await o.group('mirrors', 6)).panels, [2, 3, 6]); // the same one, whatever its capitals
+  assert.deepEqual((await o.group()).groups, { Mirrors: [2, 3, 6] });
+  assert.equal((await o.panels(6))[0].group, 'Mirrors');
+  assert.match((await o.group('Doors', 4, 99)).error, /no panel 99/);
+  assert.equal(map().regions.find(r => r.name === 'panel_4').group, undefined); // none of it is done
+  await o.rename(6, 'tip');
+  assert.deepEqual((await o.group('Mirrors')).panels, [2, 3, 'tip']);
+  assert.deepEqual((await o.group(null, 2, 3, 'tip')).takenOut, [2, 3, 'tip']);
+  assert.deepEqual((await o.group()).groups, {});
+  assert.match((await o.group(17, 18)).error, /name first/);
+  assert.match((await o.group('Nope')).error, /no group Nope/);
+});
+
+test('snap needs a placed piece, and says when nothing fits', async () => {
+  const { o, snapped } = setUp();
+  assert.match((await o.snap(6)).error, /not placed yet/);
+  await o.place({ panel: 6, from: [1500, 500], to: [1560, 500] }, { panel: 4, from: [900, 150], to: [960, 150] });
+  assert.deepEqual(await o.snap(6), { ok: true, panel: 6, placedOver: 4, from: [900, 150], to: [960, 150], saved: 'Test.json' });
+  await o.place({ panel: 1, from: [400, 500], to: [600, 500] }, { panel: 4, from: [900, 150], to: [960, 150] });
+  assert.match((await o.snap(1)).error, /No lines near it/);
+  assert.deepEqual(snapped, ['piece_6', 'piece_1']);
 });

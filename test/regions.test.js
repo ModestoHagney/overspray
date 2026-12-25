@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REGIONS_FORMAT, MAP_LIMITS, mapFit, createRegionMap, parseRegionMap, regionById, regionAt, uniqueRegionId, detectPieces, piecesRegionMap, simplifyOutline, renameRegion, labelPoint, pointInPolygon, snapToOutline, slideAlong, edgeSpan, matchPoint, linkPoints, linkLength, linkDir, twinLink, twinOf, syncTwin, addTwins, nearestIsStretch, setMirrorKind, seamField, carriedOnto, centerLine, mirrorAcross, setMirror, trimShape, growOutline, guessMirrorKind, regionOutline, suggestPairs, edgeAt, edgeSide, edgeLink, swapLinkEnds, linkMids, midsFit, addMid, moveMid, removeMid, slideSide, shiftMid, centreSpot, linkParts } from '../js/regions.js';
+import { REGIONS_FORMAT, MAP_LIMITS, mapFit, createRegionMap, parseRegionMap, regionById, regionAt, uniqueRegionId, detectPieces, piecesRegionMap, simplifyOutline, renameRegion, labelPoint, pointInPolygon, snapToOutline, slideAlong, edgeSpan, matchPoint, linkPoints, linkLength, linkDir, twinLink, twinOf, syncTwin, addTwins, nearestIsStretch, setMirrorKind, seamField, carriedOnto, centerLine, mirrorAcross, setMirror, trimShape, growOutline, guessMirrorKind, regionOutline, suggestPairs, edgeAt, edgeSide, edgeLink, swapLinkEnds, linkMids, midsFit, addMid, moveMid, removeMid, slideSide, shiftMid, centreSpot, linkParts, setGroup, groupOf, groupNames } from '../js/regions.js';
 
 // Two doors, each the other's twin. Fields in `extra` replace the map's own.
 const rawMap = (extra = {}) => ({
@@ -1028,4 +1028,20 @@ test('a panel is labelled by its number until it is named, underlined when it re
   const lined = [];
   for (let n = 1; n < 100; n++) if (panelLabel(`panel_${n}`).line) lined.push(n);
   assert.deepEqual(lined, [6, 9, 16, 18, 19, 61, 66, 68, 81, 86, 89, 91, 98, 99]);
+});
+
+test('a panel\'s group is saved with the map, follows a rename, and takes the spelling already used', () => {
+  const box = (id) => ({ id, name: id, x: 0, y: 0, w: 10, h: 10 });
+  const m = { ...createRegionMap('Test'), regions: [box('a'), box('b'), box('c'), { ...box('z'), kind: 'number', group: 'Mirrors' }] };
+  setGroup(m, m.regions[0], '  Wing   mirrors ');
+  assert.equal(setGroup(m, m.regions[1], 'WING MIRRORS'), 'Wing mirrors');
+  const back = parseRegionMap(JSON.parse(JSON.stringify(m)));
+  assert.deepEqual(back.regions.map(r => r.group), ['Wing mirrors', 'Wing mirrors', undefined, undefined]);
+  renameRegion(back, back.regions[1], 'arm');
+  assert.deepEqual(groupOf(back, back.regions[0]).map(r => r.id), ['a', 'arm']);
+  assert.deepEqual(groupOf(back, back.regions[2]).map(r => r.id), ['c']);
+  setGroup(back, back.regions[0], ' ');
+  setGroup(back, back.regions[1], '');
+  assert.deepEqual(groupNames(back), []);
+  assert.equal(parseRegionMap({ ...m, regions: [{ ...box('a'), group: 5 }] }).regions[0].group, undefined);
 });

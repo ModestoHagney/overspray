@@ -19,7 +19,7 @@
 
 import { SIZE, createFillLayer, isRegionLayer, toLocal, layerCorners, layerMatrix, regenerateText, bendPicture, bendFor, mostBend, arcNow } from '../js/engine.js';
 import { bounds, flatten, contains, moved, mapped, segmentAt, midOf, bendTo, insertAt, removeAt, snapAngle, nextIndex, SHAPES, aspect, boxOutline, placed, joined } from '../js/shapes.js';
-import { regionOutline, regionById, snapToOutline, trimShape, growOutline, pointInPolygon } from '../js/regions.js';
+import { regionOutline, regionById, snapToOutline, trimShape, growOutline, pointInPolygon, labelPoint, groupOf } from '../js/regions.js';
 import { drawLayer, clipPolys, fadeStyleOf, repeatOffsets, copyLook, repeatAim } from '../js/engine.js';
 import { fadesAlong } from '../js/patterns.js';
 import { pieceAt } from '../js/mirror.js';
@@ -223,6 +223,7 @@ export function initTools(app, env) {
   let rubber = null;   // ready-made shape being dragged out: { a, b } doc points
   let band = null;     // band being placed: { a, b, pressed }
   let hover = null;    // the panel under the pointer, while a panel is being picked
+  let hoverOne = false; // Alt is held: that panel alone, not its group
   let fillRun = null;  // the layer Fill panel is adding to: its id
 
   // Fill a panel: the panel's outline as a shape, a hair over the edge so no
@@ -230,22 +231,26 @@ export function initTools(app, env) {
   // The panels clicked after it join the same layer, until the tool is picked
   // again or another one is (cancel), or something else is selected.
   // Shift: the panel joins whichever shape is selected
+  // A panel in a group brings the whole group with it. Alt: just the one
   function fillPanel(p, e) {
     const r = pieceAt(app.doc.regionMap, p.x, p.y);
     if (!r) { env.say(app.doc.regionMap ? 'Click inside a panel' : 'Open a blank template first'); return; }
-    const pts = growOutline(regionOutline(r), 2).map(q => ({ x: Math.round(q.x * 10) / 10, y: Math.round(q.y * 10) / 10 }));
     const sel = selShape(), into = sel && (e.shiftKey || sel.id === fillRun) ? sel : null;
-    if (into && !e.shiftKey && contains(into.pts, p.x, p.y)) { env.say('That panel is already in this layer. For a new layer, pick Fill panel again (G).'); return; }
+    const all = e.altKey ? [r] : groupOf(app.doc.regionMap, r), name = all.length > 1 ? r.group : r.name;
+    const has = (o) => { if (o === r) return contains(into.pts, p.x, p.y); const q = labelPoint(o); return contains(into.pts, q.x, q.y); };
+    const add = into && !e.shiftKey ? all.filter(o => !has(o)) : all;
+    if (!add.length) { env.say(`${all.length > 1 ? 'Those panels are' : 'That panel is'} already in this layer. For a new layer, pick Fill panel again (G).`); return; }
+    const outlines = add.map(o => growOutline(regionOutline(o), 2).map(q => ({ x: Math.round(q.x * 10) / 10, y: Math.round(q.y * 10) / 10 })));
     if (into) {
-      setShape(into, joined([into.pts, pts]));
-      if (!into.specOnly) into.name += ' + ' + r.name; // an area keeps its number
+      setShape(into, joined([into.pts, ...outlines]));
+      if (!into.specOnly) into.name += ' + ' + name; // an area keeps its number
       change({ now: true });
       return;
     }
     const layer = createFillLayer(app.colour);
     layer.shape = 'path';
-    layer.name = r.name;
-    setShape(layer, pts);
+    layer.name = name;
+    setShape(layer, joined(outlines));
     env.created(layer);
     app.doc.layers.push(layer);
     app.sel = fillRun = layer.id; // the tool stays armed: click the next panel
@@ -562,7 +567,7 @@ export function initTools(app, env) {
     if (app.tool === 'stamp') { cursor = p; requestDraw(); return; }
     if (app.trimming || app.picking || app.tool === 'piece') {
       const r = pieceAt(app.doc.regionMap, p.x, p.y);
-      if (r !== hover) { hover = r; requestDraw(); }
+      if (r !== hover || e.altKey !== hoverOne) { hover = r; hoverOne = e.altKey; requestDraw(); }
       return;
     }
     if (rubber) { rubber.b = p; rubber.even = e.shiftKey; requestDraw(); return; }
@@ -735,7 +740,7 @@ export function initTools(app, env) {
     if (env.arrowStep()) return env.arrowStep(); // the fade's window is open
     if (app.picking) return 'Click panels to put the pattern on · click again to take one off · Esc when done';
     if (app.mode === 'finish') {
-      if (app.tool === 'piece') return 'Click panels to give them a finish · they share one area · G starts a new one';
+      if (app.tool === 'piece') return 'Click panels to give them a finish · they share one area · Alt+click picks one panel of a group by itself · G starts a new one';
       if (app.tool === 'pen') return draft && draft.length ? 'Enter to finish the area · Backspace undoes a point' : 'Click points round the area · Shift holds 45°';
       if (app.tool === 'shape') return 'Drag out the area';
       if (app.tool === 'text') return 'Click where the text goes · it only changes the shine';
@@ -745,7 +750,7 @@ export function initTools(app, env) {
       if (selLayer() && selLayer().specOnly) return 'Drag the area to move it · Delete removes it';
       return 'Click a colour or a layer on the sheet, or pick one from the list';
     }
-    if (app.tool === 'piece') return 'Click panels to fill them · they share one layer · G starts a new one';
+    if (app.tool === 'piece') return 'Click panels to fill them · they share one layer · Alt+click fills one panel of a group by itself · G starts a new one';
     if (app.tool === 'text') return 'Click where the text goes';
     if (app.tool === 'select' && selRepAim() && !selFade()) return 'Drag the two dots: the copies fade or shrink to nothing as far from the ring as the dot is · Shift holds 45°';
     if (app.tool === 'select' && selFade()) return fadeMates().length > 1 ? 'Drag the two dots to aim the fade for all of them · Shift holds 45°' : 'Drag the two dots to aim the fade · Shift holds 45°';
@@ -884,10 +889,13 @@ export function initTools(app, env) {
       }
     }
     if ((app.trimming || app.picking || app.tool === 'piece') && hover) {
-      outline(regionOutline(hover));
-      if (app.tool === 'piece' && !app.trimming && !app.picking) { ctx.fillStyle = app.colour; ctx.globalAlpha = 0.45; ctx.fill(); ctx.globalAlpha = 1; }
-      ctx.setLineDash([6, 4]); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3.5; ctx.stroke();
-      ctx.strokeStyle = accent; ctx.lineWidth = 1.75; ctx.stroke(); ctx.setLineDash([]);
+      const filling = app.tool === 'piece' && !app.trimming && !app.picking;
+      for (const r of filling && !hoverOne && app.doc.regionMap ? groupOf(app.doc.regionMap, hover) : [hover]) {
+        outline(regionOutline(r));
+        if (filling) { ctx.fillStyle = app.colour; ctx.globalAlpha = 0.45; ctx.fill(); ctx.globalAlpha = 1; }
+        ctx.setLineDash([6, 4]); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3.5; ctx.stroke();
+        ctx.strokeStyle = accent; ctx.lineWidth = 1.75; ctx.stroke(); ctx.setLineDash([]);
+      }
     }
     if (app.trimming || app.picking) return;
     if (rubber) {

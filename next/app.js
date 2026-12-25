@@ -38,7 +38,7 @@ import { startTour } from './tour.js';
 import { cleanPattern, cleanAlong, layBars, nextBar, linesFor, withPanels, patternOutline, patternKind, loadPattern, patternPicture } from '../js/patterns.js';
 import { withPieces, placedSets, dropPlace } from '../js/pieces.js';
 import { mirrorLayer, mirrorImage, withMirrors, withSeams, seamsOf, seamBase } from '../js/mirror.js';
-import { pointInPolygon, regionOutline, parseRegionMap, mapFit, regionById, renameRegion, setMirror, addTwins, setMirrorKind, MIRROR_NAMES } from '../js/regions.js';
+import { pointInPolygon, regionOutline, parseRegionMap, mapFit, regionById, renameRegion, setMirror, addTwins, setMirrorKind, setGroup, MIRROR_NAMES } from '../js/regions.js';
 
 // what needs the template's panels says so, greyed out, until one is loaded
 const NEEDS_TEMPLATE = 'Open a blank template first';
@@ -1680,6 +1680,13 @@ const actions = {
     renameRegion(app.doc.regionMap, r, name, app.doc.layers, app.doc.pieces);
     app.piece = r.id; // the id follows the name
     actions.mapChanged();
+  },
+  mapGroup(name) {
+    const m = app.doc.regionMap, r = regionById(m, app.piece), was = r && (r.group || '');
+    if (!r) return;
+    const now = setGroup(m, r, name);
+    if (now === was) { ui.refresh(); return; }
+    actions.mapChanged(now ? `${r.name} is in ${now}` : `${r.name} is out of ${was}`);
   },
   mapPair(id) {
     const m = app.doc.regionMap, r = regionById(m, app.piece);
@@ -3952,6 +3959,7 @@ async function boot() {
     save: () => saveMapFile(true),
     async undo() { const p = undo(); if (!p) return false; await p; return true; },
     show: showPanels,
+    snap: (id) => mapTools.snapPlace(id),
     // the grey view of Pair panels, on these panels; none: back to the usual one
     async find(ids) {
       if (app.tool !== 'mpair' && ids.length) actions.setTool('mpair');
