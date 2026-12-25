@@ -38,7 +38,7 @@ import { startTour } from './tour.js';
 import { cleanPattern, cleanAlong, layBars, nextBar, linesFor, withPanels, patternOutline, patternKind, loadPattern, patternPicture } from '../js/patterns.js';
 import { withPieces, placedSets, dropPlace } from '../js/pieces.js';
 import { mirrorLayer, mirrorImage, withMirrors, withSeams, seamsOf, seamBase } from '../js/mirror.js';
-import { pointInPolygon, regionOutline, parseRegionMap, mapFit, regionById, renameRegion, setMirror, addTwins, setMirrorKind, setGroup, MIRROR_NAMES } from '../js/regions.js';
+import { pointInPolygon, regionOutline, parseRegionMap, mapFit, regionById, renameRegion, setMirror, addTwins, setMirrorKind, setGroup, togglePick, MIRROR_NAMES } from '../js/regions.js';
 
 // what needs the template's panels says so, greyed out, until one is loaded
 const NEEDS_TEMPLATE = 'Open a blank template first';
@@ -78,6 +78,7 @@ export const app = {
   picking: null,                      // …or a pattern's: { id: which pattern, layer: its layer's id, once it has one }
   board: null,                        // the pitboard picked in Car extras: { p (its swatch), had (layer ids then) }; what is added since stays inside it
   piece: null,                        // Map mode: the selected panel's id
+  piecesToo: [],                      // the ones selected with it (Shift or Ctrl+click), see pickedPanels
   centreFor: null,                    // Map mode: the panel a centreline is being set on, if fixed
   mapShow: { colours: true, links: true, centres: true, carColours: true, carLinks: true, carCentres: true }, // Map mode: what shows on the sheet, and on the car with the guide on
   pairOpen: null,                     // Pair panels: the list's open row, { key, ids (one panel, or the two being checked) }
@@ -1332,6 +1333,11 @@ async function reviewTemplate(name, files) {
 // presses of C, 1, 2 and 3 take turns: each sees the guide as the one before left it
 let guideQueue = Promise.resolve();
 const guideTurn = (f) => (guideQueue = guideQueue.then(f, f));
+// The panels selected in Map mode, the first one picked first (more than one only with Select a panel)
+function pickedPanels() {
+  const m = app.doc.regionMap;
+  return m && app.piece ? [...new Set([app.piece, ...app.piecesToo])].map(id => regionById(m, id)).filter(Boolean) : [];
+}
 const actions = {
   undo, redo, fit,
   drawShape: startShape,
@@ -1667,7 +1673,14 @@ const actions = {
   },
 
   // ---- the map ----
-  pickPiece(id) { app.piece = id; app.mapMark = null; requestDraw(); ui.refresh(); },
+  // more: Shift or Ctrl was held, so it joins the ones selected, or leaves them
+  pickPiece(id, more = false) {
+    if (more && !id) return; // a click beside the panels, keys held: nothing is let go of
+    [app.piece = null, ...app.piecesToo] = more && app.tool === 'mpick' ? togglePick(pickedPanels().map(r => r.id), id) : [id];
+    app.mapMark = null;
+    requestDraw(); ui.refresh();
+  },
+  pickedPanels,
   // every edit to the map ends here
   async mapChanged(msg) {
     if (guideLayer(app.doc)) await syncGuide(app.doc, true); // the guide on the car follows the map
@@ -1682,12 +1695,14 @@ const actions = {
     actions.mapChanged();
   },
   mapGroup(name) {
-    const m = app.doc.regionMap, r = regionById(m, app.piece), was = r && (r.group || '');
-    if (!r) return;
-    const now = setGroup(m, r, name);
-    if (now === was) { ui.refresh(); return; }
-    actions.mapChanged(now ? `${r.name} is in ${now}` : `${r.name} is out of ${was}`);
+    const m = app.doc.regionMap, rs = pickedPanels(), was = rs.map(r => r.group || '');
+    if (!rs.length) return;
+    for (const r of rs) setGroup(m, r, name);
+    if (rs.every((r, i) => (r.group || '') === was[i])) { ui.refresh(); return; }
+    const now = rs[0].group, who = rs.length > 1 ? `${rs.length} panels are` : `${rs[0].name} is`;
+    actions.mapChanged(now ? `${who} in ${now}` : `${who} in no group now`);
   },
+  mapUngroup: () => actions.mapGroup(''),
   mapPair(id) {
     const m = app.doc.regionMap, r = regionById(m, app.piece);
     if (!r) return;
@@ -2457,6 +2472,7 @@ const actions = {
       // layer, so the last one is let go of and keeps its colour and finish
       if (id === 'piece' && app.tool === 'piece') { app.sel = null; app.sels = []; app.ftarget = null; app.fmore = []; }
     }
+    if (id !== 'mpick' && id !== 'hand') app.piecesToo = []; // the other map tools work on one panel
     app.tool = id;
     if (id === 'shape') app.shapeMenu = true;
     toolChanged();
@@ -3910,7 +3926,7 @@ async function boot() {
   mapTools = initMap(app, {
     screenToDoc, docToScreen, requestDraw,
     say: ui.say, refreshChrome: ui.refreshChrome,
-    setTool: actions.setTool, pickPiece: actions.pickPiece, mapChanged: actions.mapChanged, mapFlip: actions.mapFlip,
+    setTool: actions.setTool, pickPiece: actions.pickPiece, pickedPanels, mapChanged: actions.mapChanged, mapFlip: actions.mapFlip,
     pairPick: actions.pairPick, pairClose: actions.pairClose,
     lines: () => { const L = templateLines(app.doc); return [L.mesh, L.borders].filter(Boolean); }, // the template's lines, those switched on
   });

@@ -631,7 +631,7 @@ export function initMap(app, env) {
       return;
     }
     const r = pieceAt(map(), p.x, p.y);
-    env.pickPiece(r ? r.id : null);
+    env.pickPiece(r ? r.id : null, e.shiftKey || e.ctrlKey || e.metaKey);
   }
 
   function move(e, s) {
@@ -734,7 +734,8 @@ export function initMap(app, env) {
     }
     if (app.tool === 'mlink') return [(pickedMid ? '← → nudge this handle (Shift: 10 px) · Alt+click unlocks it · ' : picked ? '← → nudge this end (Shift: 10 px) · Esc lets go · ' : '') + 'Click an edge near one end, then the edge it meets on the other panel near the end that meets it · drag a handle on a link where its colours do not meet on the car: a square one is locked (Shift+drag: both sides) · Ctrl+click places one end at a time · drag a link\'s end to move it (hold Alt to skip snapping), Shift+click it to nudge it with ← → · click a link\'s end to swap which ends meet · Alt+click removes a link, or unlocks a handle',
       'Click the other end, on the same panel', 'Now the edge it meets on the other panel, near the end that meets 1 · Ctrl+click places its two ends instead, the one that meets 1 first', 'And the spot that meets end 2'][ends.length] + (ends.length ? takeBack : '');
-    return sel() ? 'Name it, pair it or set its centreline on the right' : 'Click a panel';
+    const n = env.pickedPanels().length;
+    return n > 1 ? `${n} panels · put them in a group on the right · Shift+click adds one or takes it out · Esc lets go` : n ? 'Name it, pair it or set its centreline on the right · Shift+click selects more' : 'Click a panel';
   };
 
   // screen space
@@ -774,7 +775,12 @@ export function initMap(app, env) {
       const p = labelOf(r, list.slice(i + 1)), a = S(p);
       drawLabel(ctx, r, p.room, a.x, a.y, { z, weight: 600, skip: 7 }); // smaller is not readable at this zoom
     });
-    const cur = sel();
+    const many = env.pickedPanels(), cur = many.length > 1 ? null : sel();
+    if (many.length > 1) for (const r of many) {
+      trace(regionOutline(r));
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 5; ctx.stroke();
+      ctx.strokeStyle = accent; ctx.lineWidth = 3; ctx.stroke();
+    }
     if (cur) {
       const twin = cur.mirror ? regionById(m, cur.mirror) : null;
       if (twin) { trace(regionOutline(twin)); ctx.setLineDash([7, 5]); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4; ctx.stroke(); ctx.strokeStyle = accent; ctx.lineWidth = 2.5; ctx.stroke(); ctx.setLineDash([]); }

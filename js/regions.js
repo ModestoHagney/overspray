@@ -349,6 +349,10 @@ export function setGroup(map, region, name) {
   return region.group;
 }
 
+// Several panels picked in the Map tab, the one picked first at the front.
+// Another click on one with Shift or Ctrl adds it, or takes it out → the new list
+export const togglePick = (ids, id) => (ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id]);
+
 // what each mirrorKind looks like, for the panel settings
 export const MIRROR_NAMES = { flip: 'Left/Right', flipV: 'Top/Bottom', rot180: 'Turned 180°', same: 'Same way' };
 

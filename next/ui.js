@@ -118,7 +118,7 @@ const NEEDS = 'Open a blank template first';
 const PANEL_TOOLS = ['piece', 'cargrad', 'extras'];
 const PANEL_CONTROLS = '[data-act="separate"], [data-act="trim"], [data-act="trimClear"], #f-continues, #f-mirrorFlip, #f-mirrored';
 const MAP_TOOLS = [
-  ['mpick', 'Select a panel: name it, set its twin'],
+  ['mpick', 'Select a panel: name it, set its twin. Shift+click selects more, to group them'],
   ['hand', 'Hand (H)'],
   ['mcentre', 'Centreline: for a panel that crosses the middle (bonnet, roof)'],
   ['mpair', 'Pair panels: the left and right twins, so Mirrored paints both'],
@@ -710,7 +710,8 @@ export function initUI(app, actions, version) {
     const list = pieces(app.doc.regionMap);
     if (!list.length) return '<div class="note">Open a blank template to get a map</div>';
     if (app.tool === 'mpair') return pairsHtml(list);
-    return list.map((r, i) => `<div class="row${r.id === app.piece ? ' sel' : ''}" data-piece="${esc(r.id)}"><span class="sw" style="background:${hue(i)}"></span><span class="name">${esc(r.name)}</span><span class="tags">${r.mirror ? '<i title="Has a twin">⇄</i>' : ''}${r.center ? '<i title="Has a centreline">┆</i>' : ''}</span></div>`).join('');
+    const picked = new Set(actions.pickedPanels().map((r) => r.id));
+    return list.map((r, i) => `<div class="row${picked.has(r.id) ? ' sel' : ''}" data-piece="${esc(r.id)}"><span class="sw" style="background:${hue(i)}"></span><span class="name">${esc(r.name)}</span><span class="tags">${r.mirror ? '<i title="Has a twin">⇄</i>' : ''}${r.center ? '<i title="Has a centreline">┆</i>' : ''}</span></div>`).join('');
   }
   // Pair panels: the twins suggested, to check one by one; then the panels
   // with no suggestion, the pairs made, and the panels checked as having none.
@@ -788,15 +789,24 @@ export function initUI(app, actions, version) {
   }
   // why the map is not reaching the car though it is switched on there
   const carNote = () => (!actions.guideOn() || (app.live && !app.liveBad) ? '' : app.live ? 'Live is paused, so the car does not have the map. Click Live to reconnect.' : 'Live is off, so the car does not have the map. Click Live at the top.');
+  const groupField = (m, value, hint = 'None') => field('Group', `<input id="m-group" type="text" list="m-groups" placeholder="${hint}" title="Panels in the same group are filled together. Type a new name or one already used; empty for none" value="${esc(value)}"><datalist id="m-groups">${groupNames(m).map((g) => `<option value="${esc(g)}"></option>`).join('')}</datalist>`);
+  // several panels selected: only what they can share
+  function manyHtml(m, rs) {
+    const mixed = rs.some((r) => r.group !== rs[0].group);
+    return `<div class="note">${rs.length} panels selected</div>` + groupField(m, mixed ? '' : rs[0].group || '', mixed ? 'Different ones' : 'None') +
+      (mixed ? '<div class="acts"><button class="btn" data-act="mapUngroup" title="Take these panels out of the groups they are in">Take out of groups</button></div>' : '');
+  }
   function pieceHtml() {
     const m = app.doc.regionMap, list = pieces(m);
     if (!list.length) return '<div class="note">Open a blank template to get a map</div>' + libraryHtml();
     const r = list.find((x) => x.id === app.piece);
+    const many = actions.pickedPanels();
     const top = !r ? '<div class="note">Click a panel</div>'
+      : many.length > 1 ? manyHtml(m, many)
       : field('Name', `<input id="m-name" type="text" value="${esc(r.name)}">`) +
         field('Twin', `<select id="m-pair">${opt('', 'None', !r.mirror)}${list.filter((x) => x !== r).map((x) => opt(x.id, x.name, x.id === r.mirror)).join('')}</select>`) +
         (r.mirror ? field('Flip', `<select id="m-flip" title="How the twin lies on the sheet compared with this panel">${Object.entries(MIRROR_NAMES).map(([k, v]) => opt(k, v, k === (r.mirrorKind || 'flip'))).join('')}</select>`) : '') +
-        field('Group', `<input id="m-group" type="text" list="m-groups" placeholder="None" title="Panels in the same group are filled together. Type a new name or one already used; empty for none" value="${esc(r.group || '')}"><datalist id="m-groups">${groupNames(m).map((g) => `<option value="${esc(g)}"></option>`).join('')}</datalist>`) +
+        groupField(m, r.group || '') +
         (r.group && groupOf(m, r).length > 1 ? `<div class="note">With ${esc(groupOf(m, r).filter((x) => x !== r).map((x) => panelLabel(x.name).text).join(', '))}</div>` : '') +
         (() => { // a loose piece placed where it sits on the car
           const pl = (m.places || []).find((x) => x.piece.region === r.id), on = pl && list.find((x) => x.id === pl.at.region);
@@ -1698,7 +1708,7 @@ export function initUI(app, actions, version) {
     if (t.dataset.repsdrop !== undefined) return actions.dropRepeatShape(+t.dataset.repsdrop);
     if (t.dataset.repcdrop !== undefined) return actions.dropRepeatColour(+t.dataset.repcdrop);
     if (t.dataset.fstopdrop !== undefined) return actions.dropFadeColour(+t.dataset.fstopdrop);
-    if (t.dataset.piece) return actions.pickPiece(t.dataset.piece);
+    if (t.dataset.piece) return actions.pickPiece(t.dataset.piece, e.shiftKey || e.ctrlKey || e.metaKey);
     if (t.dataset.pairrow) return actions.pairOpen(t.dataset.pairrow);
     if (t.dataset.tool === 'image') return actions.openLibrary(); // nothing to arm: it opens the library
     if (t.dataset.tool === 'extras') return actions.openExtras(); // nor here: it shows the car's extras in Properties

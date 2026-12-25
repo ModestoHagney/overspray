@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REGIONS_FORMAT, MAP_LIMITS, mapFit, createRegionMap, parseRegionMap, regionById, regionAt, uniqueRegionId, detectPieces, piecesRegionMap, simplifyOutline, renameRegion, labelPoint, pointInPolygon, snapToOutline, slideAlong, edgeSpan, matchPoint, linkPoints, linkLength, linkDir, twinLink, twinOf, syncTwin, addTwins, nearestIsStretch, setMirrorKind, seamField, carriedOnto, centerLine, mirrorAcross, setMirror, trimShape, growOutline, guessMirrorKind, regionOutline, suggestPairs, edgeAt, edgeSide, edgeLink, swapLinkEnds, linkMids, midsFit, addMid, moveMid, removeMid, slideSide, shiftMid, centreSpot, linkParts, setGroup, groupOf, groupNames } from '../js/regions.js';
+import { REGIONS_FORMAT, MAP_LIMITS, mapFit, createRegionMap, parseRegionMap, regionById, regionAt, uniqueRegionId, detectPieces, piecesRegionMap, simplifyOutline, renameRegion, labelPoint, pointInPolygon, snapToOutline, slideAlong, edgeSpan, matchPoint, linkPoints, linkLength, linkDir, twinLink, twinOf, syncTwin, addTwins, nearestIsStretch, setMirrorKind, seamField, carriedOnto, centerLine, mirrorAcross, setMirror, trimShape, growOutline, guessMirrorKind, regionOutline, suggestPairs, edgeAt, edgeSide, edgeLink, swapLinkEnds, linkMids, midsFit, addMid, moveMid, removeMid, slideSide, shiftMid, centreSpot, linkParts, setGroup, groupOf, groupNames, togglePick } from '../js/regions.js';
 
 // Two doors, each the other's twin. Fields in `extra` replace the map's own.
 const rawMap = (extra = {}) => ({
@@ -1044,4 +1044,12 @@ test('a panel\'s group is saved with the map, follows a rename, and takes the sp
   setGroup(back, back.regions[1], '');
   assert.deepEqual(groupNames(back), []);
   assert.equal(parseRegionMap({ ...m, regions: [{ ...box('a'), group: 5 }] }).regions[0].group, undefined);
+});
+
+test('several panels picked: a click with a key held adds one, or takes it out, and the first stays first', () => {
+  assert.deepEqual(togglePick([], 'a'), ['a']);
+  assert.deepEqual(togglePick(['a'], 'b'), ['a', 'b']);
+  assert.deepEqual(togglePick(['a', 'b', 'c'], 'b'), ['a', 'c']);
+  assert.deepEqual(togglePick(['a', 'b'], 'a'), ['b']); // the next one is then the first
+  assert.deepEqual(togglePick(['a'], 'a'), []);
 });
