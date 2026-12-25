@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 
 // pieces.js pulls in engine.js; stub the DOM it touches at import
 globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => null }) };
-const { placeOf, placeAt, laidOver, shifted, setPlace, dropPlace, placedSets, stripsOf, withPieces, linesNear, snapTo } = await import('../js/pieces.js');
+const { placeOf, placeAt, laidOver, shifted, setPlace, dropPlace, partSets, partLayer, paintPart, unpaintPart, refillPart, stripsOf, withPieces, linesNear, snapTo } = await import('../js/pieces.js');
 const { createDoc, createFillLayer, serializeDoc, deserializeDoc } = await import('../js/engine.js');
 const { bounds, joined } = await import('../js/shapes.js');
 const { finishList } = await import('../js/finish.js');
-const { parseRegionMap, setMirror, placeMatrix, renameRegion, regionById } = await import('../js/regions.js');
+const { parseRegionMap, setMirror, placeMatrix, regionById, setGroup } = await import('../js/regions.js');
 
 const box = (x, y, w, h) => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
 const part = (id, x, y, w, h, points = box(x, y, w, h)) => ({ id, name: id, x, y, w, h, points });
@@ -64,8 +64,10 @@ test('twins that lie the same way on the sheet: one is turned over, and that is 
 test('a pair is one tile, and a placed twin is not listed again', () => {
   const m = map();
   setPlace(m, at(m, 'other', 100, 200)); setPlace(m, at(m, 'lidA', 200, 100));
-  assert.deepEqual(placedSets(m).map(s => s.ids), [['other'], ['lidA', 'lidB']]);
-  assert.deepEqual(placedSets(null), []);
+  assert.deepEqual(partSets(m).map(s => s.ids), [['other'], ['lidA', 'lidB']]);
+  assert.deepEqual(partSets(null), []);
+  for (const id of ['strip', 'lidA']) setGroup(m, regionById(m, id), 'Latches'); // a group is one tile, named for it; what is left of the pair is its own
+  assert.deepEqual(partSets(m), [{ ids: ['lidA', 'strip'], name: 'Latches', placed: true }, { ids: ['other'], name: 'other', placed: true }, { ids: ['lidB'], name: regionById(m, 'lidB').name, placed: true }]);
 });
 
 test('a piece that matches is copied from its spot; no places, no change', () => {
@@ -80,26 +82,44 @@ test('a piece that matches is copied from its spot; no places, no change', () =>
   assert.equal(out.layers.length, 1);
 });
 
-test('a colour of its own goes over the car and under what is put on the piece', () => {
+test('a part is filled by an ordinary layer, over what it would match, and matches again without it', () => {
   const m = map();
   setPlace(m, at(m, 'lidA', 200, 100));
-  const logo = shape('#00ff00', 1040, 10, 20, 10), whole = shape('#0000ff', 0, 0, 2048, 60); // its middle is on lidA
-  whole.rx = 26; // 26 to 2074
-  const doc = { ...createDoc(), regionMap: m, layers: [logo, whole], pieces: { lidA: '#123456', lidB: '#123456' } };
-  const out = withPieces(doc);
-  assert.equal(out.copies.length, 0);
-  assert.deepEqual(out.layers.map(l => l.id), [whole.id, 'piece~lidA', 'piece~lidB', logo.id]);
-  assert.equal(out.layers[1].color, '#123456');
-  assert.deepEqual(out.layers.map(l => !!l.onPiece), [false, false, false, true]);
-  assert.equal(logo.onPiece, undefined); // the livery's own layer is left alone
+  const car = shape('#ff0000', 0, 0, 400, 400), doc = { ...createDoc(), regionMap: m, layers: [car] }, [set] = partSets(m);
+  assert.equal(partLayer(doc, set.ids), null);
+  const l = paintPart(doc, set, '#123456');
+  assert.equal(partLayer(doc, set.ids), l);
+  assert.equal(paintPart(doc, set, '#abcdef'), l); // the same layer, not another
+  assert.deepEqual(doc.layers.map(x => x.color), [car.color, '#abcdef']);
+  assert.deepEqual(withPieces(doc).layers.filter(x => x.onPiece).map(x => [x.id, x.clip.length]), [[l.id, 2]]);
+  assert.ok(finishList(doc).some(f => f.colour === '#abcdef'));
+  unpaintPart(doc, set);
+  assert.deepEqual(doc.layers, [car]);
 });
 
-test('a piece\'s own colour takes the finish that colour has', () => {
-  const m = map();
-  setPlace(m, at(m, 'lidA', 200, 100));
-  const doc = { ...createDoc(), regionMap: m, pieces: { lidA: '#123456' }, finishRules: [{ color: '#123456', material: 'chrome' }] };
-  assert.equal(withPieces(doc).layers[0].material, 'chrome');
-  assert.ok(finishList(doc).some(f => f.colour === '#123456'));
+test('two parts filled as one layer: a new colour for one takes it out of there; a big layer over both is let be', () => {
+  const m = map(), whole = shape('#0000ff', 0, 0, 2048, 2048), a = { ids: ['lidA'], name: 'A' }, b = { ids: ['other'], name: 'B' };
+  const doc = { ...createDoc(), regionMap: m, layers: [whole] };
+  const l = paintPart(doc, { ids: ['lidA', 'other'], name: 'A + B' }, '#111111');
+  assert.equal(partLayer(doc, a.ids), l);
+  const l2 = paintPart(doc, a, '#222222');
+  assert.notEqual(l2, l);
+  assert.equal(l.name, 'B');
+  assert.equal(partLayer(doc, b.ids), l);
+  assert.equal(l.rx > 1290, true); // only the one left
+  unpaintPart(doc, a); unpaintPart(doc, b);
+  assert.deepEqual(doc.layers, [whole]);
+});
+
+test('a group that changes keeps its layer, with its finish, and the layer keeps up', () => {
+  const m = map(), doc = { ...createDoc(), regionMap: m, layers: [] }, was = { ids: ['lidA', 'other'], name: 'Bits' };
+  const l = paintPart(doc, was, '#111111');
+  l.material = 'chrome';
+  refillPart(doc, was, { ids: ['lidA', 'lidB'], name: 'Lids' });
+  assert.deepEqual(doc.layers, [l]);
+  assert.equal(l.name, 'Lids');
+  assert.deepEqual(['lidA', 'lidB', 'other'].map(id => !!partLayer(doc, [id])), [true, true, false]);
+  assert.equal(l.material, 'chrome');
 });
 
 test('what is put on a matching piece stays over the copy', () => {
@@ -119,20 +139,11 @@ test('a strip linked only to a placed piece goes with it; one linked elsewhere t
   const copies = withPieces(doc).copies;
   assert.ok(copies.length > 2); // the strip's, besides the pair's
   assert.ok(copies.slice(1).some(c => c.clip[0].every(p => p.y > 290 && p.y < 320)));
-  assert.ok(withPieces({ ...doc, pieces: { lidA: '#123456' } }).layers.some(l => l.id === 'piece~strip'));
+  const filled = { ...doc, layers: [] };
+  paintPart(filled, { ids: ['lidA'], name: 'A' }, '#123456');
+  assert.ok(partLayer(filled, ['strip'])); // filled with it
   m.links.push({ a: { region: 'strip', from: { x: 1000, y: 310 }, to: { x: 1100, y: 310 } }, b: { region: 'other', from: { x: 1300, y: 300 }, to: { x: 1400, y: 300 } } });
   assert.deepEqual(stripsOf(m, 'lidA'), []);
-});
-
-test('a piece\'s colour is saved with the livery, and follows it when the panel is renamed', async () => {
-  const doc = createDoc();
-  assert.equal(serializeDoc(doc).pieces, undefined);
-  doc.regionMap = map(); doc.pieces = { lidA: '#123456', bad: 'red' };
-  const back = await deserializeDoc(JSON.parse(JSON.stringify(serializeDoc(doc))));
-  assert.deepEqual(back.pieces, { lidA: '#123456' });
-  const r = regionById(back.regionMap, 'lidA');
-  renameRegion(back.regionMap, r, 'Tow cover', back.layers, back.pieces);
-  assert.deepEqual(back.pieces, { [r.id]: '#123456' });
 });
 
 test('snap lays the outline on the drawn one from a rough start, and says when there is none', () => {

@@ -36,7 +36,7 @@ import { initMap, syncGuide, guideLayer, guideParts, pairList, setGuidePink, GUI
 import { initCarGradient } from './cargrad.js';
 import { startTour } from './tour.js';
 import { cleanPattern, cleanAlong, layBars, nextBar, linesFor, withPanels, patternOutline, patternKind, loadPattern, patternPicture } from '../js/patterns.js';
-import { withPieces, placedSets, dropPlace, placeOf } from '../js/pieces.js';
+import { withPieces, partSets, partLayer, paintPart, unpaintPart, refillPart, dropPlace, placeOf } from '../js/pieces.js';
 import { mirrorLayer, mirrorImage, withMirrors, withSeams, seamsOf, seamBase } from '../js/mirror.js';
 import { pointInPolygon, regionOutline, parseRegionMap, mapFit, regionById, renameRegion, setMirror, addTwins, setMirrorKind, setGroup, inGroup, editGroup, togglePick, MIRROR_NAMES } from '../js/regions.js';
 
@@ -80,11 +80,10 @@ export const app = {
   piece: null,                        // Map mode: the selected panel's id
   lit: null,                          // the panels shown pink, every other one grey, on the sheet and the car: their ids (see relight)
   groupEdit: null,                    // Map mode: the group being picked, { was (its name in the map, null for a new one), name, ids }
-  groupHover: null,                   // Fill panel's list of groups: the one under the pointer, by name
   centreFor: null,                    // Map mode: the panel a centreline is being set on, if fixed
   mapShow: { colours: true, links: true, centres: true, carColours: true, carLinks: true, carCentres: true }, // Map mode: what shows on the sheet, and on the car with the guide on
   pairOpen: null,                     // Pair panels: the list's open row, { key, ids (one panel, or the two being checked) }
-  looseHover: null,                   // Car extras: the loose piece under the pointer, by its region id
+  looseHover: null,                   // Car extras: the part under the pointer, by its first panel's id
   pairHover: null,                    // Pair panels: ids of the row under the pointer
   font: 'Arial Black',                // what the next new text is set in
   // Finish mode: what the next finish applies to —
@@ -1040,12 +1039,13 @@ function pickFinish(t, how) {
 
 // the car's extra colour a selection names ('sw0', 'sw1', …), or null
 const swatchAt = (id) => /^sw\d+$/.test(id || '') ? (app.doc.swatches || [])[+id.slice(2)] || null : looseAt(id);
-// a placed loose piece, picked in Car extras by its id with pc: before it: read and coloured as those squares are, a pair as one
+// a part, picked in Car extras by one of its panels' ids with pc: before it: read and coloured as those squares are.
+// Its colour is that of the layer that fills it, which is made when it is given one
 function looseAt(id) {
-  const set = /^pc:/.test(id || '') && placedSets(app.doc.regionMap).find(s => s.ids.includes(id.slice(3)));
+  const set = /^pc:/.test(id || '') && partSets(app.doc.regionMap).find(s => s.ids.includes(id.slice(3)));
   if (!set) return null;
-  const own = app.doc.pieces ||= {};
-  return { name: set.name, ids: set.ids, own: set.ids.some(i => own[i]), get color() { return own[set.ids.find(i => own[i])] || app.doc.baseColor; }, set color(c) { for (const i of set.ids) own[i] = c; } };
+  const layer = () => partLayer(app.doc, set.ids);
+  return { ...set, own: !!layer(), get color() { return (layer() || {}).color || app.doc.baseColor; }, set color(c) { paintPart(app.doc, set, c); }, get ref() { return (layer() || {}).colorRef; }, set ref(r) { const l = layer(); if (l) l.colorRef = r; } };
 }
 // the base coat or an extra colour: a colour of the livery's, not a layer
 const fixedSel = () => app.sel === 'base' || !!swatchAt(app.sel);
@@ -1167,7 +1167,6 @@ const toolChanged = () => {
   if (pairing && !pairingOn) actions.pairStart();
   else if (!pairing && pairingOn) actions.pairEnd();
   pairingOn = pairing;
-  app.groupHover = null;
   relight();
   cv.classList.toggle('draw', (app.tool !== 'select' && app.tool !== 'mpick' && app.tool !== 'hand') || app.trimming || !!app.picking);
   handCursor();
@@ -1728,7 +1727,7 @@ const actions = {
   mapRename(name) {
     const r = regionById(app.doc.regionMap, app.piece);
     if (!r || !name || name === r.name) return;
-    renameRegion(app.doc.regionMap, r, name, app.doc.layers, app.doc.pieces);
+    renameRegion(app.doc.regionMap, r, name, app.doc.layers);
     app.piece = r.id; // the id follows the name
     actions.mapChanged();
   },
@@ -1747,8 +1746,9 @@ const actions = {
   groupDone() {
     const g = groupEditing();
     if (!g) return;
-    const wrong = editGroup(app.doc.regionMap, g.was, g.name, g.ids);
+    const had = inGroup(app.doc.regionMap, g.was).map(r => r.id), wrong = editGroup(app.doc.regionMap, g.was, g.name, g.ids);
     if (wrong) { ui.say(wrong, true); return; }
+    if (g.was) refillPart(app.doc, { ids: had, name: g.was }, { ids: g.ids, name: g.name.trim() });
     const n = g.ids.length;
     return actions.groupEnd(`${n} panel${n > 1 ? 's' : ''} in ${g.name.trim()}`);
   },
@@ -1758,9 +1758,6 @@ const actions = {
   },
   // the car is showing the group being picked, so the map can't go on or off it
   groupBusy() { if (app.lit) ui.say('Finish the group first: Done or Cancel', true); return !!app.lit; },
-  // Fill panel's list of groups
-  groupHover(name) { if (app.groupHover !== name) { app.groupHover = name; requestDraw(); } },
-  fillGroup: (name, e) => tools.fillGroup(name, e),
   mapPair(id) {
     const m = app.doc.regionMap, r = regionById(m, app.piece);
     if (!r) return;
@@ -1789,7 +1786,7 @@ const actions = {
       change({ now: true });
     });
   },
-  // Car extras: the loose piece whose tile the pointer is on, lit up on the sheet
+  // Car extras: the part whose tile the pointer is on, lit up on the sheet
   looseHover(id) { if (app.looseHover !== id) { app.looseHover = id; requestDraw(); } },
   pairHover(ids) {
     if (String(ids) === String(app.pairHover)) return;
@@ -1856,7 +1853,7 @@ const actions = {
   pairRename(id, name) {
     const m = app.doc.regionMap, r = regionById(m, id);
     if (!r || !name || name === r.name) return;
-    renameRegion(m, r, name, app.doc.layers, app.doc.pieces);
+    renameRegion(m, r, name, app.doc.layers);
     if (r.id !== id) { // the id follows the name
       const swap = (x) => (x === id ? r.id : x);
       if (app.pairOpen) app.pairOpen = { key: app.pairOpen.key.split('|').map(swap).join('|'), ids: app.pairOpen.ids.map(swap) };
@@ -1882,15 +1879,15 @@ const actions = {
   // the left strip's Car extras: the pit box, colour squares, pitboard and name plate, in Properties
   openExtras() {
     if (needTemplate()) return;
-    const loose = placedSets(app.doc.regionMap);
-    if (!(app.doc.swatches || []).length && !loose.length) { ui.say(app.doc.template ? 'This car\'s template has no pit box, colour squares or pitboard, or it was not loaded as a PSD' : 'Open the car\'s blank template (PSD) first: these come from it', true); return; }
-    actions.select(swatchAt(app.sel) ? app.sel : (app.doc.swatches || []).length ? 'sw0' : 'pc:' + loose[0].ids[0]);
+    const parts = partSets(app.doc.regionMap);
+    if (!(app.doc.swatches || []).length && !parts.length) { ui.say(app.doc.template ? 'This car\'s template has no pit box, colour squares or pitboard, or it was not loaded as a PSD' : 'Open the car\'s blank template (PSD) first: these come from it', true); return; }
+    actions.select(swatchAt(app.sel) ? app.sel : parts.length ? 'pc:' + parts[0].ids[0] : 'sw0');
   },
-  // the picked loose piece shows what is painted at its spot on the car again
+  // the picked part is not filled any more: it matches the car, or shows the base coat
   matchCar() {
     const p = swatchAt(app.sel);
     if (!p || !p.ids) return;
-    for (const i of p.ids) delete app.doc.pieces[i];
+    unpaintPart(app.doc, p);
     change({ now: true });
   },
   addCarGradient() {
@@ -3952,7 +3949,7 @@ async function boot() {
     say: ui.say, refreshChrome: ui.refreshChrome,
     endTrim: actions.endTrim, endPicking: actions.endPicking, pickPanel: actions.pickPanel, addText: actions.addText,
     selectedLayers, selectMany: actions.selectMany,
-    looseSet: looseAt, // the loose piece of a Car extras tile
+    looseSet: looseAt, // the part of a Car extras tile
     // a shape made in Finish mode is an area: it paints nothing and carries a finish
     motif: (key) => motifOf(key) || { kind: 'star' },
     created(layer) {

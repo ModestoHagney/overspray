@@ -312,8 +312,8 @@ export function uniqueRegionId(name, map) {
 // Rename a region. Its id follows the new name (see uniqueRegionId), and a
 // mirror partner pointing at the old id is repointed, as is a layer set to
 // Continue across edges from it (its `continues` holds the panel's id), and one
-// whose pattern is on it. pieces: the livery's own colours for loose pieces, by id.
-export function renameRegion(map, region, name, layers = [], pieces = null) {
+// whose pattern is on it.
+export function renameRegion(map, region, name, layers = []) {
   if (!region.kind) name = cleanName(name) || region.name;
   const others = map.regions.filter(r => r !== region);
   const id = uniqueRegionId(name, { regions: others });
@@ -326,7 +326,6 @@ export function renameRegion(map, region, name, layers = [], pieces = null) {
     if (l.pattern) { const as = (r) => (r === region.id ? id : r); l.pattern = { ...l.pattern, panels: l.pattern.panels.map(as), fit: l.pattern.fit.map(as) }; }
     if (l.along) l.along = { ...l.along, lines: l.along.lines.map(cl => ({ ...cl, regions: cl.regions.map(r => (r === region.id ? id : r)) })) };
   }
-  if (pieces && region.id !== id && pieces[region.id]) { pieces[id] = pieces[region.id]; delete pieces[region.id]; }
   region.id = id;
   region.name = name;
   return region;

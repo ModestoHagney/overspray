@@ -321,7 +321,7 @@ export function initMapCommands(app, env) {
       const answer = () => ({ panel: numOf(r), was });
       if (to === r.name) return { ok: true, ...answer() };
       const before = r.name;
-      renameRegion(m, r, to, app.doc.layers, app.doc.pieces);
+      renameRegion(m, r, to, app.doc.layers);
       return done(`${before} is now ${to}`, answer);
     },
 
