@@ -5,8 +5,8 @@
 // (It began as the original screen's mirrorLayerCopy, with free shapes added,
 // which mirror point by point.)
 
-import { isRegionLayer, clipPolys, paintsAny, newId, repeatAxes, repeatOffsets, layerCorners } from './engine.js';
-import { contains } from './shapes.js';
+import { isRegionLayer, clipPolys, paintsAny, paintsEach, newId, repeatAxes, repeatOffsets, layerCorners } from './engine.js';
+import { contains, boxOutline } from './shapes.js';
 import { withPatternPanels } from './patterns.js';
 import { MIRROR_KINDS, regionAt, regionById, centerLine, mirrorAcross, mirrorPointKind, guessMirrorKind, trimShape, regionOutline, growOutline, carriedOnto, placeMatrix, carLineEnds, carLinesWithTwins } from './regions.js';
 
@@ -107,6 +107,15 @@ function reachOf(l) {
   } catch { return { x0: -Infinity, y0: -Infinity, x1: Infinity, y1: Infinity }; }
 }
 
+// Which of these spots a layer lies over, for carriedOnto: → [true or false], or
+// none for a Repeat, whose box tells
+function liesOver(l, spots) {
+  if (l.repeat) return [];
+  if (!isRegionLayer(l)) return paintsEach(l, spots);
+  const pts = isPath(l) ? l.pts : boxOutline(l.shape, l.rx, l.ry, l.rw, l.rh);
+  return spots.map(q => contains(pts, q.x, q.y));
+}
+
 // which layer one painted by withSeams came from
 export const seamBase = (id) => String(id).replace(/~[sp]\d+(\.\d+)?$/, '');
 
@@ -123,6 +132,9 @@ export function withSeams(doc, rough = false) {
   if (!doc.regionMap || !doc.layers.some(l => l.continues)) return doc;
   const map = doc.regionMap, layers = [];
   const trims = new Map(), trimTo = (r) => { if (!trims.has(r)) trims.set(r, [growOutline(regionOutline(r), 3)]); return trims.get(r); };
+  // a design made of several layers is turned as one: its group's layers on the same panel, the mirrored side apart
+  const setOf = (l) => `${l.groupId}|${l.continues}|${String(l.id).endsWith('~m')}`, sets = new Map();
+  for (const l of doc.layers) if (l.continues && l.groupId && l.visible !== false) sets.set(setOf(l), [...(sets.get(setOf(l)) || []), l]);
   for (const l of doc.layers) {
     const s = l.continues && seamsOf(map, l);
     if (!s || s.error || l.visible === false) { layers.push(l); continue; }
@@ -134,9 +146,11 @@ export function withSeams(doc, rough = false) {
     // ponytail: a gap between two letters lying just on that edge stops the ones
     // after it; telling a gap from an end would need the letters joined up first.
     const touches = isRegionLayer(l) || l.repeat ? null : (spots) => paintsAny(l, spots);
+    const set = sets.get(setOf(l)) || [l];
+    const meets = (spots) => { const each = set.map(o => liesOver(o, spots)); return spots.map((_, k) => each.some(e => e[k])); };
     s.homes.forEach((home, i) => {
       const only = s.homes.length > 1 ? trimTo(home)[0] : null, of = {}; // one for all of these pieces
-      carriedOnto(map, home, box, rough, touches).forEach(({ to, m, strip }, j) => {
+      carriedOnto(map, home, box, rough, touches, meets).forEach(({ to, m, strip }, j) => {
         layers.push({ ...own, id: `${l.id}~s${i}.${j}`, continues: false, carry: { ...m, clip: trimTo(to), strip, from: only, of } });
       });
     });

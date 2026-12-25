@@ -640,9 +640,11 @@ function solidOf(img) {
   return solid;
 }
 // Whether a text or picture layer, or its shadow, paints any of these spots on the sheet
-export function paintsAny(layer, spots) {
+export const paintsAny = (layer, spots) => paintsEach(layer, spots).includes(true);
+// the same for each of the spots: → [true or false]
+export function paintsEach(layer, spots) {
   const { w, h, a } = solidOf(layer.img), m = layerMatrix(layer), k = m.a * m.d - m.b * m.c, { width: W, height: H } = layer.img;
-  if (!k) return false;
+  if (!k) return spots.map(() => false);
   const on = (x, y) => {
     x -= m.e; y -= m.f;
     const i = Math.floor(((m.d * x - m.c * y) / k / W + 0.5) * w), j = Math.floor(((m.a * y - m.b * x) / k / H + 0.5) * h);
@@ -654,7 +656,7 @@ export function paintsAny(layer, spots) {
     from.push([-dx, -dy]);
     for (let t = 0; t < 8; t++) for (const r of [blur / 2, blur]) from.push([Math.cos(t * Math.PI / 4) * r - dx, Math.sin(t * Math.PI / 4) * r - dy]);
   }
-  return spots.some(p => from.some(([x, y]) => on(p.x + x, p.y + y)));
+  return spots.map(p => from.some(([x, y]) => on(p.x + x, p.y + y)));
 }
 // where a picture's own pixels are, as fractions of it: text and logos carry
 // see-through margins that would leave gaps between copies

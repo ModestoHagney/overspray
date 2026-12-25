@@ -1292,66 +1292,114 @@ function sideAlong(map, link, side, r) {
 // the way back through one of those matrices
 const turnBack = ({ a, b, c, d, e, f }) => { const k = a * d - b * c; return (p) => { const x = p.x - e, y = p.y - f; return { x: (d * x - c * y) / k, y: (a * y - b * x) / k }; }; };
 
-// How a point of the panel across a link lies on the sheet beside this side of
-// it, however deep it is and past the link's ends too: → { back(p) → that spot,
-// depth(p) → how far in from the edge p is }, or null.
-// One turn, size and place is found that suits most of the edge (its straight
-// part). Where the edge leaves that, on a rounded corner, the spot is moved to
-// meet it at the edge and eases back to the steady place further in, so
-// nothing is drawn twice or cut however tight the corner is.
-export function seamField(map, link, side) {
+// The two sides of a link beside each other: → { A, B (the spots that meet, about
+// every 4 px), reflect, depth(p) → how far into the panel across p is }, or null.
+function seamOf(map, link, side) {
   const o = side === 'a' ? 'b' : 'a';
   const ra = regionById(map, link[side].region), rb = regionById(map, link[o].region);
+  const n = Math.max(2, Math.min(240, Math.round(linkLength(map, link) / 4)));
+  const at = (sd) => { const st = linkStretch(map, link, sd); return st ? Array.from({ length: n + 1 }, (_, k) => spotAt(st, k / n)) : []; };
   if (!ra || !rb) return null;
-  const n = Math.max(1, Math.min(48, Math.round(linkLength(map, link) / 16)));
-  const at = (sd, t) => linkPoints(map, link, sd, t, t)[0];
-  const A = [], B = [];
-  for (let k = 0; k <= n; k++) { A.push(at(side, k / n)); B.push(at(o, k / n)); }
-  if (A.some(q => !q) || B.some(q => !q)) return null;
+  const A = at(side), B = at(o);
+  if (!A.length || !B.length) return null;
   const into = sideAlong(map, link, o, rb), reflect = sideAlong(map, link, side, ra) === into;
+  // the way most of the edge runs (its straight part), which depth is measured square to
+  const far = Math.max(1, Math.floor(n / 48)), few = Math.floor(n / far), a = (k) => A[k * far], b = (k) => B[k * far];
   let best = null;
-  for (let i = 0; i <= n; i++) for (let j = i + Math.max(1, Math.ceil(n / 2)); j <= n; j++) {
-    const m = fit(A[i], A[j], B[i], B[j], reflect);
+  for (let i = 0; i <= few; i++) for (let j = i + Math.max(1, Math.ceil(few / 2)); j <= few; j++) {
+    const m = fit(a(i), a(j), b(i), b(j), reflect);
     if (!m) continue;
     let off = 0;
-    for (let k = 0; k <= n; k++) off += Math.min(10, Math.hypot(m.a * A[k].x + m.c * A[k].y + m.e - B[k].x, m.b * A[k].x + m.d * A[k].y + m.f - B[k].y));
-    if (!best || off < best.off) best = { off, m, i, j };
+    for (let k = 0; k <= few && (!best || off < best.off); k++) off += Math.min(10, Math.hypot(m.a * a(k).x + m.c * a(k).y + m.e - b(k).x, m.b * a(k).x + m.d * a(k).y + m.f - b(k).y));
+    if (!best || off < best.off) best = { off, i, j };
   }
   if (!best) return null;
-  const s = B[best.i], e = B[best.j], l = Math.hypot(e.x - s.x, e.y - s.y), tx = (e.x - s.x) / l, ty = (e.y - s.y) / l, nx = -ty * into, ny = tx * into;
-  const steady = turnBack(best.m);
-  // the edge by how far along the steady way each cut is: how deep it lies there, and how far off its spot is
-  const cuts = [];
-  B.forEach((q, k) => {
-    const u = q.x * tx + q.y * ty, r = steady(q);
-    if (!cuts.length || u > cuts[cuts.length - 1].u + 0.5) cuts.push({ u, h: q.x * nx + q.y * ny, x: A[k].x - r.x, y: A[k].y - r.y });
-  });
-  const ease = Math.max(24, 3 * Math.max(...cuts.map(c => Math.hypot(c.x, c.y))));
-  const cutAt = (u) => {
-    if (u <= cuts[0].u) return cuts[0];
-    for (let k = 1; k < cuts.length; k++) if (u <= cuts[k].u) {
-      const p = cuts[k - 1], q = cuts[k], t = (u - p.u) / (q.u - p.u);
-      return { h: p.h + (q.h - p.h) * t, x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t };
-    }
-    return cuts[cuts.length - 1];
+  const s = b(best.i), e = b(best.j), l = Math.hypot(e.x - s.x, e.y - s.y), tx = (e.x - s.x) / l, ty = (e.y - s.y) / l, nx = -ty * into, ny = tx * into;
+  const cuts = []; // how deep the edge lies, by how far along that way
+  for (const q of B) { const u = q.x * tx + q.y * ty; if (!cuts.length || u > cuts[cuts.length - 1].u + 0.5) cuts.push({ u, h: q.x * nx + q.y * ny }); }
+  const depth = (p) => {
+    const u = p.x * tx + p.y * ty, v = p.x * nx + p.y * ny;
+    let lo = 0, hi = cuts.length - 1;
+    if (u <= cuts[0].u) return v - cuts[0].h;
+    if (u >= cuts[hi].u) return v - cuts[hi].h;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cuts[mid].u <= u) lo = mid; else hi = mid; }
+    const c = cuts[lo], d = cuts[hi];
+    return v - c.h - (d.h - c.h) * (u - c.u) / (d.u - c.u);
   };
-  const depth = (p) => p.x * nx + p.y * ny - cutAt(p.x * tx + p.y * ty).h;
-  const back = (p) => {
-    const c = cutAt(p.x * tx + p.y * ty), t = Math.max(0, Math.min(1, (p.x * nx + p.y * ny - c.h) / ease)), w = 1 - t * t * (3 - 2 * t), r = steady(p);
-    return { x: r.x + c.x * w, y: r.y + c.y * w };
-  };
-  return { back, depth };
+  return { A, B, reflect, depth };
 }
 
-// seamField, kept until the link or either of its panels changes: a drag asks
-// for the same ones every frame
-const fields = new WeakMap(); // link → { key, a?, b? }
-function fieldOf(map, link, side) {
+const FADE = 7; // spots (about 4 px each) past where a picture crosses that still count, less and less
+
+// The way back over a seam for what crosses it from spot i to spot j: → back(p),
+// where a point of the panel across lies on the sheet beside this side, however
+// deep it is and past the link's ends too.
+// One turn and size is found that suits that part of the edge best, so what is
+// carried keeps its shape. Where the two edges differ there, the spot is moved
+// to meet at the edge and eases back to the steady place further in.
+function wayBack({ A, B, reflect }, i, j) {
+  const lo = Math.max(0, i - FADE), hi = Math.min(A.length - 1, j + FADE), sy = reflect ? -1 : 1, P = [];
+  for (let k = lo; k <= hi; k++) {
+    const t = Math.max(0, i - k, k - j) / (FADE + 1);
+    P.push({ ax: A[k].x, ay: A[k].y, bx: B[k].x, by: B[k].y, w: 1 - t * t * (3 - 2 * t), r: 0 });
+  }
+  let st = null;
+  for (let go = 0; go < 12; go++) { // again, minding what fits badly (a rounded corner) less each time
+    let W = 0, ax = 0, ay = 0, bx = 0, by = 0, c = 0, s = 0, mb = 0, ma = 0;
+    for (const q of P) { const w = q.w / (1 + (q.r / 8) ** 2); q.v = w; W += w; ax += w * q.ax; ay += w * q.ay; bx += w * q.bx; by += w * q.by; }
+    ax /= W; ay /= W; bx /= W; by /= W;
+    for (const q of P) {
+      const x = q.bx - bx, y = (q.by - by) * sy, u = q.ax - ax, z = q.ay - ay;
+      c += q.v * (x * u + y * z); s += q.v * (x * z - y * u); mb += q.v * (x * x + y * y); ma += q.v * (u * u + z * z);
+    }
+    const h = Math.hypot(c, s);
+    if (!h || !mb) break;
+    const k = Math.sqrt(ma / mb) / h, C = c * k, D = s * k;
+    st = (p) => { const x = p.x - bx, y = (p.y - by) * sy; return { x: ax + C * x - D * y, y: ay + D * x + C * y }; };
+    let moved = 0;
+    for (const q of P) { const g = st({ x: q.bx, y: q.by }); q.dx = q.ax - g.x; q.dy = q.ay - g.y; const r = Math.hypot(q.dx, q.dy); moved = Math.max(moved, Math.abs(r - q.r)); q.r = r; }
+    if (moved < 0.1) break;
+  }
+  if (!st) return null;
+  let most = 0;
+  for (const q of P) { q.dx *= q.w; q.dy *= q.w; most = Math.max(most, q.r * q.w); }
+  const ease = Math.max(24, 4 * most);
+  return (p) => {
+    const g = st(p);
+    let near = Infinity, W = 0, x = 0, y = 0;
+    for (const q of P) {
+      const d = (q.bx - p.x) ** 2 + (q.by - p.y) ** 2, w = 1 / (d + 1) ** 2;
+      if (d < near) near = d;
+      W += w; x += w * q.dx; y += w * q.dy;
+    }
+    const t = Math.sqrt(near) / ease;
+    if (t >= 1) return g;
+    const e = (1 - t * t * (3 - 2 * t)) / W;
+    return { x: g.x + x * e, y: g.y + y * e };
+  };
+}
+
+// How a point of the panel across a link lies on the sheet beside this side of
+// it, for something that crosses all of it: → { back(p), depth(p) }, or null.
+export function seamField(map, link, side) {
+  const seam = seamOf(map, link, side), back = seam && wayBack(seam, 0, seam.A.length - 1);
+  return back ? { back, depth: seam.depth } : null;
+}
+
+// seamOf and the ways back over it, kept until the link or either of its
+// panels changes: a drag asks for the same ones every frame
+const seams = new WeakMap(); // link → { key, a?, b? }
+function keptSeam(map, link, side) {
   const key = JSON.stringify([link, regionById(map, link.a.region), regionById(map, link.b.region)]);
-  let kept = fields.get(link);
-  if (!kept || kept.key !== key) fields.set(link, kept = { key });
-  if (!(side in kept)) kept[side] = seamField(map, link, side);
+  let kept = seams.get(link);
+  if (!kept || kept.key !== key) seams.set(link, kept = { key });
+  if (!(side in kept)) { kept[side] = seamOf(map, link, side); if (kept[side]) kept[side].ways = new Map(); }
   return kept[side];
+}
+function keptWay(seam, i, j) {
+  const key = i * 1000 + j;
+  if (!seam.ways.has(key)) { if (seam.ways.size > 60) seam.ways.clear(); seam.ways.set(key, wayBack(seam, i, j)); }
+  return seam.ways.get(key);
 }
 
 // What a layer standing on `home` puts on the panels its linked edges lead to,
@@ -1362,7 +1410,10 @@ function fieldOf(map, link, side) {
 // those spots beside its own panel. Past the first panel it must paint the next
 // edge itself to go over it: big letters on a roof, carried onto the side, left
 // loose bits on the bonnet that no letter led to.
-export function carriedOnto(map, home, box, rough = false, touches = null) {
+// meets(spots): for each of those spots, whether the layer (or its group) lies
+// over it: what is carried is turned to suit that part of the edge. Without it,
+// or where it lies over none, box tells.
+export function carriedOnto(map, home, box, rough = false, touches = null, meets = null) {
   const done = new Set([home.id]), out = [];
   let ring = [{ id: home.id, back: (p) => p, past: () => Infinity }];
   while (ring.length) {
@@ -1370,10 +1421,15 @@ export function carriedOnto(map, home, box, rough = false, touches = null) {
       .map(side => ({ from, link, side, id: link[side === 'a' ? 'b' : 'a'].region, len: linkLength(map, link) }))));
     ring = [];
     for (const { from, link, side, id } of ways.sort((p, q) => q.len - p.len)) {
-      const f = !done.has(id) && fieldOf(map, link, side);
-      if (!f) continue;
+      const seam = !done.has(id) && keptSeam(map, link, side);
+      if (!seam) continue;
       if (touches && from.id !== home.id && !touches(linkPoints(map, link, side, 0, 1, 3).filter(p => from.past(p) > 0).map(from.back))) continue;
-      const step = { id, back: (p) => from.back(f.back(p)), past: (p) => Math.min(f.depth(p) + 4, from.past(f.back(p))) };
+      const spots = seam.A.map(from.back), last = spots.length - 1;
+      let on = meets ? meets(spots) : [];
+      if (!on.includes(true)) on = spots.map(q => q.x >= box.x0 && q.x <= box.x1 && q.y >= box.y0 && q.y <= box.y1);
+      const crossed = on.includes(true), back = keptWay(seam, crossed ? on.indexOf(true) : 0, crossed ? on.lastIndexOf(true) : last);
+      if (!back) continue;
+      const step = { id, back: (p) => from.back(back(p)), past: (p) => Math.min(seam.depth(p) + 4, from.past(back(p))) };
       const to = regionById(map, id), pieces = carryPieces({ ...step, to }, box, rough);
       if (!pieces.length) continue; // another edge may still bring something here
       done.add(id); ring.push(step);
@@ -1398,7 +1454,7 @@ function cutTo(pts, at) {
 // sheet it is kept to. box: { x0, y0, x1, y1 }, where the layer lies; pieces it
 // does not reach are left out. The panel is cut in four, and again, wherever
 // one matrix would be more than about half a pixel out (rough: a few pixels,
-// for a drag). The squares lie on whole pixels, so neighbours meet unseen; one
+// for a drag), down to 16px squares, or 4px round a tight corner. The squares lie on whole pixels, so neighbours meet unseen; one
 // that is only partly past the edges it is reached over is cut along them.
 export function carryPieces({ to, back, past }, box, rough = false) {
   const out = [], slack = rough ? 2.5 : 0.6, least = rough ? 32 : 16;
@@ -1411,8 +1467,8 @@ export function carryPieces({ to, back, past }, box, rough = false) {
     if (!onto && s <= 128) return;
     // the matrix through three of its corners, tried on the rest
     const ux = (Q[2].x - Q[0].x) / s, uy = (Q[2].y - Q[0].y) / s, vx = (Q[6].x - Q[0].x) / s, vy = (Q[6].y - Q[0].y) / s;
-    const flat = P.every((p, k) => Math.hypot(Q[0].x + ux * (p.x - x) + vx * (p.y - y) - Q[k].x, Q[0].y + uy * (p.x - x) + vy * (p.y - y) - Q[k].y) < slack);
-    if ((s > least && !flat) || (s > 64 && onto < 9)) { const h = s / 2; cut(x, y, h); cut(x + h, y, h); cut(x, y + h, h); cut(x + h, y + h, h); return; }
+    const far = Math.max(...P.map((p, k) => Math.hypot(Q[0].x + ux * (p.x - x) + vx * (p.y - y) - Q[k].x, Q[0].y + uy * (p.x - x) + vy * (p.y - y) - Q[k].y)));
+    if ((s > least && far >= slack) || (!rough && s > 4 && far > 1.5) || (s > (rough ? 64 : 32) && onto < 9)) { const h = s / 2; cut(x, y, h); cut(x + h, y, h); cut(x, y + h, h); cut(x + h, y + h, h); return; }
     const k = ux * vy - uy * vx;
     if (!onto || !k) return;
     const strip = cutTo([P[0], P[2], P[8], P[6]], [deep[0], deep[2], deep[8], deep[6]]);
