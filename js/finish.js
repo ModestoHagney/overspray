@@ -74,9 +74,10 @@ export function oneSparkle(doc, sparkle = liverySparkle(doc)) {
   for (const r of doc.finishRules || []) if ((w = fix(r.material, r.params))) { r.material = w.material; r.params = w.params; }
 }
 // what to call it: "Matte", "Matte + sparkle", "Custom"…
-export function finishLabel(material, params) {
+// under: only a texture, over the finish that is there
+export function finishLabel(material, params, under = false) {
   const f = readFinish(material, params), key = presetOf(f);
-  const name = key ? finishName(key) : 'Custom';
+  const name = under ? 'Same as the paint' : key ? finishName(key) : 'Custom';
   return f.sparkle ? `${name} + sparkle` : f.carbon ? `${name} + ${f.carbon.weave ? 'forged' : 'twill'} carbon` : name;
 }
 
@@ -172,7 +173,7 @@ export function finishList(doc) {
     out.push({ kind: 'colour', colour, material: r ? r.material : 'gloss', params: (r && r.params) || null, used: n });
   }
   for (const l of doc.layers) {
-    if (isArea(l)) out.push({ kind: 'area', id: l.id, name: l.name, material: l.material || 'gloss', params: l.matParams || null });
+    if (isArea(l)) out.push({ kind: 'area', id: l.id, name: l.name, material: l.material || 'gloss', params: l.matParams || null, ...(l.under ? { under: l.under } : {}) });
     else if (hasOwnFinish(l)) out.push({ kind: 'layer', id: l.id, name: l.name, material: l.material || 'gloss', params: l.matParams || null });
   }
   return out;
