@@ -22,6 +22,7 @@ const HELP = {
   'help()': 'This list, and what is open now.',
   'panels()': 'Every panel: its number, colour on the map, place on the sheet, corners, edges, twin and centreline. panels(13) for one, panels(13, 15) for some.',
   'corners(13)': "Shows a panel's corner and edge numbers on the sheet, zooms to it, and lists spots along its longer edges; corners(13, 15) for two at once, corners() to clear them.",
+  'find(13)': 'To look for a panel on the car: it turns pink and every other one grey, on the sheet and in the sim, where the numbers, links and centrelines go too. find(13, 15) shows the second one blue. find() puts the usual colours back: do that before going on.',
   'pair(13, 14)': 'Makes two panels twins, left and right. Links on one side are copied to the other. pair(13, null) unpairs. How they lie is worked out; a third value sets it: flip, flipV, rot180 or same.',
   'centre(3, 1, 4)': 'Centreline of a panel, from a corner to its match on the other side: corner numbers or positions [x, y]. centre(3, null) removes it.',
   'link([13, 2], [15, 5])': "Panel 13's edge 2 meets panel 15's edge 5 on the car. The copy on the other side is made too. A much longer edge gives a stretch as long as the shorter one: say where with { panel: 13, edge: 2, near: [x, y] }.",
@@ -46,7 +47,7 @@ const pointAt = ([x, y]) => ({ x, y });
 const isSpot = (v) => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite);
 class Wrong extends Error {} // said back to whoever ran the command
 
-// app.doc is the livery; env: { colour(i) → { hue, light }, changed(msg), settle(), undo(), save(), show(ids), state() }
+// app.doc is the livery; env: { colour(i) → { hue, light }, changed(msg), settle(), undo(), save(), show(ids), find(ids), state() }
 export function initMapCommands(app, env) {
   const map = () => {
     if (!app.doc.regionMap || !app.doc.template) throw new Wrong("Open a car's blank template first (File › Template)");
@@ -181,6 +182,15 @@ export function initMapCommands(app, env) {
         // spots along a longer edge, for a link that takes only part of it
         edges: edges.map((e) => ({ ...e, ...(e.length > 100 ? { along: linkPoints(map(), { a: { region: rs[i].id, from: pointAt(corners[e.corners[0] - 1]), to: pointAt(corners[e.corners[1] - 1]), dir: 1 } }, 'a', 0, 1, 50).slice(1, -1).map(xy) } : {}) })),
       })) };
+    },
+
+    async find(...which) {
+      const rs = which.filter((v) => v !== null && v !== undefined).map(panel);
+      if (rs.length > 2) throw new Wrong('find() shows one panel, or two');
+      await env.find(rs.map((r) => r.id));
+      await env.settle();
+      const { live } = env.state();
+      return { ok: true, showing: rs.map((r, i) => ({ panel: numOf(r), colour: ['pink', 'blue'][i] })), ...(live ? {} : { note: 'Live is off, so the car does not show it' }) };
     },
 
     pair(a, b, flip) {
