@@ -154,6 +154,22 @@ test('a Continues layer is trimmed to its panel and carried over each linked edg
   assert.match(seamsOf(m, shape(box(10, 10, 50, 50))).error, /no linked edges/);
 });
 
+test('the layers of a group are carried over a curved edge as one; loose ones each suit their own part', () => {
+  const edge = [[1000, 0], [1040, 100], [1110, 200], [1210, 300]].map(([x, y]) => ({ x, y }));
+  const m = parseRegionMap({ format: 'overspray-regions/1', car: 'x', size: 2048, regions: [
+    { id: 'left', name: 'Left', x: 0, y: 0, w: 300, h: 340 },
+    { id: 'right', name: 'Right', x: 1000, y: 0, w: 600, h: 300, points: [...edge, { x: 1600, y: 300 }, { x: 1600, y: 0 }] }],
+  links: [{ a: { region: 'left', from: { x: 300, y: 0 }, to: { x: 300, y: 340 }, dir: 1 }, b: { region: 'right', from: edge[0], to: edge[3], dir: 1 } }] });
+  const turns = (more) => {
+    const layers = [20, 230].map((y, i) => Object.assign(shape(box(270, y, 60, 60)), { id: 'l' + i, continues: 'left', ...more }));
+    const out = withSeams({ regionMap: m, layers }).layers;
+    return [0, 1].map(i => { const k = out.filter(o => o.carry && o.id.startsWith('l' + i)).map(o => o.carry).pop(); return Math.atan2(k.b, k.a) * 180 / Math.PI; });
+  };
+  const [a, b] = turns({}), [c, d] = turns({ groupId: 'g' });
+  assert.ok(Math.abs(a - b) > 12, `${a} ${b}`);
+  assert.ok(Math.abs(c - d) < 6, `${c} ${d}`);
+});
+
 test('a piece placed over a panel shows what a Continues layer paints over its spot, turned to match', () => {
   const m = map();
   // Lone stands on its side on the sheet: its line runs down, the matching one on the roof runs across

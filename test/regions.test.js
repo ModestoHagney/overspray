@@ -535,6 +535,55 @@ test('carriedOnto goes past the first panel only over an edge the layer paints',
   assert.ok(asked[0].some(p => Math.hypot(p.x - at.x, p.y - at.y) < 3)); // the edge, as it lies beside the layer's own panel
 });
 
+// a bumper with a straight edge against a bonnet whose edge bends back either side of its middle, a step at each shut line
+const nose = () => {
+  const edge = [[0, 0], [60, 120], [90, 220], [104, 232], [110, 330], [104, 428], [90, 440], [60, 540], [0, 660]].map(([d, y]) => ({ x: 410 - d, y }));
+  return parseRegionMap(rawMap({
+    regions: [
+      { id: 'bumper', x: 0, y: 0, w: 200, h: 680 },
+      { id: 'bonnet', x: 300, y: 0, w: 500, h: 660, points: [...edge, { x: 800, y: 660 }, { x: 800, y: 0 }] },
+    ],
+    links: [{ a: { region: 'bumper', from: { x: 200, y: 0 }, to: { x: 200, y: 680 }, dir: 1 }, b: { region: 'bonnet', from: { x: 410, y: 0 }, to: { x: 410, y: 660 }, dir: 1 } }] }));
+};
+const starAt = (x, y, r = 80) => Array.from({ length: 10 }, (_, i) => { const a = i * Math.PI / 5, k = i % 2 ? r * 0.4 : r; return { x: x + k * Math.cos(a), y: y + k * Math.sin(a) }; });
+const carriedStar = (map, home, x, y, r) => {
+  const star = starAt(x, y, r), meets = (spots) => spots.map(q => pointInPolygon(star, q.x, q.y));
+  return { star, pieces: carriedOnto(map, regionById(map, home), { x0: x - 90, y0: y - 90, x1: x + 90, y1: y + 90 }, false, null, meets) };
+};
+const areaOf = (pts) => Math.abs(pts.reduce((n, p, i) => { const q = pts[(i + 1) % pts.length]; return n + p.x * q.y - q.x * p.y; }, 0)) / 2;
+const turnOf = (pieces) => { const { m } = pieces.reduce((p, q) => (areaOf(q.strip) > areaOf(p.strip) ? q : p)); return Math.atan2(m.b, m.a) * 180 / Math.PI; };
+
+test('what is carried keeps its shape, whichever panel it starts on, and meets at the seam', () => {
+  const map = nose(), [link] = map.links;
+  for (const [home, side, x, y] of [['bumper', 'a', 195, 180], ['bumper', 'a', 190, 340], ['bonnet', 'b', 310, 330], ['bonnet', 'b', 345, 160]]) {
+    const { star, pieces } = carriedStar(map, home, x, y), o = side === 'a' ? 'b' : 'a';
+    // away from the seam it is only turned and sized, never squashed
+    let all = 0, bent = 0;
+    for (const { m, strip } of pieces) {
+      const p = Math.hypot(m.a, m.b), q = Math.hypot(m.c, m.d), skew = Math.abs(m.a * m.c + m.b * m.d) / (p * q), n = areaOf(strip);
+      all += n; if (skew > 0.03 || Math.abs(p / q - 1) > 0.03) bent += n;
+    }
+    assert.ok(pieces.length && bent / all < 0.35, `${home} ${y}: ${bent / all}`);
+    let met = 0;
+    for (let k = 1; k < 200; k++) {
+      const [p] = linkPoints(map, link, side, k / 200, k / 200), [q] = linkPoints(map, link, o, k / 200, k / 200);
+      const on = pointInPolygon(star, p.x, p.y) && pieces.find(c => pointInPolygon(c.strip, q.x, q.y));
+      if (!on) continue;
+      met++;
+      assert.ok(Math.hypot(on.m.a * p.x + on.m.c * p.y + on.m.e - q.x, on.m.b * p.x + on.m.d * p.y + on.m.f - q.y) < 1.5, `${home} ${y}: ${k}`);
+    }
+    assert.ok(met > 5);
+  }
+});
+
+test('what is carried from the middle of the edge is not tilted, and it turns smoothly when slid along', () => {
+  const map = nose(), at = (y) => turnOf(carriedStar(map, 'bumper', 195, y).pieces);
+  assert.ok(Math.abs(at(340)) < 1, `${at(340)}`);
+  let last = at(100);
+  assert.ok(Math.abs(last) > 15); // out on the wing it follows the edge there
+  for (let y = 105; y <= 580; y += 5) { const now = at(y); assert.ok(Math.abs(now - last) < 3, `${y}: ${last} to ${now}`); last = now; }
+});
+
 // ---------------------------------------------------------------- centerline
 
 test('centerLine runs square to the twin corners through their midpoint, spanning the region', () => {
