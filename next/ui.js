@@ -2,7 +2,7 @@
 // the panel cards, dialogs, the right-click menu and the toast. It reads the
 // app state and calls back into `actions`; it holds no livery state itself.
 
-import { pieces, hue, pairList, PAIR_COLOURS } from './map.js';
+import { pieces, hue, pairList, partName, PAIR_COLOURS } from './map.js';
 import { SHAPES, PLAIN_SHAPES, roundedOf, plainOf, hollowOf, hollowed, softened, boxOutline, aspect, hasInner } from '../js/shapes.js';
 import { PATTERNS, PATTERN_LIMITS, patternKind } from '../js/patterns.js';
 import { placedSets } from '../js/pieces.js';
@@ -123,7 +123,7 @@ const MAP_TOOLS = [
   ['mcentre', 'Centreline: for a panel that crosses the middle (bonnet, roof)'],
   ['mpair', 'Pair panels: the left and right twins, so Mirrored paints both'],
   ['mlink', 'Link edges: where two panels meet, so paint carries across'],
-  ['mplace', 'Place a piece: where a loose part (a wing, a tow hook cover) sits on the car'],
+  ['mplace', 'Place a part: where a part drawn on its own (a wing, a door handle) sits on the car'],
 ];
 const PANELS = ['layers', 'props'];
 const FINISH_TIPS = { gloss: 'Shiny, like new paint', satin: 'A soft sheen, between Gloss and Matte', matte: 'Dull, with a little shine', flat: 'No shine at all', metallic: 'Shiny, with a metal glint', pearl: 'Metallic with a softer glow', candy: 'Deep and glossy, half metal', chrome: 'A mirror: it reflects everything', velvet: 'Metal with a soft, dusty sheen' };
@@ -795,10 +795,11 @@ export function initUI(app, actions, version) {
     return `<div class="sub">${g.was ? 'Change group' : 'New group'}</div>` + field('Name', `<input id="m-groupname" type="text" maxlength="80" placeholder="Mirrors" value="${esc(g.name)}">`) +
       `<div class="note">${g.ids.length ? `${g.ids.length} panel${g.ids.length > 1 ? 's' : ''} picked` : 'Click panels to pick them'}</div>` +
       [...new Set(from.map((r) => r.group))].map((o) => `<div class="note">${esc(from.filter((r) => r.group === o).map((r) => panelLabel(r.name).text).join(', '))} will move here from ${esc(o)}</div>`).join('') +
-      `<div class="acts"><button class="btn main" data-act="groupDone">Done</button><button class="btn" data-act="groupCancel">Cancel</button></div>` +
-      (g.was ? '<div class="acts"><button class="btn" data-act="groupDelete" title="Its panels stay, in no group">Delete group</button></div>' : '');
+      `<div class="acts"><button class="btn main" data-act="groupDone">Done</button><button class="btn" data-act="groupCancel">Cancel</button></div>`;
   }
-  const groupRows = (m, data, tip) => groupNames(m).map((g) => `<button class="row" data-${data}="${esc(g)}" title="${tip}"><span class="name">${esc(g)}</span><span class="tags">${inGroup(m, g).length}</span></button>`).join('');
+  // something the panel has, with the × that takes it off
+  const removable = (label, value, act, tip) => field(label, `<span class="xval"><span>${esc(value)}</span><button class="rowx" data-act="${act}" title="${tip}" aria-label="${tip}">${svg('close')}</button></span>`);
+  const groupRows = (m, data, tip) => groupNames(m).map((g) => `<div class="row" data-${data}="${esc(g)}" title="${tip}"><span class="name">${esc(g)}</span>${data === 'editgroup' ? `<button class="rowx" data-delgroup="${esc(g)}" title="Delete the group. Its panels stay" aria-label="Delete ${esc(g)}">${svg('close')}</button>` : ''}<span class="tags">${inGroup(m, g).length}</span></div>`).join('');
   const groupsList = (m) => '<div class="sub">Groups</div>' + groupRows(m, 'editgroup', 'See its panels, add some or take some out') +
     '<div class="acts"><button class="btn" data-act="groupStartNew" title="Panels in a group are filled together">New group</button></div>';
   // Fill panel is in use: the map's groups, to fill from a list
@@ -806,22 +807,32 @@ export function initUI(app, actions, version) {
     const m = app.tool === 'piece' && app.mode !== 'map' && app.doc.regionMap;
     return m && groupNames(m).length ? '<div class="sub">Groups</div>' + groupRows(m, 'fillgroup', 'Fill the whole group') + '<hr class="rule">' : '';
   }
+  // Place a part: which of its three steps this is
+  function layHtml(m, r) {
+    const step = actions.layStep(), pl = r && (m.places || []).find((x) => x.piece.region === r.id), on = pl && m.regions.find((x) => x.id === pl.at.region);
+    return step === 'pick' ? '<div class="sub">Place a part</div><div class="note">Click a part on the sheet: a wing, a door handle, a bonnet trim. Click one already placed to change it.</div>'
+      : step === 'place' ? `<div class="sub">Placing ${esc(partName(r))}</div><div class="note">Click where it sits on the car</div><div class="acts"><button class="btn" data-act="layCancel">Cancel</button></div>`
+        : `<div class="sub">Adjusting ${esc(partName(r))}</div>` + removable('Placed over', on ? on.name : '', 'unplace', 'Take it off the car') +
+          `<div class="acts"><button class="btn" data-act="snapPlace" title="${SNAP_TIP}">Snap to lines</button></div><div class="acts"><button class="btn main" data-act="layDone">Done</button><button class="btn" data-act="layCancel" title="Back to how it was">Cancel</button></div>`;
+  }
+  const SNAP_TIP = 'Fit its outline to the lines drawn on the panel. Put it roughly in place first';
   function pieceHtml() {
     const m = app.doc.regionMap, list = pieces(m);
     if (!list.length) return '<div class="note">Open a blank template to get a map</div>' + libraryHtml();
     const r = list.find((x) => x.id === app.piece);
     const edit = actions.groupEditing();
-    const top = edit ? groupEditHtml(m, edit) : !r ? '<div class="note">Click a panel</div>'
+    const laying = app.tool === 'mplace';
+    const top = edit ? groupEditHtml(m, edit) : laying ? layHtml(m, r) : !r ? '<div class="note">Click a panel</div>'
       : field('Name', `<input id="m-name" type="text" value="${esc(r.name)}">`) +
         field('Twin', `<select id="m-pair">${opt('', 'None', !r.mirror)}${list.filter((x) => x !== r).map((x) => opt(x.id, x.name, x.id === r.mirror)).join('')}</select>`) +
         (r.mirror ? field('Flip', `<select id="m-flip" title="How the twin lies on the sheet compared with this panel">${Object.entries(MIRROR_NAMES).map(([k, v]) => opt(k, v, k === (r.mirrorKind || 'flip'))).join('')}</select>`) : '') +
         (r.group ? field('Group', `<span>${esc(r.group)}</span>`) : '') +
         (() => { // a loose piece placed where it sits on the car
           const pl = (m.places || []).find((x) => x.piece.region === r.id), on = pl && list.find((x) => x.id === pl.at.region);
-          return !pl ? '' : field('Placed over', `<span>${esc(on ? on.name : '')}</span>`) + '<div class="acts"><button class="btn" data-act="unplace" title="It stops showing what is painted at its spot on the car">Remove place</button><button class="btn" data-act="snapPlace" title="Fit its outline to the lines drawn on the panel. Put it roughly in place first">Snap to lines</button></div>';
+          return !pl ? '' : removable('Placed over', on ? on.name : '', 'unplace', 'Take it off the car') + `<div class="acts"><button class="btn" data-act="snapPlace" title="${SNAP_TIP}">Snap to lines</button></div>`;
         })() +
-        `<div class="acts"><button class="btn" data-act="centreStart" title="Two matching corners, one each side"${r.center ? ' disabled' : ''}>Set centreline</button><button class="btn" data-act="centreRemove"${r.center ? '' : ' disabled'}>Remove centreline</button></div>`;
-    return top + '<hr class="rule">' + (edit ? '' : groupsList(m) + '<hr class="rule">') +
+        (r.center ? removable('Centreline', 'Set', 'centreRemove', 'Remove the centreline') : '<div class="acts"><button class="btn" data-act="centreStart" title="Two matching corners, one each side">Set centreline</button></div>');
+    return top + '<hr class="rule">' + (edit || laying ? '' : groupsList(m) + '<hr class="rule">') +
       `<div class="maptable"><span class="sub">Show the map</span><span class="col" title="The sheet on this screen">Sheet</span><span class="col" title="The car in iRacing. C turns it all on or off">Sim</span>` +
       [['Panel colours', 'colours', 'carColours', '1', 'Each panel in its own colour, with its name, so you can tell them apart', ''],
         ['Linked edges', 'links', 'carLinks', '2', 'Linked edges in their colours', ' (always shown while Link edges is in use)'],
@@ -1725,6 +1736,7 @@ export function initUI(app, actions, version) {
     if (t.dataset.repcdrop !== undefined) return actions.dropRepeatColour(+t.dataset.repcdrop);
     if (t.dataset.fstopdrop !== undefined) return actions.dropFadeColour(+t.dataset.fstopdrop);
     if (t.dataset.piece) return actions.pickPiece(t.dataset.piece);
+    if (t.dataset.delgroup) return actions.groupDelete(t.dataset.delgroup);
     if (t.dataset.editgroup) return actions.groupStart(t.dataset.editgroup);
     if (t.dataset.pairrow) return actions.pairOpen(t.dataset.pairrow);
     if (t.dataset.tool === 'image') return actions.openLibrary(); // nothing to arm: it opens the library

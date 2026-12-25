@@ -7,7 +7,7 @@
 import { SIZE, createImageLayer, loadImage } from '../js/engine.js';
 import { regionOutline, regionById, centerLine, snapToOutline, slideAlong, linkParts, alongLink, edgeSpan, labelPoint, panelLabel, linkPoints, linkLength, linkDir, nearestIsStretch, matchPoint, cornersAndEdges, twinLink, twinOf, syncTwin, addTwins, setMirror, suggestPairs, pointInPolygon, edgeSide, edgeLink, swapLinkEnds, linkMids, midsFit, addMid, moveMid, removeMid, shiftMid, centreSpot, slideSide, alongEdge, MIRROR_KINDS } from '../js/regions.js';
 import { pieceAt } from '../js/mirror.js';
-import { placeOf, placeAt, laidOver, shifted, setPlace, dropPlace, linesNear, snapTo } from '../js/pieces.js';
+import { placeOf, placeAt, laidOver, shifted, setPlace, linesNear, snapTo } from '../js/pieces.js';
 import { hexToRgb } from './picker.js';
 
 export const GUIDE = 'Panel guide'; // the layer that puts the panel colours on the car
@@ -194,6 +194,9 @@ export async function syncGuide(doc, on) {
   doc.layers.push(layer);
 }
 
+// a panel in a sentence: panel 33, or the name it was given
+export const partName = (r) => { const l = panelLabel(r.name); return l.number ? `panel ${l.text}` : r.name; };
+
 export function initMap(app, env) {
   const { screenToDoc, docToScreen, requestDraw } = env;
   let pending = null;   // centreline: the first corner clicked, { region, x, y }
@@ -222,11 +225,16 @@ export function initMap(app, env) {
   // Centreline tool (from the toolbar) also keeps going, one panel after another.
   let pairFirst = null; // pair: the panel clicked first, waiting for its partner
   let undos = [];       // centreline and pair: how to take back each one made, newest last → what to say
-  // Place a piece: click a loose piece, then the spot on the car where it sits.
-  // A see-through copy of it lies there, to drag, size by its corners and turn
-  // by its round handle. Its twin is placed with it. Places live in the map
-  // (see pieces.js).
+  // Place a part, in three steps (layStep): pick a part (the one under the
+  // pointer lights up); then a see-through copy of it goes with the pointer and
+  // a click puts it down, whatever is under it; then the copy is dragged, sized
+  // by its corners and turned by its round handle until Done. No click ever
+  // means two things. Its twin is placed with it. Places live in the map (see
+  // pieces.js).
   let lay = null;       // the copy being dragged: { place, kind: 'move' | 'size' | 'turn', at (its line as it was), mid, start, moved }
+
+  let layAt = null;     // where the pointer is on the sheet, for the copy that goes with it
+  let layOver = null;   // the part a click would pick, by its id
 
   const map = () => app.doc.regionMap;
   const sel = () => (map() && app.piece ? regionById(map(), app.piece) : null);
@@ -521,7 +529,6 @@ export function initMap(app, env) {
     }
     return best && best.r;
   }
-  const sizeOf = (r) => { const o = regionOutline(r); return Math.abs(o.reduce((n, p, i) => { const q = o[(i + 1) % o.length]; return n + p.x * q.y - q.x * p.y; }, 0)) / 2; };
   // the copy's handles on the screen: its four corners, and the round one that turns it, off the middle of its first side.
   // Round a copy that is small on the screen they stand further out, to leave its middle free to drag it by
   function layHandles(over) {
@@ -531,19 +538,54 @@ export function initMap(app, env) {
     const top = { x: (box[0].x + box[1].x) / 2, y: (box[0].y + box[1].y) / 2 }, l = Math.hypot(top.x - mid.x, top.y - mid.y) || 1;
     return { box, top, turn: { x: top.x + (top.x - mid.x) / l * 26, y: top.y + (top.y - mid.y) / l * 26 } };
   }
+  const layStep = () => { const cur = app.tool === 'mplace' && map() ? sel() : null; return !cur ? 'pick' : placeOf(map(), cur.id) ? 'adjust' : 'place'; };
+  // the part a click here picks: one that is placed, by its copy on the car, or the panel under the pointer
+  function partAt(p) {
+    const m = map(), on = [...(m.places || [])].reverse().find(pl => { const over = laidOver(m, pl); return over && pointInPolygon(over.pts, p.x, p.y); });
+    return on ? regionById(m, on.piece.region) : pieceAt(m, p.x, p.y);
+  }
+  // where the part would go if it were put down here; null over the part itself
+  function layHere(cur, p) {
+    const m = map();
+    if (pointInPolygon(regionOutline(cur), p.x, p.y)) return null;
+    const r = pieceAt({ ...m, regions: m.regions.filter(o => o !== cur) }, p.x, p.y) || nearestPiece(p, cur.id);
+    return r && placeAt(cur, r, p.x, p.y);
+  }
+  // which part of the adjusted copy is under the pointer
+  function layGrip(over, p, s) {
+    const h = layHandles(over), by = (q) => Math.hypot(q.x - s.x, q.y - s.y) <= 9;
+    return by(h.turn) ? 'turn' : h.box.some(by) ? 'size' : pointInPolygon(over.pts, p.x, p.y) || pointInPolygon(over.box, p.x, p.y) ? 'move' : null;
+  }
   function layDown(p, s) {
-    const m = map(), place = placeOf(m, app.piece), over = place && laidOver(m, place);
-    if (over) { // the picked piece is placed: a press on its copy moves, sizes or turns it
-      const h = layHandles(over), by = (q) => Math.hypot(q.x - s.x, q.y - s.y) <= 9;
-      const kind = by(h.turn) ? 'turn' : h.box.some(by) ? 'size' : pointInPolygon(over.pts, p.x, p.y) || pointInPolygon(over.box, p.x, p.y) ? 'move' : null;
-      if (kind) { lay = { place, kind, at: place.at, mid: over.mid, start: p, moved: false }; return; }
+    const m = map(), cur = sel(), step = layStep();
+    if (step === 'adjust') { // a press on the copy moves, sizes or turns it; anywhere else does nothing
+      const place = placeOf(m, cur.id), over = laidOver(m, place), kind = over && layGrip(over, p, s);
+      if (kind) lay = { place, kind, at: place.at, mid: over.mid, start: p, moved: false };
+      return;
     }
-    const cur = sel(), r = pieceAt(m, p.x, p.y) || (cur && !place ? nearestPiece(p, cur.id) : null);
-    if (!r) { env.say('Click a loose piece'); return; }
-    if (place && r.id === place.at.region) return; // beside the copy, on the panel it lies on
-    if (!cur || place || r === cur || sizeOf(r) <= sizeOf(cur)) { env.pickPiece(r.id); return; } // another piece: that one instead
-    const made = placeAt(cur, r, p.x, p.y), twin = setPlace(m, made);
-    env.mapChanged(`${cur.name} placed over ${r.name}${twin ? `, and ${nameOf(twin.piece.region)} on the other side` : ''}. Drag it into position`);
+    if (step === 'pick') {
+      const r = partAt(p);
+      if (r) { layAt = p; layOver = null; env.pickPiece(r.id); } else env.say('Click a part to place');
+      return;
+    }
+    const made = layHere(cur, p);
+    if (!made) { env.say(`Click where ${partName(cur)} sits on the car`); return; }
+    const twin = setPlace(m, made);
+    env.mapChanged(`${cur.name} placed over ${nameOf(made.at.region)}${twin ? `, and ${nameOf(twin.piece.region)} on the other side` : ''}. Drag it into position`);
+  }
+  // the pointer moves with no button down: the copy follows it, or what a click would do shows
+  function layHover(p, s) {
+    const step = layStep(), cur = sel();
+    layAt = p;
+    if (step === 'pick') {
+      const r = partAt(p);
+      if ((r && r.id) !== layOver) { layOver = r && r.id; requestDraw(); }
+      env.pointer(r ? 'pointer' : 'default');
+    } else if (step === 'place') { env.pointer('copy'); requestDraw(); }
+    else {
+      const over = laidOver(map(), placeOf(map(), cur.id));
+      env.pointer({ move: 'move', size: 'nwse-resize', turn: 'grab' }[over && layGrip(over, p, s)] || 'default');
+    }
   }
   function layMove(p) {
     const { mid, start } = lay, to = { x: p.x - mid.x, y: p.y - mid.y }, was = { x: start.x - mid.x, y: start.y - mid.y };
@@ -638,6 +680,7 @@ export function initMap(app, env) {
   function move(e, s) {
     if (!map()) return;
     if (lay) { layMove(screenToDoc(s.x, s.y)); return; }
+    if (app.tool === 'mplace' && map()) { layHover(screenToDoc(s.x, s.y), s); return; }
     if (app.tool === 'mlink') {
       const p = screenToDoc(s.x, s.y);
       if (slide) {
@@ -696,9 +739,11 @@ export function initMap(app, env) {
     if (app.tool === 'mplace' && map() && app.piece) {
       const place = placeOf(map(), app.piece), way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], by = e.shiftKey ? 10 : 1;
       if (place && way) { place.at = shifted(place.at, { x: 0, y: 0 }, { dx: way[0] * by, dy: way[1] * by }); layDone(place); return true; }
-      if (place && back) { dropPlace(map(), app.piece); env.mapChanged(`${nameOf(app.piece)} no longer placed`); return true; }
-      if (e.key === 'Escape') { env.pickPiece(null); return true; }
+      if (place && back) { env.unplace(); return true; }
+      if (e.key === 'Escape') { env.layCancel(); return true; }
+      if (place && e.key === 'Enter') { env.layDone(); return true; }
     }
+    if (app.tool === 'mpick' && back && map() && !env.groupEditing() && placeOf(map(), app.piece)) { env.unplace(); return true; }
     if ((app.tool === 'mcentre' || app.tool === 'mpair') && back) { // takes back the last click
       if (pending || pairFirst) { pending = snap = pairFirst = null; if (app.tool === 'mpair') env.pickPiece(null); else { requestDraw(); env.refreshChrome(); } }
       else if (undos.length) env.mapChanged(undos.pop()());
@@ -721,7 +766,7 @@ export function initMap(app, env) {
     else env.pickPiece(null);
     return true;
   }
-  function cancel() { pending = snap = seam = slide = pull = pickedMid = picked = pairFirst = lay = first = hover = handle = null; ends = []; undos = []; }
+  function cancel() { pending = snap = seam = slide = pull = pickedMid = picked = pairFirst = lay = layAt = layOver = first = hover = handle = null; env.pointer(null); ends = []; undos = []; }
 
   const hint = () => {
     if (app.tool === 'hand') return 'Drag to move the sheet · wheel zooms · H or Esc puts it down';
@@ -731,9 +776,10 @@ export function initMap(app, env) {
     if (app.tool === 'mpair' && app.pairOpen) return `Click a panel to pair ${nameOf(app.pairOpen.ids[0])} with it instead · Esc closes the row`;
     if (app.tool === 'mpair') return (pairFirst ? `Now click the pair of ${nameOf(pairFirst)}` : 'Click a panel, then its pair on the other side of the car') + (!pairFirst && sel() && sel().mirror ? ' · F tries the next flip' : '') + takeBack;
     if (app.tool === 'mplace') {
-      const cur = sel();
-      return cur && placeOf(map(), cur.id) ? `Drag ${cur.name} into position · corners resize it · the round handle turns it · arrows nudge it (Shift: 10 px) · Delete takes it off · Esc lets go`
-        : cur ? `Now click where ${cur.name} sits on the car · click another piece to pick that one instead` : 'Click a loose piece (a wing or a tow hook cover, say), then where it sits on the car';
+      const step = layStep();
+      return step === 'pick' ? 'Click a part to place it, or one already placed to change it'
+        : step === 'place' ? `Click where ${partName(sel())} sits on the car · Esc puts it back`
+          : `Drag ${partName(sel())} into position · corners resize it · the round handle turns it · arrows nudge it (Shift: 10 px) · Delete takes it off · Enter when done`;
     }
     if (app.tool === 'mlink') return [(pickedMid ? '← → nudge this handle (Shift: 10 px) · Alt+click unlocks it · ' : picked ? '← → nudge this end (Shift: 10 px) · Esc lets go · ' : '') + 'Click an edge near one end, then the edge it meets on the other panel near the end that meets it · drag a handle on a link where its colours do not meet on the car: a square one is locked (Shift+drag: both sides) · Ctrl+click places one end at a time · drag a link\'s end to move it (hold Alt to skip snapping), Shift+click it to nudge it with ← → · click a link\'s end to swap which ends meet · Alt+click removes a link, or unlocks a handle',
       'Click the other end, on the same panel', 'Now the edge it meets on the other panel, near the end that meets 1 · Ctrl+click places its two ends instead, the one that meets 1 first', 'And the spot that meets end 2'][ends.length] + (ends.length ? takeBack : '');
@@ -861,7 +907,16 @@ export function initMap(app, env) {
       ends.forEach((c, k) => { if (sug && k < 2) return; dot(c, 8, accent); const a = S(c); ctx.fillStyle = '#ffffff'; ctx.fillText(String(k % 2 + 1), a.x, a.y + 0.5); }); // 1 meets 1, 2 meets 2
     }
     // placed pieces: each one's outline where it sits on the car, and the picked one as a see-through copy
-    for (const pl of m.places || []) {
+    // (Place a part: also the copy that goes with the pointer, and the part a click would pick)
+    const step = app.tool === 'mplace' && layStep(), carried = step === 'place' && layAt && layHere(cur, layAt), over = step === 'pick' && layOver && regionById(m, layOver);
+    if (over) {
+      const on = placeOf(m, over.id), laid = on && laidOver(m, on);
+      for (const pts of [regionOutline(over), ...(laid ? [laid.pts] : [])]) {
+        trace(pts); ctx.fillStyle = accent; ctx.globalAlpha = 0.45; ctx.fill(); ctx.globalAlpha = 1;
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 5; ctx.stroke(); ctx.strokeStyle = accent; ctx.lineWidth = 3; ctx.stroke();
+      }
+    }
+    for (const pl of [...(m.places || []), ...(carried ? [carried] : [])]) {
       const on = !!cur && pl.piece.region === cur.id;
       if (app.tool !== 'mplace' && !on && !(cur && pl.at.region === cur.id)) continue;
       const over = laidOver(m, pl);
@@ -878,7 +933,7 @@ export function initMap(app, env) {
         ctx.restore();
       }
       trace(over.pts); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3.5; ctx.stroke(); ctx.strokeStyle = accent; ctx.lineWidth = 1.5; ctx.stroke();
-      if (!on || app.tool !== 'mplace') continue;
+      if (!on || step !== 'adjust') continue;
       const h = layHandles(over);
       ctx.beginPath(); h.box.forEach((a, i) => (i ? ctx.lineTo(a.x, a.y) : ctx.moveTo(a.x, a.y))); ctx.closePath();
       ctx.moveTo(h.top.x, h.top.y); ctx.lineTo(h.turn.x, h.turn.y);
@@ -923,5 +978,5 @@ export function initMap(app, env) {
     }
   }
 
-  return { down, move, up, key, cancel, hint, drawOverlay, snapPlace };
+  return { down, move, up, key, cancel, hint, drawOverlay, snapPlace, layStep };
 }
