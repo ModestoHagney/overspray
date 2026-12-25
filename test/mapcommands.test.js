@@ -16,15 +16,15 @@ const car = () => ({ ...createRegionMap('Test'), regions: [
 ], links: [] });
 
 function setUp({ template = {}, save = { saved: 'Test.json' } } = {}) {
-  const app = { doc: { template, regionMap: car() } }, steps = [JSON.stringify(app.doc.regionMap)], shown = [];
+  const app = { doc: { template, regionMap: car() } }, steps = [JSON.stringify(app.doc.regionMap)], shown = [], found = [];
   const env = {
     colour: (i) => ({ hue: (i * 137.5) % 360, light: i % 2 === 1 }),
     changed: async () => { steps.push(JSON.stringify(app.doc.regionMap)); },
     settle: async () => save, save: async () => save,
     undo: async () => { if (steps.length < 2) return false; steps.pop(); app.doc.regionMap = JSON.parse(steps.at(-1)); return true; },
-    show: (ids) => shown.push(ids), state: () => ({ car: 'Test' }),
+    show: (ids) => shown.push(ids), find: async (ids) => { found.push(ids); }, state: () => ({ car: 'Test', live: true }),
   };
-  return { app, o: initMapCommands(app, env), steps, shown, map: () => app.doc.regionMap };
+  return { app, o: initMapCommands(app, env), steps, shown, found, map: () => app.doc.regionMap };
 }
 
 test('corners and edges are numbered round the outline, each edge from its corner to the next', () => {
@@ -80,6 +80,16 @@ test('corners shows the panels asked for, and none clears them', async () => {
   assert.equal((await o.corners(1, 2)).showing.length, 2);
   await o.corners();
   assert.deepEqual(shown, [['piece_1', 'piece_2'], []]);
+});
+
+test('find lights up one panel or two, and none puts the usual colours back', async () => {
+  const { o, found, map } = setUp(), was = JSON.stringify(map());
+  assert.deepEqual(await o.find(6, 2), { ok: true, showing: [{ panel: 6, colour: 'pink' }, { panel: 2, colour: 'blue' }] });
+  assert.deepEqual((await o.find()).showing, []);
+  assert.deepEqual(found, [['piece_6', 'piece_2'], []]);
+  assert.match((await o.find(1, 2, 3)).error, /one panel, or two/);
+  assert.match((await o.find(99)).error, /no panel 99/);
+  assert.equal(JSON.stringify(map()), was); // only looked at: the map is as it was
 });
 
 test('an edge to an edge makes a link, and its copy on the other side once the panels are paired', async () => {

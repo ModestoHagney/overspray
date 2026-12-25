@@ -3952,6 +3952,13 @@ async function boot() {
     save: () => saveMapFile(true),
     async undo() { const p = undo(); if (!p) return false; await p; return true; },
     show: showPanels,
+    // the grey view of Pair panels, on these panels; none: back to the usual one
+    async find(ids) {
+      if (app.tool !== 'mpair' && ids.length) actions.setTool('mpair');
+      if (ids.length) return actions.pairShow({ key: ids.join('|'), ids });
+      await actions.pairEnd();
+      if (app.tool === 'mpair') actions.setTool('mpick');
+    },
     state: () => ({ car: app.mapping ? app.mapping.car : null, mapsFolder: app.mapsDir ? app.mapsDir.name + (app.mapsDir.ok ? '' : ' (click Allow)') : 'none chosen: click Choose maps folder', file: app.mapping && app.mapping.file, live: app.live && !app.liveBad }),
   });
   if (app.reviewPage || app.mapperPage) {
