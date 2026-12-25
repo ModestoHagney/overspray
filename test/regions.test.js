@@ -1020,3 +1020,12 @@ test('linkParts cuts both sides at the same spots of the join, whichever way a m
   assert.deepEqual(cuts('b'), [1000, 1100, 1200, 1300, 1400]);
   assert.deepEqual(linkParts(map, l, 'a', 4, Infinity).map(p => p.length), [2, 2, 2, 2]);
 });
+
+test('a panel is labelled by its number until it is named, underlined when it reads as another upside down', async () => {
+  const { panelLabel } = await import('../js/regions.js');
+  assert.deepEqual(panelLabel('panel_13'), { text: '13', number: true, line: false });
+  assert.deepEqual(panelLabel('hood'), { text: 'hood', number: false, line: false });
+  const lined = [];
+  for (let n = 1; n < 100; n++) if (panelLabel(`panel_${n}`).line) lined.push(n);
+  assert.deepEqual(lined, [6, 9, 16, 18, 19, 61, 66, 68, 81, 86, 89, 91, 98, 99]);
+});

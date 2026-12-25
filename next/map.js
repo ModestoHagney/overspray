@@ -5,7 +5,7 @@
 // corrected.
 
 import { SIZE, createImageLayer, loadImage } from '../js/engine.js';
-import { regionOutline, regionById, centerLine, snapToOutline, slideAlong, linkParts, alongLink, edgeSpan, labelPoint, linkPoints, linkLength, linkDir, nearestIsStretch, matchPoint, cornersAndEdges, twinLink, twinOf, syncTwin, addTwins, setMirror, suggestPairs, pointInPolygon, edgeSide, edgeLink, swapLinkEnds, linkMids, midsFit, addMid, moveMid, removeMid, shiftMid, centreSpot, slideSide, alongEdge, MIRROR_KINDS } from '../js/regions.js';
+import { regionOutline, regionById, centerLine, snapToOutline, slideAlong, linkParts, alongLink, edgeSpan, labelPoint, panelLabel, linkPoints, linkLength, linkDir, nearestIsStretch, matchPoint, cornersAndEdges, twinLink, twinOf, syncTwin, addTwins, setMirror, suggestPairs, pointInPolygon, edgeSide, edgeLink, swapLinkEnds, linkMids, midsFit, addMid, moveMid, removeMid, shiftMid, centreSpot, slideSide, alongEdge, MIRROR_KINDS } from '../js/regions.js';
 import { pieceAt } from '../js/mirror.js';
 import { placeOf, placeAt, laidOver, shifted, setPlace, dropPlace, linesNear, snapTo } from '../js/pieces.js';
 import { hexToRgb } from './picker.js';
@@ -24,6 +24,23 @@ function labelOf(r, later) {
   const p = labelPoint(r, later);
   labelCache.set(r, { n: pts.length, x0: pts[0].x, y0: pts[0].y, p });
   return p;
+}
+
+// a panel's label at (x, y): as big as its room allows, a number bigger than a name.
+// z: the zoom, least: it is made no smaller than this, skip: under this it is left out
+function drawLabel(ctx, r, room, x, y, { z = 1, weight = 700, least = 0, skip = 0 }) {
+  const { text, number, line } = panelLabel(r.name), font = (s) => { ctx.font = `${weight} ${s}px "IBM Plex Mono", monospace`; };
+  let size = Math.max(14, number ? Math.min(96, room * 1.2) : Math.min(64, room * 0.7)) * z;
+  if (size < skip) return;
+  font(size);
+  const fit = (room * 1.7 * z) / ctx.measureText(text).width;
+  if (fit < 1) { size = Math.max(least, size * fit); if (size < skip) return; font(size); }
+  const w = ctx.measureText(text).width, thick = Math.max(2 * z, size / 12);
+  const bar = (by) => ctx.fillRect(x - w / 2 - by, y + size * 0.44 - by, w + by * 2, thick + by * 2);
+  ctx.lineWidth = Math.max(2, size / 4); ctx.strokeStyle = ctx.fillStyle = '#101114';
+  ctx.strokeText(text, x, y); if (line) bar(size / 8);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(text, x, y); if (line) bar(0);
 }
 
 // Linked edges get the same run of colour bands down both sides, so on the car
@@ -152,12 +169,7 @@ export function guideCanvas(map) {
   }
   if (guideParts.colours) list.forEach((r, i) => {
     const p = labelOf(r, list.slice(i + 1));
-    let size = Math.max(14, Math.min(64, p.room * 0.7));
-    ctx.font = `700 ${size}px "IBM Plex Mono", monospace`;
-    const fit = (p.room * 1.7) / ctx.measureText(r.name).width;
-    if (fit < 1) { size = Math.max(11, size * fit); ctx.font = `700 ${size}px "IBM Plex Mono", monospace`; }
-    ctx.lineWidth = size / 4; ctx.strokeStyle = '#101114'; ctx.strokeText(r.name, p.x, p.y);
-    ctx.fillStyle = '#ffffff'; ctx.fillText(r.name, p.x, p.y);
+    drawLabel(ctx, r, p.room, p.x, p.y, { least: 11 });
   });
   return c;
 }
@@ -758,15 +770,8 @@ export function initMap(app, env) {
       ctx.restore();
     }
     if (app.mapShow.colours) list.forEach((r, i) => {
-      const p = labelOf(r, list.slice(i + 1));
-      let size = Math.max(14, Math.min(64, p.room * 0.7)) * z;
-      if (size < 7) return; // too small to read at this zoom
-      ctx.font = `600 ${size}px "IBM Plex Mono", monospace`;
-      const fit = (p.room * 1.7 * z) / ctx.measureText(r.name).width;
-      if (fit < 1) { size *= fit; if (size < 7) return; ctx.font = `600 ${size}px "IBM Plex Mono", monospace`; }
-      const a = S(p);
-      ctx.lineWidth = Math.max(2, size / 4); ctx.strokeStyle = '#101114'; ctx.strokeText(r.name, a.x, a.y);
-      ctx.fillStyle = '#ffffff'; ctx.fillText(r.name, a.x, a.y);
+      const p = labelOf(r, list.slice(i + 1)), a = S(p);
+      drawLabel(ctx, r, p.room, a.x, a.y, { z, weight: 600, skip: 7 }); // smaller is not readable at this zoom
     });
     const cur = sel();
     if (cur) {
