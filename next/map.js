@@ -5,7 +5,7 @@
 // corrected.
 
 import { SIZE, createImageLayer, loadImage } from '../js/engine.js';
-import { regionOutline, regionById, centerLine, snapToOutline, slideAlong, edgeSpan, labelPoint, linkPoints, linkLength, linkDir, nearestIsStretch, matchPoint, cornersAndEdges, twinLink, twinOf, syncTwin, addTwins, setMirror, suggestPairs, edgeSide, edgeLink, swapLinkEnds, linkMids, midsFit, addMid, moveMid, removeMid, slideSide, alongEdge, MIRROR_KINDS } from '../js/regions.js';
+import { regionOutline, regionById, centerLine, snapToOutline, slideAlong, edgeSpan, labelPoint, linkPoints, linkLength, linkDir, nearestIsStretch, matchPoint, cornersAndEdges, twinLink, twinOf, syncTwin, addTwins, setMirror, suggestPairs, edgeSide, edgeLink, swapLinkEnds, linkMids, midsFit, addMid, moveMid, removeMid, shiftMid, centreSpot, slideSide, alongEdge, MIRROR_KINDS } from '../js/regions.js';
 import { pieceAt } from '../js/mirror.js';
 import { hexToRgb } from './picker.js';
 
@@ -193,10 +193,12 @@ export function initMap(app, env) {
   let seam = null;      // near a linked edge: that spot and the one it meets, { at, partner }
   let slide = null;     // a link's end being slid along its edge: { region, ends, start, moved }
   // A link's middle points pin a spot of one panel to a spot of the other, for
-  // panels stretched unevenly on the sheet (see addMid in regions.js). A press on
-  // a linked edge may turn into a drag of one, or (Shift) of the whole side; let
-  // go without moving it is a click there, as ever.
-  let pull = null;      // { link, side, t, start, moved, whole, isMid, from, at, one }
+  // panels stretched unevenly on the sheet (see addMid in regions.js). A double
+  // click on a linked edge adds one; only its squares can be dragged, so a drag
+  // that misses them does nothing. Shift+drag on the edge slides the whole side.
+  let pull = null;      // a press on a square or a linked edge: { link, side, t, at, isMid, shift, from, twin, start, moved }
+  let tap = null;       // the last plain click on a linked edge, for telling a double one: { s, when }
+  let pickedMid = null; // the square last grabbed, for the arrow keys: { link, side, t, way }
   let picked = null;    // the link end last grabbed, for the arrow keys to nudge: { region, ends }
   // Pair panels: click a panel, then its pair; again for the next pair. The
   // Centreline tool (from the toolbar) also keeps going, one panel after another.
@@ -260,52 +262,90 @@ export function initMap(app, env) {
     }
     return null;
   }
-  // the middle point of a link under the pointer, newest first: { link, side, t, at }
+  // the middle point whose square is nearest the pointer: { link, side, t, at }
   function midAt(s) {
-    const links = map().links || [];
-    for (let i = links.length - 1; i >= 0; i--) for (const q of linkMids(map(), links[i])) for (const side of ['a', 'b']) {
-      const a = docToScreen(q[side].x, q[side].y);
-      if (Math.hypot(a.x - s.x, a.y - s.y) <= 9) return { link: links[i], side, t: q.t, at: q[side] };
+    let best = null, near = 15;
+    for (const link of map().links || []) for (const q of linkMids(map(), link)) for (const side of ['a', 'b']) {
+      const a = docToScreen(q[side].x, q[side].y), d = Math.hypot(a.x - s.x, a.y - s.y);
+      if (d < near) { near = d; best = { link, side, t: q.t, at: q[side] }; }
     }
-    return null;
+    return best;
   }
-  // what a press here could drag: a middle point, or a spot along a linked edge
+  // what a press here is on: a square, or a spot along a linked edge
   function pullAt(s) {
     const hit = midAt(s);
     if (hit) return { ...hit, isMid: true };
     const p = screenToDoc(s.x, s.y), m = matchPoint(map(), p.x, p.y, 10 / app.view.zoom);
     return m && { link: map().links[m.index], side: m.side, t: m.t, at: m.at };
   }
+  const syncMids = (link, twin) => { if (twin && map().links.includes(twin)) syncTwin(map(), link, twin); };
+  // shows the square being moved and the spot it meets
+  function seamAt(link, side, t) {
+    const q = linkMids(map(), link).find(q => Math.abs(q.t - t) < 2e-4);
+    seam = q ? { at: q[side], partner: q[side === 'a' ? 'b' : 'a'] } : null;
+  }
   function pullMove(p) {
     const d = pull, m = map();
-    if (d.whole) slideSide(m, d.link, d.side, d.from, alongEdge(m, { a: d.from }, 'a', d.at, p));
-    else {
-      if (!d.isMid) { // the drag starts: the spot becomes a point
-        const t = addMid(m, d.link, d.t);
-        if (t === null) { env.say('Too close to an end or another point'); pull = null; requestDraw(); return; }
-        d.t = t; d.isMid = true;
-      }
-      moveMid(m, d.link, d.side, d.t, p.x, p.y);
-      const q = linkMids(m, d.link).find(q => q.t === d.t);
-      seam = q ? { at: q[d.side], partner: q[d.side === 'a' ? 'b' : 'a'] } : null;
-    }
+    if (d.isMid) {
+      if (d.shift) d.t = shiftMid(m, d.link, d.side, d.t, p.x, p.y);
+      else moveMid(m, d.link, d.side, d.t, p.x, p.y);
+      seamAt(d.link, d.side, d.t);
+    } else if (d.shift) slideSide(m, d.link, d.side, d.from, alongEdge(m, { a: d.from }, 'a', d.at, p));
+    else return;
+    syncMids(d.link, d.twin);
     requestDraw();
   }
   function pullUp() {
     const d = pull;
     pull = null;
-    if (d.moved) { if (d.twin && map().links.includes(d.twin)) syncTwin(map(), d.link, d.twin); seam = null; env.mapChanged(); env.refreshChrome(); }
-    else if (d.isMid && !d.whole) env.say('Drag a middle point along the edge to move it. Alt+click takes it off');
-    else linkClick(screenToDoc(d.start.x, d.start.y), false, false);
+    if (d.isMid) pickedMid = { link: d.link, side: d.side, t: d.t };
+    if (d.moved) {
+      seam = null;
+      if (d.isMid || d.shift) { env.mapChanged(); env.refreshChrome(); }
+      else env.say('Double-click the edge to add a point there, then drag its square');
+    } else if (d.isMid) { requestDraw(); env.refreshChrome(); }
+    else { tap = { s: d.start, when: performance.now() }; linkClick(screenToDoc(d.start.x, d.start.y), false, false); }
+  }
+  // a double click on a linked edge: the first of its two clicks began a new link, which is let go
+  function addPoint(s) {
+    ends = []; first = hover = snap = tap = null;
+    const on = pullAt(s), m = map();
+    if (!on || on.isMid) { requestDraw(); env.refreshChrome(); return; }
+    const c = centreSpot(m, on.link), q = c && docToScreen(c[on.side].x, c[on.side].y);
+    if (q && Math.hypot(q.x - s.x, q.y - s.y) < 12) { env.say('The centreline already locks this spot'); requestDraw(); env.refreshChrome(); return; }
+    const twin = twinOf(m, on.link), t = addMid(m, on.link, on.t);
+    if (t === null) { env.say('Too close to an end or another point'); requestDraw(); env.refreshChrome(); return; }
+    syncMids(on.link, twin);
+    pickedMid = { link: on.link, side: on.side, t };
+    const bare = ['a', 'b'].map(k => regionById(m, on.link[k].region)).filter((r, k, all) => r && !r.mirror && !r.center && all.indexOf(r) === k).map(r => r.name);
+    env.mapChanged(c ? 'Point added, and its match on the other half' : twin ? 'Point added, and its twin on the other side'
+      : `Point added on this side only${bare.length ? `: ${bare.join(' and ')} ${bare.length > 1 ? 'have' : 'has'} no centreline or pair` : ''}`);
+  }
+  // Left/Right on the square last grabbed, as nudge does for an end
+  function nudgeMid(dir, step) {
+    const m = map(), d = pickedMid, q = (m.links || []).includes(d.link) && linkMids(m, d.link).find(q => Math.abs(q.t - d.t) < 2e-4), r = q && regionById(m, d.link[d.side].region);
+    if (!r) { pickedMid = null; requestDraw(); return; }
+    const pts = regionOutline(r), at = q[d.side];
+    if (!d.way) {
+      const fwd = slideAlong(pts, at.x, at.y, 1), back = slideAlong(pts, at.x, at.y, -1), dx = fwd.x - back.x, dy = fwd.y - back.y;
+      d.way = (Math.abs(dx) > 0.1 ? dx : dy) > 0 ? 1 : -1;
+    }
+    const to = slideAlong(pts, at.x, at.y, dir * d.way * step), twin = twinOf(m, d.link);
+    moveMid(m, d.link, d.side, d.t, to.x, to.y);
+    syncMids(d.link, twin);
+    seam = null;
+    requestDraw();
+    clearTimeout(nudgeTimer);
+    nudgeTimer = setTimeout(() => env.mapChanged(), 400);
   }
   // would moving these ends to `to` land them on the other end of their own stretch?
   const clashes = (moving, to) => map().links.some(l => [l.a, l.b].some(sd =>
     (moving.includes(sd.from) ? [sd.to] : moving.includes(sd.to) ? [sd.from] : []).some(o => Math.hypot(o.x - to.x, o.y - to.y) < 2)));
   // moves the ends, unless that takes one past a middle point of its link → whether it did
   function placeEnds(moving, to) {
-    const old = moving.map(e => ({ x: e.x, y: e.y })), mine = map().links.filter(l => [l.a, l.b].some(sd => moving.includes(sd.from) || moving.includes(sd.to)));
+    const old = moving.map(e => ({ x: e.x, y: e.y })), mine = map().links.filter(l => [l.a, l.b].some(sd => moving.includes(sd.from) || moving.includes(sd.to))), fitted = mine.map(l => midsFit(map(), l));
     place(moving, to);
-    if (mine.every(l => midsFit(map(), l))) return true;
+    if (mine.every((l, k) => midsFit(map(), l) || !fitted[k])) return true;
     moving.forEach((e, k) => Object.assign(e, old[k]));
     return false;
   }
@@ -348,7 +388,7 @@ export function initMap(app, env) {
   function dropLink(m, link) {
     const twin = twinOf(m, link);
     for (const l of [link, twin]) if (l) m.links.splice(m.links.indexOf(l), 1);
-    picked = null;
+    picked = pickedMid = null;
     return twin;
   }
   function linkClick(p, remove, one) {
@@ -358,6 +398,7 @@ export function initMap(app, env) {
       if (mid) {
         const twin = twinOf(m, mid.link);
         removeMid(m, mid.link, mid.t);
+        pickedMid = null;
         if (twin) syncTwin(m, mid.link, twin);
         seam = null;
         env.mapChanged(twin ? 'Middle point removed, and its twin on the other side' : 'Middle point removed');
@@ -471,12 +512,16 @@ export function initMap(app, env) {
     if (app.tool === 'mlink') {
       // a press on a link's end: a drag slides it along the edge, a plain click still counts as a click there
       const one = e.ctrlKey || e.metaKey || ends.length % 2 === 1; // one end at a time: Ctrl held, or a stretch half placed
+      const twice = tap && !one && !e.altKey && !e.shiftKey && performance.now() - tap.when < 400 && Math.hypot(s.x - tap.s.x, s.y - tap.s.y) < 6;
+      tap = null;
+      if (twice) { addPoint(s); return; }
+      pickedMid = null;
       const grab = !e.altKey && !ends.length ? linkEndAt(s) : null;
       if (grab) grab.pairs = twinsOf(grab.ends);
       if (grab && e.shiftKey) { picked = grab; requestDraw(); env.refreshChrome(); return; } // fine-tune it with the arrow keys
       if (grab) { slide = { ...grab, start: s, moved: false, one }; picked = grab; return; }
       const on = !one && !e.altKey && !ends.length ? pullAt(s) : null;
-      if (on) { picked = null; pull = { ...on, twin: twinOf(map(), on.link), whole: e.shiftKey, from: structuredClone({ ...on.link[on.side], dir: linkDir(map(), on.link, on.side) }), start: s, moved: false }; }
+      if (on) { picked = null; pull = { ...on, twin: twinOf(map(), on.link), shift: e.shiftKey, from: structuredClone({ ...on.link[on.side], dir: linkDir(map(), on.link, on.side) }), start: s, moved: false }; }
       else linkClick(p, e.altKey, one);
       return;
     }
@@ -575,6 +620,7 @@ export function initMap(app, env) {
   }
 
   function key(e) {
+    if (app.tool === 'mlink' && pickedMid && !ends.length && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { nudgeMid(e.key === 'ArrowRight' ? 1 : -1, e.shiftKey ? 10 : 1); return true; }
     if (app.tool === 'mlink' && picked && !ends.length && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { nudge(e.key === 'ArrowRight' ? 1 : -1, e.shiftKey ? 10 : 1); return true; }
     if (app.tool === 'mpair' && !pairFirst && (e.key === 'f' || e.key === 'F') && sel() && sel().mirror) { // the next flip for the pair just made
       env.mapFlip(MIRROR_KINDS[(MIRROR_KINDS.indexOf(sel().mirrorKind || 'flip') + 1) % MIRROR_KINDS.length]);
@@ -596,13 +642,13 @@ export function initMap(app, env) {
     if (app.tool === 'mpair' && app.pairOpen) env.pairClose();
     else if (pending) { pending = null; requestDraw(); env.refreshChrome(); }
     else if (pairFirst) { pairFirst = null; env.pickPiece(null); }
-    else if (picked && app.tool === 'mlink') { picked = null; requestDraw(); env.refreshChrome(); }
+    else if ((picked || pickedMid) && app.tool === 'mlink') { picked = pickedMid = null; requestDraw(); env.refreshChrome(); }
     else if (ends.length) { ends = []; first = hover = null; requestDraw(); env.refreshChrome(); }
     else if (app.tool === 'mcentre' || app.tool === 'mlink' || app.tool === 'mpair' || app.tool === 'mplace') env.setTool('mpick');
     else env.pickPiece(null);
     return true;
   }
-  function cancel() { pending = snap = seam = slide = pull = picked = pairFirst = drag = placing = first = hover = handle = null; ends = []; undos = []; }
+  function cancel() { pending = snap = seam = slide = pull = tap = pickedMid = picked = pairFirst = drag = placing = first = hover = handle = null; ends = []; undos = []; }
 
   const hint = () => {
     if (app.tool === 'hand') return 'Drag to move the sheet · wheel zooms · H or Esc puts it down';
@@ -612,7 +658,7 @@ export function initMap(app, env) {
     if (app.tool === 'mpair' && app.pairOpen) return `Click a panel to pair ${nameOf(app.pairOpen.ids[0])} with it instead · Esc closes the row`;
     if (app.tool === 'mpair') return (pairFirst ? `Now click the pair of ${nameOf(pairFirst)}` : 'Click a panel, then its pair on the other side of the car') + (!pairFirst && sel() && sel().mirror ? ' · F tries the next flip' : '') + takeBack;
     if (app.tool === 'mplace') return placing ? `Now drag the same line, front to back, where ${nameOf(placing.region)} sits on the car: over the panel it lies beside · Delete takes it back` : 'Drag a line along a loose piece (a wing, say), front to back. Placing it again moves it';
-    if (app.tool === 'mlink') return [(picked ? '← → nudge this end (Shift: 10 px) · Esc lets go · ' : '') + 'Click an edge near one end, then the edge it meets on the other panel near the end that meets it · drag the middle of a link where the colours do not meet (Shift+drag: the whole edge) · Ctrl+click places one end at a time · drag a link\'s end to move it (hold Alt to skip snapping), Shift+click it to nudge it with ← → · click a link\'s end to swap which ends meet · Alt+click removes a link or a middle point',
+    if (app.tool === 'mlink') return [(pickedMid ? '← → nudge this point (Shift: 10 px) · Alt+click removes it · ' : picked ? '← → nudge this end (Shift: 10 px) · Esc lets go · ' : '') + 'Click an edge near one end, then the edge it meets on the other panel near the end that meets it · double-click a link to add a point where the colours do not meet, then drag its square (Shift+drag: both sides) · Ctrl+click places one end at a time · drag a link\'s end to move it (hold Alt to skip snapping), Shift+click it to nudge it with ← → · click a link\'s end to swap which ends meet · Alt+click removes a link or a middle point',
       'Click the other end, on the same panel', 'Now the edge it meets on the other panel, near the end that meets 1 · Ctrl+click places its two ends instead, the one that meets 1 first', 'And the spot that meets end 2'][ends.length] + (ends.length ? takeBack : '');
     return sel() ? 'Name it, pair it or set its centreline on the right' : 'Click a panel';
   };
@@ -690,10 +736,16 @@ export function initMap(app, env) {
         } else dot(pts[0], 5, linkHue(keys[i]));
         dot(pts[pts.length - 1], 3, linkHue(keys[i]));
       }
-      if (app.tool === 'mlink') for (const q of linkMids(m, link)) for (const side of ['a', 'b']) { // the middle points: a small square on each side
-        const a = S(q[side]);
-        ctx.beginPath(); ctx.rect(a.x - 5, a.y - 5, 10, 10);
-        ctx.fillStyle = linkHue(keys[i]); ctx.fill(); ctx.strokeStyle = '#101114'; ctx.lineWidth = 4; ctx.stroke(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+      if (app.tool === 'mlink') { // the middle points: a square on each side; a round one where the centreline locks it by itself
+        const c = centreSpot(m, link);
+        for (const side of ['a', 'b']) {
+          if (c) { const a = S(c[side]); ctx.beginPath(); ctx.arc(a.x, a.y, 4, 0, Math.PI * 2); ctx.fillStyle = '#ffe119'; ctx.fill(); ctx.strokeStyle = '#101114'; ctx.lineWidth = 2; ctx.stroke(); }
+          for (const q of linkMids(m, link)) {
+            const a = S(q[side]), on = pickedMid && pickedMid.link === link && pickedMid.side === side && Math.abs(pickedMid.t - q.t) < 2e-4;
+            ctx.beginPath(); ctx.rect(a.x - 6, a.y - 6, 12, 12);
+            ctx.fillStyle = linkHue(keys[i]); ctx.fill(); ctx.strokeStyle = '#101114'; ctx.lineWidth = 4; ctx.stroke(); ctx.strokeStyle = on ? accent : '#ffffff'; ctx.lineWidth = on ? 3 : 2; ctx.stroke();
+          }
+        }
       }
     });
     ctx.lineCap = 'butt';

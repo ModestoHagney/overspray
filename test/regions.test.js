@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REGIONS_FORMAT, MAP_LIMITS, mapFit, createRegionMap, parseRegionMap, regionById, regionAt, uniqueRegionId, detectPieces, piecesRegionMap, simplifyOutline, renameRegion, labelPoint, pointInPolygon, snapToOutline, slideAlong, edgeSpan, matchPoint, linkPoints, linkLength, linkDir, twinLink, twinOf, syncTwin, addTwins, nearestIsStretch, setMirrorKind, seamField, carriedOnto, centerLine, mirrorAcross, setMirror, trimShape, growOutline, guessMirrorKind, regionOutline, suggestPairs, edgeAt, edgeSide, edgeLink, swapLinkEnds, linkMids, midsFit, addMid, moveMid, removeMid, slideSide, ownTwin } from '../js/regions.js';
+import { REGIONS_FORMAT, MAP_LIMITS, mapFit, createRegionMap, parseRegionMap, regionById, regionAt, uniqueRegionId, detectPieces, piecesRegionMap, simplifyOutline, renameRegion, labelPoint, pointInPolygon, snapToOutline, slideAlong, edgeSpan, matchPoint, linkPoints, linkLength, linkDir, twinLink, twinOf, syncTwin, addTwins, nearestIsStretch, setMirrorKind, seamField, carriedOnto, centerLine, mirrorAcross, setMirror, trimShape, growOutline, guessMirrorKind, regionOutline, suggestPairs, edgeAt, edgeSide, edgeLink, swapLinkEnds, linkMids, midsFit, addMid, moveMid, removeMid, slideSide, shiftMid, centreSpot } from '../js/regions.js';
 
 // Two doors, each the other's twin. Fields in `extra` replace the map's own.
 const rawMap = (extra = {}) => ({
@@ -904,22 +904,56 @@ test('a middle point is carried to the twin link, and sliding a side takes its p
   assert.deepEqual([l.a.from, l.a.to, l.a.mids[0].x], [{ x: 15, y: 100 }, { x: 95, y: 100 }, 65]);
 });
 
-test('on a link that is its own match across the centreline, a middle point has one on the other half that follows', () => {
-  const map = midSheet(), [l] = map.links;
+const centred = () => {
+  const map = midSheet();
   regionById(map, 'piece_1').center = { a: { x: 0, y: 0 }, b: { x: 400, y: 0 } };
-  assert.equal(ownTwin(map, l), false); // both panels need one
   regionById(map, 'piece_2').center = { a: { x: 1000, y: 0 }, b: { x: 1400, y: 0 } };
-  assert.equal(ownTwin(map, l), true);
+  return map;
+};
+
+test('the centreline is a lock by itself on a link across it, and a point on one half has one on the other that follows', () => {
+  const map = centred(), [l] = map.links;
+  assert.equal(centreSpot(midSheet(), midSheet().links[0]), null); // both panels need one
   const t = addMid(map, l, 0.3);
   moveMid(map, l, 'a', t, 150, 200);
   assert.deepEqual(linkMids(map, l).map(q => [q.t, q.a.x, q.b.x]), [[0.3, 150, 1120], [0.7, 250, 1280]]);
   moveMid(map, l, 'a', t, 390, 200); // stays on its own half
-  const [p, q] = linkMids(map, l);
-  assert.ok(p.a.x < q.a.x && p.a.x > 190, JSON.stringify([p, q]));
+  assert.deepEqual(linkMids(map, l).map(q => q.a.x), [198, 202]);
+  assert.equal(addMid(map, l, 0.5), null); // already locked there
+  // the ends uneven by far: the middle still meets, and points are still copied over
+  moveMid(map, l, 'a', t, 150, 200);
+  l.a.to = { x: 310, y: 200 };
+  assert.deepEqual([centreSpot(map, l).a.x, centreSpot(map, l).b.x], [200, 1200]);
+  assert.ok(at(matchPoint(map, 200, 200, 5).partner, 1200, 0));
+  moveMid(map, l, 'a', t, 130, 200);
+  assert.deepEqual(linkMids(map, l).map(q => q.a.x), [130, 270]);
   removeMid(map, l, t);
   assert.deepEqual(linkMids(map, l), []);
-  addMid(map, l, 0.5); // the middle itself has no other half
-  assert.equal(linkMids(map, l).length, 1);
+});
+
+test('a second link over one across the centreline goes when the map is read, and a half link keeps its twin', () => {
+  const map = centred(), [l] = map.links;
+  l.a.to = { x: 340, y: 200 };
+  map.links.push({ a: { region: 'piece_1', from: { x: 398, y: 200 }, to: { x: 62, y: 200 }, dir: 1 }, b: { region: 'piece_2', from: { x: 1400, y: 0 }, to: { x: 1002, y: 0 }, dir: -1 } });
+  const back = parseRegionMap(JSON.parse(JSON.stringify(map)));
+  assert.deepEqual(back.links, [l]);
+  assert.equal(twinLink(back, back.links[0]), null);
+  const half = centred();
+  half.links[0].a.to = { x: 204, y: 200 }; half.links[0].b.to = { x: 1204, y: 0 }; // just past the middle
+  assert.equal(addTwins(half).length, 1);
+  assert.equal(parseRegionMap(half).links.length, 2);
+});
+
+test('shifting a point moves both its spots and leaves an even link even; its match goes along', () => {
+  const map = midSheet(), [l] = map.links;
+  let t = shiftMid(map, l, 'a', addMid(map, l, 0.25), 180, 200);
+  assert.deepEqual(linkMids(map, l), [{ t: 0.45, a: { x: 180, y: 200 }, b: { x: 1180, y: 0 } }]);
+  moveMid(map, l, 'a', t, 170, 200); // 10 px of difference is kept
+  t = shiftMid(map, l, 'b', t, 1100, 0);
+  assert.deepEqual(linkMids(map, l).map(q => [q.a.x, q.b.x]), [[90, 1100]]);
+  const m2 = centred(), [k] = m2.links;
+  shiftMid(m2, k, 'a', addMid(m2, k, 0.25), 60, 200);
+  assert.deepEqual(linkMids(m2, k).map(q => [q.a.x, q.b.x]), [[60, 1060], [340, 1340]]);
 });
 
 test('what is carried over a link meets at its middle points', () => {

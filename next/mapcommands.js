@@ -9,7 +9,7 @@
 // { error }, in words. It has no page in it, so tests can run it: what it needs
 // from the app is in `env`.
 
-import { regionOutline, regionById, snapToOutline, edgeLink, swapLinkEnds, twinLink, addTwins, setMirror, setMirrorKind, sameLink, centerLine, cornersAndEdges, linkMatch, linkPoints, endsPastCorners, twinGap, linkMids, midsFit, addMid, moveMid, removeMid, syncTwin, matchPoint, MIRROR_KINDS } from '../js/regions.js';
+import { regionOutline, regionById, snapToOutline, edgeLink, swapLinkEnds, twinLink, addTwins, setMirror, setMirrorKind, sameLink, centerLine, cornersAndEdges, linkMatch, linkPoints, endsPastCorners, twinGap, linkMids, midsFit, addMid, moveMid, removeMid, syncTwin, alongLink, MIRROR_KINDS } from '../js/regions.js';
 
 const REACH = 60;        // a position further than this (px) from the edge it is for is a mistake
 const CORNER_PULL = 4;   // a position this near a corner lands on it, as a click does
@@ -26,7 +26,7 @@ const HELP = {
   'link([13, 2], [15, 5])': "Panel 13's edge 2 meets panel 15's edge 5 on the car. The copy on the other side is made too. A much longer edge gives a stretch as long as the shorter one: say where with { panel: 13, edge: 2, near: [x, y] }.",
   'link({ panel: 13, from: 2, to: 3 }, { panel: 15, from: 6, to: 5 })': 'The same by its ends: from meets from, to meets to. An end is a corner number or a position [x, y], moved to the nearest edge. It takes the shorter way round; through: [x, y] picks the other. Either side can be given as an edge or by its ends.',
   'link(..., ..., { swap: true })': 'The other ends meet. swap(4) does it to link 4 afterwards, and to its twin.',
-  'point(4, [x, y], [x, y])': "A middle point on link 4: the spot on its first panel (a) meets the spot on its second (b). For edges whose ends meet but whose middle does not. A spot can be a corner number. Giving a point's b spot again moves it; the other side of the car follows. point(4, [x, y], null) removes the one nearest that spot, point(4, null) all of them.",
+  'point(4, [x, y], [x, y])': "A middle point on link 4: the spot on its first panel (a) meets the spot on its second (b). For edges whose ends meet but whose middle does not. A spot can be a corner number. Giving a point's b spot again moves it; the other side of the car follows. Across the middle of the car the centreline is a lock by itself. point(4, [x, y], null) removes the one nearest that spot, point(4, null) all of them.",
   'place({ panel: 20, from: [x, y], to: [x, y] }, { panel: 3, from: [x, y], to: [x, y] })': 'Where a loose piece (a wing) sits on a bigger panel: a line along the piece, front to back, and the matching line on the panel. place(20, null) removes it.',
   'links()': 'Every link: its number, what it joins, the lengths, and its twin. Numbers change when a link is removed.',
   'check()': 'What looks wrong: lengths or shapes that do not match, ends just past a corner, left and right that differ, panels with no link or no twin.',
@@ -254,13 +254,12 @@ export function initMapCommands(app, env) {
         return said(`Middle point${q ? '' : 's'} taken off link ${n}`);
       }
       const at = { a: spot(regionById(m, l.a.region), a, 'The first spot'), b: spot(regionById(m, l.b.region), b, 'The second spot') };
-      // how far along the link the second spot is; only this link is asked, whatever else meets there
-      const on = matchPoint({ ...m, links: [{ a: l.b, b: l.b }] }, at.b.x, at.b.y, 1);
-      if (!on) throw new Wrong(`The second spot is not on the stretch of panel ${nameOf(l.b.region)} that link ${n} takes`);
+      const on = alongLink(m, l, 'b', at.b.x, at.b.y);
+      if (on === null) throw new Wrong(`The second spot is not on the stretch of panel ${nameOf(l.b.region)} that link ${n} takes`);
       const near = linkMids(m, l).find((q) => Math.hypot(q.b.x - at.b.x, q.b.y - at.b.y) < 3);
       const before = structuredClone({ a: l.a, b: l.b }), undo = (why) => { Object.assign(l, before); throw new Wrong(why); };
-      const k = near ? near.t : addMid(m, l, on.t);
-      if (k === null) undo('Too close to an end of the link or another point');
+      const k = near ? near.t : addMid(m, l, on);
+      if (k === null) undo('Too close to an end of the link, another point or the centreline, which locks the middle by itself');
       moveMid(m, l, 'a', k, at.a.x, at.a.y);
       const got = linkMids(m, l).find((q) => q.t === k);
       if (!got || Math.hypot(got.a.x - at.a.x, got.a.y - at.a.y) > 3) undo(`The first spot is not on the stretch of panel ${nameOf(l.a.region)} between the points or ends either side of it`);
