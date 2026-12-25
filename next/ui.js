@@ -53,7 +53,7 @@ const I = { // 20x20 line icons
   dock: '<rect x="3" y="4" width="14" height="12" rx="1.5"/><path d="M12 4v12"/>',
   fold: '<path d="m5 8 5 5 5-5"/>',
   close: '<path d="m5 5 10 10M15 5 5 15"/>',
-  carbon: '<rect x="3" y="3" width="14" height="14" rx="2"/><path d="M3 10l7-7M3 17 17 3M10 17l7-7"/>',
+  carbon: '<path fill="currentColor" stroke="none" d="M2.25 2h6v3h-6zM10.5 2h6v3h-6zM5 6.2h6v3h-6zM13.25 6.2h4.75v3h-4.75zM2 10.4h3.5v3h-3.5zM7.75 10.4h6v3h-6zM16 10.4h2v3h-2zM2.25 14.6h6v3h-6zM10.5 14.6h6v3h-6z"/>', // twill: blocks that step along a row at a time
   sparkle: '<path d="M8 4.5 9.6 9.4 14.5 11 9.6 12.6 8 17.5 6.4 12.6 1.5 11 6.4 9.4zM15.5 2v5M13 4.5h5"/>',
   reset: '<path d="M4.5 10a5.5 5.5 0 1 0 1.8-4.1"/><path d="M4 3.5v3.4h3.4"/>',
   // an open hand
