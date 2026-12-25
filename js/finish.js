@@ -166,6 +166,7 @@ export function finishList(doc) {
   const count = (c) => { if (c) used.set(c, (used.get(c) || 0) + 1); };
   count(hex(doc.baseColor));
   for (const l of doc.layers) if (l.visible !== false && !isArea(l) && !hasOwnFinish(l)) layerColours(l).forEach(count);
+  Object.values(doc.pieces || {}).map(hex).forEach(count); // loose pieces with a colour of their own (pieces.js)
   const out = [];
   for (const [colour, n] of used) {
     const r = ruleFor(doc, colour);

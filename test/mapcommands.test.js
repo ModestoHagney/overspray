@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { initMapCommands, colourWord } from '../next/mapcommands.js';
 import { createRegionMap, parseRegionMap, cornersAndEdges, linkMatch, endsPastCorners, twinGap } from '../js/regions.js';
+
+// the commands pull in engine.js; stub the DOM it touches at import
+globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => null }) };
+const { initMapCommands, colourWord } = await import('../next/mapcommands.js');
 
 const rect = (n, x, y, w, h) => ({ id: `piece_${n}`, name: `panel_${n}`, x, y, w, h, points: [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }] });
 // a car seen from above, front to the left: 1 the bonnet (across the middle), 2 and 3 the

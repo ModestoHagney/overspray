@@ -5,6 +5,7 @@
 import { pieces, hue, pairList, PAIR_COLOURS } from './map.js';
 import { SHAPES, PLAIN_SHAPES, roundedOf, plainOf, hollowOf, hollowed, softened, boxOutline, aspect, hasInner } from '../js/shapes.js';
 import { PATTERNS, PATTERN_LIMITS, patternKind } from '../js/patterns.js';
+import { placedSets } from '../js/pieces.js';
 import { CARBON_SIZE, TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops, strayExtras, mostBend } from '../js/engine.js';
 import { FINISHES, finishName, finishLabel, finishList, layerColour, isArea, readFinish, presetOf } from '../js/finish.js';
 import { MIRROR_NAMES } from '../js/regions.js';
@@ -122,7 +123,7 @@ const MAP_TOOLS = [
   ['mcentre', 'Centreline: for a panel that crosses the middle (bonnet, roof)'],
   ['mpair', 'Pair panels: the left and right twins, so Mirrored paints both'],
   ['mlink', 'Link edges: where two panels meet, so paint carries across'],
-  ['mplace', 'Place a piece: where a loose part (a wing, say) sits on the car'],
+  ['mplace', 'Place a piece: where a loose part (a wing, a tow hook cover) sits on the car'],
 ];
 const PANELS = ['layers', 'props'];
 const FINISH_TIPS = { gloss: 'Shiny, like new paint', satin: 'A soft sheen, between Gloss and Matte', matte: 'Dull, with a little shine', flat: 'No shine at all', metallic: 'Shiny, with a metal glint', pearl: 'Metallic with a softer glow', candy: 'Deep and glossy, half metal', chrome: 'A mirror: it reflects everything', velvet: 'Metal with a soft, dusty sheen' };
@@ -500,28 +501,39 @@ export function initUI(app, actions, version) {
     const on = (k) => (ls.some((x) => x[k]) ? ' checked' : ''), pics = ls.filter((x) => x.type === 'text' || x.type === 'image');
     return `<label class="switch" title="On the twin panel too, or across the centreline${app.mode === 'paint' ? ' (Ctrl+M)' : ''}">Mirrored<input id="f-mirrored" type="checkbox"${on('mirrored')}></label>` +
       (pics.length ? `<label class="switch" title="Off: it reads the right way round on both sides. On: a true mirror image.">Reverse the other side<input id="f-mirrorFlip" type="checkbox"${pics.some((x) => x.mirrorFlip) ? ' checked' : ''}${pics.some((x) => x.mirrored) ? '' : ' disabled'}></label>` : '') +
-      `<label class="switch" title="Where it hangs over an edge linked in the Map tab, it carries on onto the panel that edge meets. A piece placed over its panel in the Map tab shows it too">Continue across edges<input id="f-continues" type="checkbox"${on('continues')}></label>` +
+      `<label class="switch" title="Where it hangs over an edge linked in the Map tab, it carries on onto the panel that edge meets.">Continue across edges<input id="f-continues" type="checkbox"${on('continues')}></label>` +
       `<div class="acts">${trimButtons(l)}${trimClear(ls.find((x) => trimCount(x)) || l)}${more}</div>`;
+  }
+  // Car extras: the loose pieces placed in the map, folded away. A pair is one tile
+  function looseHtml(loose, piece, more) {
+    if (!loose.length) return '';
+    const tiles = loose.map(({ ids, name }) => {
+      const id = 'pc:' + ids[0], p = actions.swatchAt(id), says = p.own ? esc(p.color.toUpperCase()) : 'Matches the car';
+      return `<div class="extile${piece && piece.ids.includes(ids[0]) ? ' on' : ''}" data-loose="${esc(ids[0])}"><button class="tsw${p.own ? '' : ' match'}" data-swcolour="${esc(id)}" title="${says}. Click to give it its own colour" aria-label="Colour of ${esc(name)}"${p.own ? ` style="background:${esc(p.color)}"` : ''}>${p.own ? '' : 'Match'}</button><button class="tname" data-swpick="${esc(id)}" title="${esc(name)}">${esc(name)}</button></div>`;
+    }).join('');
+    const body = `<div class="extiles">${tiles}</div>` + (piece ? `<div class="acts"><button class="btn" data-act="matchCar" title="It shows what is painted at its spot on the car"${piece.own ? '' : ' disabled'}>Match the car</button></div>` : '');
+    if (!more) return body; // nothing else in Car extras: no need to fold it
+    return fold('f-loose', 'Loose pieces', body, String(loose.length));
   }
   function propsHtml() {
     if (app.sel === 'base') return colourHead('<span class="pname">Base coat</span>');
     if (actions.swatchAt(app.sel)) { // Car extras: the pit box, colour squares, pitboard and name plate, one at a time
-      const all = app.doc.swatches, board = !!actions.swatchAt(app.sel).points;
+      const all = app.doc.swatches || [], loose = placedSets(app.doc.regionMap), piece = actions.swatchAt(app.sel).ids ? actions.swatchAt(app.sel) : null, board = !!actions.swatchAt(app.sel).points;
       const plate = board && /name\s*plate/i.test(actions.swatchAt(app.sel).name) ? actions.swatchAt(app.sel) : null;
       const part = /^headlight/i.test(actions.swatchAt(app.sel).name) ? 'headlight tape' : 'pitboard';
       const stray = strayExtras(all), named = (i) => esc(all[i].name) + (stray.has(i) ? ' *' : '');
       // just its name: the colour is changed in the pop-up its swatch opens, which holds the used and
       // saved colours too; the colour box it reports to is out of sight, moved under the swatch clicked
-      return `<div class="phead"><input data-colour="pick" id="c-pick" type="color" value="${esc(actions.currentColour())}" tabindex="-1" aria-hidden="true" style="position:fixed;opacity:0;pointer-events:none;width:1px;height:1px;left:0;top:0"><span class="pnames"><span class="pname">${named(+app.sel.slice(2))}</span></span></div>` +
+      return `<div class="phead"><input data-colour="pick" id="c-pick" type="color" value="${esc(actions.currentColour())}" tabindex="-1" aria-hidden="true" style="position:fixed;opacity:0;pointer-events:none;width:1px;height:1px;left:0;top:0"><span class="pnames"><span class="pname">${piece ? esc(piece.name) : named(+app.sel.slice(2))}</span></span></div>` +
         `<div class="extiles">${all.map((p, i) => `<div class="extile${app.sel === 'sw' + i ? ' on' : ''}"><button class="tsw${p.hole ? ' glass' : p.clear ? ' none' : ''}" data-swcolour="sw${i}" title="${p.hole ? 'See-through' : p.clear ? 'No colour' : esc(p.color.toUpperCase())}. Click to choose a colour" aria-label="Colour of ${named(i)}"${p.hole || p.clear ? '' : ` style="background:${esc(p.color)}"`}></button><button class="tname" data-swpick="sw${i}" aria-pressed="${app.sel === 'sw' + i}">${named(i)}</button></div>`).join('')}</div>` +
         (plate ? `<div class="sub">Background</div><div class="seg">${[['colour', 'Colour', 'The plate is painted its colour'], ['livery', 'Livery', 'What is under the plate shows: your livery, or the pitboard'], ['clear', 'See-through', 'Clear glass on the car. Any layer over the plate still shows']]
           .map(([k, n, tip]) => `<button data-plate="${k}" title="${tip}" aria-pressed="${k === (plate.hole ? 'clear' : plate.clear ? 'livery' : 'colour')}">${n}</button>`).join('')}</div>` +
           '<div class="note">Logos, text and shapes you add while it\'s selected stay inside the name plate.</div>'
           : board ? `<label class="switch" title="Paint no colour here, so your livery under it shows. Text added here still shows">Transparent background<input id="f-swclear" type="checkbox"${actions.swatchAt(app.sel).clear ? ' checked' : ''}></label>` +
           `<div class="note">The ${part}'s colour is its background. Logos, text and shapes you add while it's selected stay inside the ${part}.</div>`
-          : (app.doc.target === 'suit' && all.some((p) => /glove/i.test(p.name)) ? '<div class="note">The driver\'s gloves are coloured here. The big glove shapes on the sheet are the pit crew\'s.</div>' : '') +
+          : piece || !all.length ? '' : (app.doc.target === 'suit' && all.some((p) => /glove/i.test(p.name)) ? '<div class="note">The driver\'s gloves are coloured here. The big glove shapes on the sheet are the pit crew\'s.</div>' : '') +
             '<div class="note">iRacing colours these parts from small squares on the sheet. Flat colours only: a fade there just blends or makes patterns.</div>') +
-        (stray.size ? '<div class="note small">* Not found on the car. This square may set a colour that only shows in a session, or may not be used.</div>' : '');
+        (stray.size ? '<div class="note small">* Not found on the car. This square may set a colour that only shows in a session, or may not be used.</div>' : '') + looseHtml(loose, piece, all.length);
     }
     const many = actions.selectedLayers();
     if (many.length > 1) { // several: what can be done to them together
@@ -786,7 +798,7 @@ export function initUI(app, actions, version) {
         (r.mirror ? field('Flip', `<select id="m-flip" title="How the twin lies on the sheet compared with this panel">${Object.entries(MIRROR_NAMES).map(([k, v]) => opt(k, v, k === (r.mirrorKind || 'flip'))).join('')}</select>`) : '') +
         (() => { // a loose piece placed where it sits on the car
           const pl = (m.places || []).find((x) => x.piece.region === r.id), on = pl && list.find((x) => x.id === pl.at.region);
-          return !pl ? '' : field('Placed over', `<span>${esc(on ? on.name : '')}</span>`) + '<div class="acts"><button class="btn" data-act="unplace" title="It stops showing what is painted over its spot on the car">Remove place</button></div>';
+          return !pl ? '' : field('Placed over', `<span>${esc(on ? on.name : '')}</span>`) + '<div class="acts"><button class="btn" data-act="unplace" title="It stops showing what is painted at its spot on the car">Remove place</button><button class="btn" data-act="snapPlace" title="Fit its outline to the lines drawn on the panel. Put it roughly in place first">Snap to lines</button></div>';
         })() +
         `<div class="acts"><button class="btn" data-act="centreStart" title="Two matching corners, one each side"${r.center ? ' disabled' : ''}>Set centreline</button><button class="btn" data-act="centreRemove"${r.center ? '' : ' disabled'}>Remove centreline</button></div>`;
     return top + '<hr class="rule">' +
@@ -1028,6 +1040,9 @@ export function initUI(app, actions, version) {
     box.focus();
     box.select();
   }
+  // Car extras: the tile under the pointer lights its loose piece
+  panels.props.addEventListener('pointerover', (e) => { const t = e.target.closest('[data-loose]'); actions.looseHover(t ? t.dataset.loose : null); });
+  panels.props.addEventListener('pointerleave', () => actions.looseHover(null));
   // the pairing list: the row under the pointer lights its panels; a name box renames its panel
   panels.layers.addEventListener('pointerover', (e) => {
     const row = e.target.closest && e.target.closest('[data-pairrow]');

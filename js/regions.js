@@ -104,6 +104,7 @@ export function parseRegionMap(data) {
         if (!seen.has(e.region)) throw new Error(`place ${i} is on unknown region "${e.region}"`);
         out[k] = { region: e.region, from: { x: e.from.x, y: e.from.y }, to: { x: e.to.x, y: e.to.y } };
       }
+      if (pl.flip === true) out.flip = true;
       return out;
     });
   }
@@ -309,8 +310,8 @@ export function uniqueRegionId(name, map) {
 // Rename a region. Its id follows the new name (see uniqueRegionId), and a
 // mirror partner pointing at the old id is repointed, as is a layer set to
 // Continue across edges from it (its `continues` holds the panel's id), and one
-// whose pattern is on it.
-export function renameRegion(map, region, name, layers = []) {
+// whose pattern is on it. pieces: the livery's own colours for loose pieces, by id.
+export function renameRegion(map, region, name, layers = [], pieces = null) {
   if (!region.kind) name = cleanName(name) || region.name;
   const others = map.regions.filter(r => r !== region);
   const id = uniqueRegionId(name, { regions: others });
@@ -323,6 +324,7 @@ export function renameRegion(map, region, name, layers = []) {
     if (l.pattern) { const as = (r) => (r === region.id ? id : r); l.pattern = { ...l.pattern, panels: l.pattern.panels.map(as), fit: l.pattern.fit.map(as) }; }
     if (l.along) l.along = { ...l.along, lines: l.along.lines.map(cl => ({ ...cl, regions: cl.regions.map(r => (r === region.id ? id : r)) })) };
   }
+  if (pieces && region.id !== id && pieces[region.id]) { pieces[id] = pieces[region.id]; delete pieces[region.id]; }
   region.id = id;
   region.name = name;
   return region;
@@ -1289,9 +1291,6 @@ function sideAlong(map, link, side, r) {
   return Math.sign(vote) || (pts.length ? sideOf(r, pts[0], end.x - pts[0].x, end.y - pts[0].y) : 1);
 }
 
-// the way back through one of those matrices
-const turnBack = ({ a, b, c, d, e, f }) => { const k = a * d - b * c; return (p) => { const x = p.x - e, y = p.y - f; return { x: (d * x - c * y) / k, y: (a * y - b * x) / k }; }; };
-
 // The two sides of a link beside each other: → { A, B (the spots that meet, about
 // every 4 px), reflect, depth(p) → how far into the panel across p is }, or null.
 function seamOf(map, link, side) {
@@ -1483,10 +1482,10 @@ export function carryPieces({ to, back, past }, box, rough = false) {
 
 // How the sheet round a placed piece's spot on the car lands on the piece
 // itself: the line drawn on the other panel laid onto the line drawn along the
-// piece (turned, scaled and moved to fit). Null if either line has no length.
-// ponytail: never reflected; add a Flip if a piece turns out to lie mirrored on the sheet.
+// piece (turned, scaled and moved to fit), and turned over about it when the
+// place says `flip`. Null if either line has no length.
 export function placeMatrix(place) {
-  return fit(place.at.from, place.at.to, place.piece.from, place.piece.to, false);
+  return fit(place.at.from, place.at.to, place.piece.from, place.piece.to, !!place.flip);
 }
 
 // Where a car line puts the front and back of the car on the sheet: its line

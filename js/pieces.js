@@ -1,0 +1,209 @@
+// Loose pieces: a part drawn on its own on the sheet (a tow hook's cover, a
+// scoop, a wing) that sits somewhere on another panel of the car. Its place is
+// kept in the region map: a line along the piece and the line that matches it
+// on the panel (map.places, see placeMatrix). In a livery each one either
+// matches the car, showing whatever is painted at its spot, or has a colour of
+// its own (doc.pieces: the piece's region id → its colour).
+
+import { createFillLayer, paintBox } from './engine.js';
+import { finishSpec } from './finish.js';
+import { homeOf } from './mirror.js';
+import { MIRROR_KINDS, regionById, regionOutline, growOutline, centerLine, mirrorAcross, mirrorPointKind, guessMirrorKind, placeMatrix, carriedOnto } from './regions.js';
+
+const round2 = (q) => ({ x: Math.round(q.x * 100) / 100, y: Math.round(q.y * 100) / 100 });
+const inverse = ({ a, b, c, d, e, f }) => { const k = a * d - b * c; return { a: d / k, b: -b / k, c: -c / k, d: a / k, e: (c * f - d * e) / k, f: (b * e - a * f) / k }; };
+const through = (m, q) => ({ x: m.a * q.x + m.c * q.y + m.e, y: m.b * q.x + m.d * q.y + m.f });
+
+// ---------- placing ----------
+export const placeOf = (map, id) => (map && map.places || []).find(pl => pl.piece.region === id) || null;
+
+// A place for a piece with its middle at (x, y) of another panel, as it lies on the sheet: its own size, not turned
+export function placeAt(piece, panel, x, y) {
+  const cx = piece.x + piece.w / 2, cy = piece.y + piece.h / 2, long = piece.w >= piece.h;
+  const line = (mx, my) => ({ from: round2({ x: mx - (long ? piece.w / 2 : 0), y: my - (long ? 0 : piece.h / 2) }), to: round2({ x: mx + (long ? piece.w / 2 : 0), y: my + (long ? 0 : piece.h / 2) }) });
+  return { piece: { region: piece.id, ...line(cx, cy) }, at: { region: panel.id, ...line(x, y) } };
+}
+
+// How a placed piece lies over its panel: → { m (the matrix that lays it there),
+// pts (its outline), box (the corners of the box round it), mid }, or null
+export function laidOver(map, place) {
+  const r = regionById(map, place.piece.region), k = r && placeMatrix(place);
+  if (!k) return null;
+  const m = inverse(k), to = (x, y) => through(m, { x, y });
+  return { m, pts: regionOutline(r).map(q => through(m, q)), box: [to(r.x, r.y), to(r.x + r.w, r.y), to(r.x + r.w, r.y + r.h), to(r.x, r.y + r.h)], mid: to(r.x + r.w / 2, r.y + r.h / 2) };
+}
+
+// The line on the panel moved by (dx, dy), and turned (radians) and sized about `mid`
+export function shifted(at, mid, { dx = 0, dy = 0, turn = 0, size = 1 }) {
+  const c = Math.cos(turn) * size, s = Math.sin(turn) * size;
+  const to = (q) => { const x = q.x - mid.x, y = q.y - mid.y; return round2({ x: mid.x + dx + c * x - s * y, y: mid.y + dy + s * x + c * y }); };
+  return { ...at, from: to(at.from), to: to(at.to) };
+}
+
+// The same place on the other side of the car, or null: the piece's twin over
+// the panel's twin, or over the panel's other half when it has a centreline
+function twinPlace(map, place) {
+  const across = (line) => {
+    const src = regionById(map, line.region), dst = src && (src.mirror ? regionById(map, src.mirror) : centerLine(src) ? src : null);
+    if (!dst) return null;
+    const kind = src.mirror ? (MIRROR_KINDS.includes(src.mirrorKind) ? src.mirrorKind : guessMirrorKind(src, dst)) : 'flip';
+    const to = (q) => round2(src.mirror ? mirrorPointKind(src, dst, q.x, q.y, kind) : mirrorAcross(src, q.x, q.y));
+    return { line: { region: dst.id, from: to(line.from), to: to(line.to) }, over: kind === 'flip' || kind === 'flipV' };
+  };
+  const piece = across(place.piece), at = across(place.at);
+  if (!piece || !at || piece.line.region === place.piece.region) return null;
+  const flip = (piece.over !== at.over) !== !!place.flip; // one of the two is turned over on the sheet and the other is not
+  return { piece: piece.line, at: at.line, ...(flip ? { flip: true } : {}) };
+}
+// Put a place in the map, over any the piece had, and its match on the other side → the match, or null
+export function setPlace(map, place) {
+  const twin = twinPlace(map, place), mine = [place, ...(twin ? [twin] : [])];
+  map.places = [...(map.places || []).filter(pl => !mine.some(o => o.piece.region === pl.piece.region)), ...mine];
+  return twin;
+}
+// Take a piece's place out of the map, and its twin's → how many went
+export function dropPlace(map, id) {
+  const twin = (regionById(map, id) || {}).mirror, had = (map.places || []).length;
+  map.places = (map.places || []).filter(pl => pl.piece.region !== id && pl.piece.region !== twin);
+  return had - map.places.length;
+}
+
+// ---------- in a livery ----------
+// The placed pieces, a pair as one: → [{ ids, name }]
+export function placedSets(map) {
+  const out = [], done = new Set();
+  for (const pl of (map && map.places) || []) {
+    const r = regionById(map, pl.piece.region);
+    if (!r || done.has(r.id)) continue;
+    const twin = r.mirror && placeOf(map, r.mirror) ? [r.mirror] : [], ids = [r.id, ...twin];
+    ids.forEach(id => done.add(id));
+    out.push({ ids, name: r.name });
+  }
+  return out;
+}
+// Strips joined to a placed piece and to nothing else (the inside of a scoop): they go with it
+export function stripsOf(map, id) {
+  const joins = new Map(); // panel → the panels its links lead to
+  for (const l of map.links || []) for (const [k, o] of [['a', 'b'], ['b', 'a']]) joins.set(l[k].region, (joins.get(l[k].region) || new Set()).add(l[o].region));
+  return [...joins].filter(([r, to]) => to.size === 1 && to.has(id) && !placeOf(map, r)).map(([r]) => regionById(map, r)).filter(Boolean);
+}
+
+const grown = new WeakMap(); // a panel's points → its outline, a hair over the edge
+function outlineOf(r) {
+  const pts = regionOutline(r);
+  if (!r.points) return growOutline(pts, 3);
+  if (!grown.has(r.points)) grown.set(r.points, growOutline(pts, 3));
+  return grown.get(r.points);
+}
+const ALL = { x0: -1e6, y0: -1e6, x1: 1e6, y1: 1e6 };
+
+// The doc as it is painted, with its loose pieces seen to. One with a colour of
+// its own gets it as a shape, over what is painted on the car. The rest are left
+// for the engine to copy once the car is painted: doc.copies = [{ m, clip }], the
+// matrix from the spot on the car to the piece, and the outlines it is kept to.
+// What is put on a piece itself goes over either (onPiece).
+export function withPieces(doc) {
+  const map = doc.regionMap, places = (map && map.places || []).filter(pl => regionById(map, pl.piece.region) && regionById(map, pl.at.region));
+  if (!places.length) return doc;
+  const own = doc.pieces || {}, copies = [], coloured = [], theirs = new Set();
+  for (const pl of places) {
+    const r = regionById(map, pl.piece.region), strips = stripsOf(map, r.id), m = placeMatrix(pl);
+    for (const o of [r, ...strips]) theirs.add(o.id);
+    if (own[r.id]) { coloured.push([own[r.id], r, ...strips]); continue; }
+    if (!m) continue;
+    copies.push({ m, clip: [outlineOf(r)] });
+    if (strips.length) for (const c of carriedOnto(map, r, ALL)) if (strips.includes(c.to)) copies.push({ m: c.m, clip: [outlineOf(c.to), c.strip] });
+  }
+  // on one of those pieces: a pattern only when every panel it is on is one, and
+  // anything else trimmed to one or no bigger than it. (A picture over the whole
+  // sheet has its middle on some panel too.)
+  const onPiece = (l) => {
+    if (l.pattern) return l.pattern.panels.every(id => theirs.has(id));
+    if (l.car) return false;
+    const at = [].concat(l.clipAt || [])[0], box = l.rw !== undefined && l.type === 'fill';
+    const r = homeOf(map, l, at ? at.x : box ? l.rx + l.rw / 2 : l.x, at ? at.y : box ? l.ry + l.rh / 2 : l.y);
+    if (!r || !theirs.has(r.id)) return false;
+    if (at) return true;
+    const b = paintBox(l), px = r.w / 2, py = r.h / 2;
+    return b.x > r.x - px && b.y > r.y - py && b.x + b.w < r.x + r.w + px && b.y + b.h < r.y + r.h + py;
+  };
+  const finish = (l) => { const f = finishSpec(doc, l); return Object.assign(l, { material: f.material, matParams: f.params }); }; // what its colour has everywhere else
+  const shapes = coloured.flatMap(([color, ...rs]) => rs.map(r => finish(Object.assign(createFillLayer(color), { id: `piece~${r.id}`, name: r.name, shape: 'path', pts: outlineOf(r), rx: r.x - 3, ry: r.y - 3, rw: r.w + 6, rh: r.h + 6 }))));
+  const under = doc.layers.filter(l => !onPiece(l)), over = doc.layers.filter(onPiece).map(l => ({ ...l, onPiece: true }));
+  return { ...doc, layers: [...under, ...shapes, ...over], copies };
+}
+
+// ---------- snap to the drawn lines ----------
+// How far each spot is from the nearest line of the template, over a window of
+// it: gray (0 black to 255 white), w by h, its corner at (x0, y0) of the sheet
+// → at(x, y), in px. A faint line counts as 2 px off, so a strong one wins.
+export function linesNear(gray, w, h, x0, y0) {
+  const f = Float64Array.from(gray, v => (v < 90 ? 0 : v < 210 ? 4 : 1e6)); // squared
+  // the exact distance, one way and then the other (Felzenszwalb and Huttenlocher)
+  const n = Math.max(w, h), v = new Int32Array(n), z = new Float64Array(n + 1), g = new Float64Array(n);
+  const run = (at, step, len) => {
+    for (let q = 0; q < len; q++) g[q] = f[at + q * step];
+    let k = 0;
+    v[0] = 0; z[0] = -Infinity; z[1] = Infinity;
+    for (let q = 1; q < len; q++) {
+      const meet = () => ((g[q] + q * q) - (g[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+      let s = meet();
+      while (s <= z[k]) { k--; s = meet(); }
+      v[++k] = q; z[k] = s; z[k + 1] = Infinity;
+    }
+    k = 0;
+    for (let q = 0; q < len; q++) { while (z[k + 1] < q) k++; f[at + q * step] = (q - v[k]) ** 2 + g[v[k]]; }
+  };
+  for (let x = 0; x < w; x++) run(x, w, h);
+  for (let y = 0; y < h; y++) run(y * w, 1, w);
+  const d = f.map(Math.sqrt);
+  return (x, y) => {
+    x -= x0; y -= y0;
+    if (!(x >= 0 && y >= 0 && x < w - 1 && y < h - 1)) return 99;
+    const i = Math.floor(x), j = Math.floor(y), s = x - i, t = y - j, p = j * w + i;
+    return (d[p] * (1 - s) + d[p + 1] * s) * (1 - t) + (d[p + w] * (1 - s) + d[p + w + 1] * s) * t;
+  };
+}
+
+// The small move that lays an outline (a piece over its panel, laid roughly
+// right) best along the drawn lines: → { dx, dy, turn, size, off (how far off
+// the lines it is left, px) } about `mid`, or null when nothing near fits.
+// Tried from many starts a little off, as it stops at the first good fit it meets.
+// ponytail: it cannot tell a panel's mesh from the piece's own footprint, so
+// where there is no footprint it may settle on the mesh; undo takes it back.
+export function snapTo(near, pts, mid) {
+  const spots = [], total = pts.reduce((n, p, i) => { const q = pts[(i + 1) % pts.length]; return n + Math.hypot(q.x - p.x, q.y - p.y); }, 0), gap = total / 96;
+  let left = 0;
+  pts.forEach((p, i) => {
+    const q = pts[(i + 1) % pts.length], l = Math.hypot(q.x - p.x, q.y - p.y);
+    for (; left < l; left += gap) spots.push({ x: p.x + (q.x - p.x) * left / l - mid.x, y: p.y + (q.y - p.y) * left / l - mid.y });
+    left -= l;
+  });
+  const R = Math.max(...spots.map(q => Math.hypot(q.x, q.y)));
+  if (!(R > 2)) return null;
+  const off = (p, most) => {
+    const c = Math.cos(p.turn) * p.size, s = Math.sin(p.turn) * p.size;
+    let n = 0;
+    for (const q of spots) n += Math.min(most, near(mid.x + p.dx + c * q.x - s * q.y, mid.y + p.dy + s * q.x + c * q.y));
+    return n / spots.length;
+  };
+  const settle = (p, most, step, end) => {
+    let was = off(p, most);
+    while (step > end) {
+      let better = false;
+      for (const [k, by] of [['dx', step], ['dy', step], ['turn', step / R], ['size', step / R]]) for (const d of [by, -by]) {
+        const q = { ...p, [k]: p[k] + d }, now = off(q, most);
+        if (now < was - 1e-9) { p = q; was = now; better = true; break; }
+      }
+      if (!better) step /= 2;
+    }
+    return { ...p, off: was };
+  };
+  const starts = [], three = [-1, 0, 1];
+  for (const x of three) for (const y of three) for (const t of three) for (const z of three) starts.push({ dx: x * R * 0.15, dy: y * R * 0.15, turn: t * 0.14, size: 1 + z * 0.13 });
+  const first = starts.map(p => settle(p, Math.max(6, R * 0.2), R * 0.08, 1)).sort((a, b) => a.off - b.off).slice(0, 8);
+  // of the good fits, the one that asks the least change
+  const cost = (p) => p.off + 2 * Math.abs(Math.log(p.size)) + Math.hypot(p.dx, p.dy) / R;
+  const best = first.map(p => settle(p, 4, 1, 0.05)).filter(p => p.size > 0.5 && p.size < 2).sort((a, b) => cost(a) - cost(b))[0];
+  return best && best.off < 2.5 ? best : null;
+}
