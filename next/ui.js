@@ -8,7 +8,7 @@ import { PATTERNS, PATTERN_LIMITS, patternKind } from '../js/patterns.js';
 import { placedSets } from '../js/pieces.js';
 import { CARBON_SIZE, TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops, strayExtras, mostBend } from '../js/engine.js';
 import { FINISHES, finishName, finishLabel, finishList, layerColour, isArea, readFinish, presetOf } from '../js/finish.js';
-import { MIRROR_NAMES, groupNames, groupOf, panelLabel } from '../js/regions.js';
+import { MIRROR_NAMES, groupNames, groupOf, inGroup, panelLabel } from '../js/regions.js';
 import { renderTile } from './preview.js';
 import { initPicker, esc } from './picker.js';
 import { carCss } from './cargrad.js';
@@ -789,25 +789,28 @@ export function initUI(app, actions, version) {
   }
   // why the map is not reaching the car though it is switched on there
   const carNote = () => (!actions.guideOn() || (app.live && !app.liveBad) ? '' : app.live ? 'Live is paused, so the car does not have the map. Click Live to reconnect.' : 'Live is off, so the car does not have the map. Click Live at the top.');
-  const groupField = (m, value, hint = 'None') => field('Group', `<input id="m-group" type="text" list="m-groups" placeholder="${hint}" title="Panels in the same group are filled together. Type a new name or one already used; empty for none" value="${esc(value)}"><datalist id="m-groups">${groupNames(m).map((g) => `<option value="${esc(g)}"></option>`).join('')}</datalist>`);
+  // the group of the panels selected (value: null when they differ), or a box for a new one's name
+  const groupField = (m, value) => field('Group', app.groupNew ? '<input id="m-groupnew" type="text" placeholder="Name, then Enter" maxlength="80">'
+    : `<select id="m-group" title="Panels in the same group are filled together">${value === null ? opt('mixed', 'Different ones', true) : ''}${opt('', 'None', value === '')}${groupNames(m).map((g) => opt('g:' + g, g, g === value)).join('')}${opt('new', 'New group…', false)}</select>`);
   // several panels selected: only what they can share
-  function manyHtml(m, rs) {
-    const mixed = rs.some((r) => r.group !== rs[0].group);
-    return `<div class="note">${rs.length} panels selected</div>` + groupField(m, mixed ? '' : rs[0].group || '', mixed ? 'Different ones' : 'None') +
-      (mixed ? '<div class="acts"><button class="btn" data-act="mapUngroup" title="Take these panels out of the groups they are in">Take out of groups</button></div>' : '');
+  const manyHtml = (m, rs) => `<div class="note">${rs.length} panels selected</div>` + groupField(m, rs.some((r) => r.group !== rs[0].group) ? null : rs[0].group || '');
+  // Fill panel is in use: the map's groups, to fill from a list
+  function groupsHtml() {
+    const names = app.tool === 'piece' && app.mode !== 'map' && app.doc.regionMap ? groupNames(app.doc.regionMap) : [];
+    return !names.length ? '' : '<div class="sub">Groups</div>' + names.map((g) => `<button class="row" data-fillgroup="${esc(g)}" title="Fill all of ${esc(g)}"><span class="name">${esc(g)}</span><span class="tags">${inGroup(app.doc.regionMap, g).length}</span></button>`).join('') + '<hr class="rule">';
   }
   function pieceHtml() {
     const m = app.doc.regionMap, list = pieces(m);
     if (!list.length) return '<div class="note">Open a blank template to get a map</div>' + libraryHtml();
     const r = list.find((x) => x.id === app.piece);
     const many = actions.pickedPanels();
-    const top = !r ? '<div class="note">Click a panel</div>'
+    const top = !r ? '<div class="note">Click a panel</div>' + (groupNames(m).length ? field('Show group', `<select id="m-showgroup" title="Selects all of a group, to check it">${opt('', 'Choose', true)}${groupNames(m).map((g) => opt('g:' + g, g, false)).join('')}</select>`) : '')
       : many.length > 1 ? manyHtml(m, many)
       : field('Name', `<input id="m-name" type="text" value="${esc(r.name)}">`) +
         field('Twin', `<select id="m-pair">${opt('', 'None', !r.mirror)}${list.filter((x) => x !== r).map((x) => opt(x.id, x.name, x.id === r.mirror)).join('')}</select>`) +
         (r.mirror ? field('Flip', `<select id="m-flip" title="How the twin lies on the sheet compared with this panel">${Object.entries(MIRROR_NAMES).map(([k, v]) => opt(k, v, k === (r.mirrorKind || 'flip'))).join('')}</select>`) : '') +
         groupField(m, r.group || '') +
-        (r.group && groupOf(m, r).length > 1 ? `<div class="note">With ${esc(groupOf(m, r).filter((x) => x !== r).map((x) => panelLabel(x.name).text).join(', '))}</div>` : '') +
+        (r.group && groupOf(m, r).length > 1 ? `<div class="note">With ${esc(groupOf(m, r).filter((x) => x !== r).map((x) => panelLabel(x.name).text).join(', '))}</div><div class="acts"><button class="btn" data-act="mapSelectGroup" title="Selects all of ${esc(r.group)}">Select group</button></div>` : '') +
         (() => { // a loose piece placed where it sits on the car
           const pl = (m.places || []).find((x) => x.piece.region === r.id), on = pl && list.find((x) => x.id === pl.at.region);
           return !pl ? '' : field('Placed over', `<span>${esc(on ? on.name : '')}</span>`) + '<div class="acts"><button class="btn" data-act="unplace" title="It stops showing what is painted at its spot on the car">Remove place</button><button class="btn" data-act="snapPlace" title="Fit its outline to the lines drawn on the panel. Put it roughly in place first">Snap to lines</button></div>';
@@ -843,8 +846,10 @@ export function initUI(app, actions, version) {
     panels.layers.querySelector('h2').textContent = inMap ? 'Panels' : inFinish ? 'Spec map' : 'Layers';
     panels.props.querySelector('h2').textContent = inMap ? 'Panel' : inFinish ? 'Finish' : 'Properties';
     panels.layers.querySelector('.body').innerHTML = inMap ? piecesHtml() : inFinish ? finishesHtml() : layersHtml();
-    panels.props.querySelector('.body').innerHTML = inMap ? pieceHtml() : inFinish ? finishHtml() : propsHtml();
+    panels.props.querySelector('.body').innerHTML = inMap ? pieceHtml() : groupsHtml() + (inFinish ? finishHtml() : propsHtml());
     greyPanelControls();
+    const naming = $('m-groupnew');
+    if (naming) naming.focus();
     drawTile();
     const cur = panels.layers.querySelector('.row.sel');
     if (inMap && cur) cur.scrollIntoView({ block: 'nearest' });
@@ -1054,7 +1059,17 @@ export function initUI(app, actions, version) {
   }
   // Car extras: the tile under the pointer lights its loose piece
   panels.props.addEventListener('pointerover', (e) => { const t = e.target.closest('[data-loose]'); actions.looseHover(t ? t.dataset.loose : null); });
-  panels.props.addEventListener('pointerleave', () => actions.looseHover(null));
+  panels.props.addEventListener('pointerleave', () => { actions.looseHover(null); actions.groupHover(null); });
+  panels.props.addEventListener('pointerover', (e) => { const t = e.target.closest('[data-fillgroup]'); actions.groupHover(t ? t.dataset.fillgroup : null); });
+  // a new group's name: Esc, or leaving it empty, brings the list back
+  panels.props.addEventListener('keydown', (e) => {
+    if (e.target.id !== 'm-groupnew' || (e.key !== 'Escape' && !(e.key === 'Enter' && !e.target.value.trim()))) return;
+    e.stopPropagation();
+    actions.groupNew(false);
+  });
+  panels.props.addEventListener('focusout', (e) => {
+    if (e.target.id === 'm-groupnew' && !e.target.value.trim()) setTimeout(() => { if (document.activeElement !== $('m-groupnew')) actions.groupNew(false); }, 200); // after a click that left it has landed
+  });
   // the pairing list: the row under the pointer lights its panels; a name box renames its panel
   panels.layers.addEventListener('pointerover', (e) => {
     const row = e.target.closest && e.target.closest('[data-pairrow]');
@@ -1127,7 +1142,12 @@ export function initUI(app, actions, version) {
     if (id === 'f-blend') { actions.setProp('blend', e.target.value || null); return; }
     if (id === 'f-cname') return actions.nameColour(e.target.value);
     if (id === 'm-name') return actions.mapRename(e.target.value.trim());
-    if (id === 'm-group') return actions.mapGroup(e.target.value);
+    if (id === 'm-group') {
+      const v = e.target.value;
+      return v === 'new' ? actions.groupNew(true) : v === 'mixed' ? undefined : actions.mapGroup(v.slice(2));
+    }
+    if (id === 'm-groupnew') return app.groupNew && e.target.value.trim() ? actions.mapGroup(e.target.value) : undefined;
+    if (id === 'm-showgroup') return actions.mapShowGroup(e.target.value.slice(2));
     if (id === 'm-pair') return actions.mapPair(e.target.value);
     if (id === 'm-flip') return actions.mapFlip(e.target.value);
     if (id === 'm-colours') return actions.toggleMapShow('colours');
@@ -1703,6 +1723,7 @@ export function initUI(app, actions, version) {
     if (t.dataset.finish) return actions.setFinish(t.dataset.finish);
     if (t.dataset.scope) return actions.finishScope(t.dataset.scope);
     if (t.dataset.plate) return actions.plateBackground(t.dataset.plate);
+    if (t.dataset.fillgroup) return actions.fillGroup(t.dataset.fillgroup, e);
     if (t.dataset.fade) return actions.setFade('style', t.dataset.fade);
     if (t.dataset.weave) return actions.setCarbon('weave', +t.dataset.weave);
     if (t.dataset.repsdrop !== undefined) return actions.dropRepeatShape(+t.dataset.repsdrop);

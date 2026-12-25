@@ -19,7 +19,7 @@
 
 import { SIZE, createFillLayer, isRegionLayer, toLocal, layerCorners, layerMatrix, regenerateText, bendPicture, bendFor, mostBend, arcNow } from '../js/engine.js';
 import { bounds, flatten, contains, moved, mapped, segmentAt, midOf, bendTo, insertAt, removeAt, snapAngle, nextIndex, SHAPES, aspect, boxOutline, placed, joined } from '../js/shapes.js';
-import { regionOutline, regionById, snapToOutline, trimShape, growOutline, pointInPolygon, labelPoint, groupOf } from '../js/regions.js';
+import { regionOutline, regionById, snapToOutline, trimShape, growOutline, pointInPolygon, labelPoint, groupOf, inGroup } from '../js/regions.js';
 import { drawLayer, clipPolys, fadeStyleOf, repeatOffsets, copyLook, repeatAim } from '../js/engine.js';
 import { fadesAlong } from '../js/patterns.js';
 import { pieceAt } from '../js/mirror.js';
@@ -235,9 +235,18 @@ export function initTools(app, env) {
   function fillPanel(p, e) {
     const r = pieceAt(app.doc.regionMap, p.x, p.y);
     if (!r) { env.say(app.doc.regionMap ? 'Click inside a panel' : 'Open a blank template first'); return; }
+    const all = e.altKey ? [r] : groupOf(app.doc.regionMap, r);
+    fillPanels(all, all.length > 1 ? r.group : r.name, e, (o) => o === r && p);
+  }
+  // a group picked from the list of them
+  function fillGroup(name, e) {
+    const all = inGroup(app.doc.regionMap, name);
+    if (all.length) fillPanels(all, name, e);
+  }
+  // spot(o): where in panel o the click was, if it was in that one
+  function fillPanels(all, name, e, spot = () => null) {
     const sel = selShape(), into = sel && (e.shiftKey || sel.id === fillRun) ? sel : null;
-    const all = e.altKey ? [r] : groupOf(app.doc.regionMap, r), name = all.length > 1 ? r.group : r.name;
-    const has = (o) => { if (o === r) return contains(into.pts, p.x, p.y); const q = labelPoint(o); return contains(into.pts, q.x, q.y); };
+    const has = (o) => { const p = spot(o); if (p) return contains(into.pts, p.x, p.y); const q = labelPoint(o); return contains(into.pts, q.x, q.y); };
     const add = into && !e.shiftKey ? all.filter(o => !has(o)) : all;
     if (!add.length) { env.say(`${all.length > 1 ? 'Those panels are' : 'That panel is'} already in this layer. For a new layer, pick Fill panel again (G).`); return; }
     const outlines = add.map(o => growOutline(regionOutline(o), 2).map(q => ({ x: Math.round(q.x * 10) / 10, y: Math.round(q.y * 10) / 10 })));
@@ -888,9 +897,10 @@ export function initTools(app, env) {
         ctx.strokeStyle = accent; ctx.lineWidth = 1.75; ctx.stroke();
       }
     }
-    if ((app.trimming || app.picking || app.tool === 'piece') && hover) {
+    if ((app.trimming || app.picking || app.tool === 'piece') && (hover || app.groupHover)) {
       const filling = app.tool === 'piece' && !app.trimming && !app.picking;
-      for (const r of filling && !hoverOne && app.doc.regionMap ? groupOf(app.doc.regionMap, hover) : [hover]) {
+      const m = app.doc.regionMap;
+      for (const r of filling && app.groupHover && m ? inGroup(m, app.groupHover) : !hover ? [] : filling && !hoverOne && m ? groupOf(m, hover) : [hover]) {
         outline(regionOutline(r));
         if (filling) { ctx.fillStyle = app.colour; ctx.globalAlpha = 0.45; ctx.fill(); ctx.globalAlpha = 1; }
         ctx.setLineDash([6, 4]); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3.5; ctx.stroke();
@@ -1050,5 +1060,5 @@ export function initTools(app, env) {
     l.turn = deg; // exact, so two shapes typed to the same angle match
   }
 
-  return { down, move, up, key, context, cancel, hint, drawOverlay, turnTo, turnManyTo, manyTurnNow, flip, dragged, drawing: () => !!(draft && draft.length) };
+  return { down, move, up, key, context, fillGroup, cancel, hint, drawOverlay, turnTo, turnManyTo, manyTurnNow, flip, dragged, drawing: () => !!(draft && draft.length) };
 }

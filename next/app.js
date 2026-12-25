@@ -38,7 +38,7 @@ import { startTour } from './tour.js';
 import { cleanPattern, cleanAlong, layBars, nextBar, linesFor, withPanels, patternOutline, patternKind, loadPattern, patternPicture } from '../js/patterns.js';
 import { withPieces, placedSets, dropPlace } from '../js/pieces.js';
 import { mirrorLayer, mirrorImage, withMirrors, withSeams, seamsOf, seamBase } from '../js/mirror.js';
-import { pointInPolygon, regionOutline, parseRegionMap, mapFit, regionById, renameRegion, setMirror, addTwins, setMirrorKind, setGroup, togglePick, MIRROR_NAMES } from '../js/regions.js';
+import { pointInPolygon, regionOutline, parseRegionMap, mapFit, regionById, renameRegion, setMirror, addTwins, setMirrorKind, setGroup, inGroup, togglePick, MIRROR_NAMES } from '../js/regions.js';
 
 // what needs the template's panels says so, greyed out, until one is loaded
 const NEEDS_TEMPLATE = 'Open a blank template first';
@@ -78,6 +78,10 @@ export const app = {
   picking: null,                      // …or a pattern's: { id: which pattern, layer: its layer's id, once it has one }
   board: null,                        // the pitboard picked in Car extras: { p (its swatch), had (layer ids then) }; what is added since stays inside it
   piece: null,                        // Map mode: the selected panel's id
+  lit: null,                          // the panels shown pink, every other one grey, on the sheet and the car: their ids (see litPanels)
+  groupLit: null,                     // the group being looked at, by name
+  groupNew: false,                    // a new group's name is being typed
+  groupHover: null,                   // Fill panel's list of groups: the one under the pointer, by name
   piecesToo: [],                      // the ones selected with it (Shift or Ctrl+click), see pickedPanels
   centreFor: null,                    // Map mode: the panel a centreline is being set on, if fixed
   mapShow: { colours: true, links: true, centres: true, carColours: true, carLinks: true, carCentres: true }, // Map mode: what shows on the sheet, and on the car with the guide on
@@ -502,8 +506,12 @@ async function applySnap(snap) {
     doc.car = app.doc.car; doc.customNumber = app.doc.customNumber;
     if (guideLayer(app.doc)) await syncGuide(doc, true);
     if (seq !== snapSeq) return;
+  } else if (pairGuide !== null) { // pink panels are no part of a step (see runSave): they stay on
+    await syncGuide(doc, true);
+    if (seq !== snapSeq) return;
   }
   app.doc = doc;
+  relight(); // the step can have changed a group
   leaveSpec();
   app.board = null;
   if (!fixedSel() && !app.doc.layers.some(l => l.id === app.sel)) app.sel = 'base';
@@ -670,9 +678,9 @@ async function runSave() {
   clearTimeout(saveTimer);
   saveTimer = null;
   if (held && quick) { saveTimer = setTimeout(runSave, 300); return; } // mid-drag: once it is let go
-  // while the pairing list is open, the guide on the car (pink panels) is only for looking: not saved, not an undo step
-  // ponytail: a guide that was on before pairing is left out too while it is open; C puts it back after a reload
-  const data = serializeDoc(app.mapperPage ? { ...app.doc, car: null, customNumber: false, layers: app.doc.layers.filter(l => l !== guideLayer(app.doc)) } : pairGuide === null ? app.doc : { ...app.doc, layers: app.doc.layers.filter(l => l !== guideLayer(app.doc)) });
+  // while the pairing list is open or several panels are selected, the guide on the car (pink panels) is only for looking: not saved, not an undo step
+  // (one that was on before them is saved as it was)
+  const data = serializeDoc(app.mapperPage ? { ...app.doc, car: null, customNumber: false, layers: app.doc.layers.filter(l => l !== guideLayer(app.doc)) } : pairGuide === null ? app.doc : { ...app.doc, layers: app.doc.layers.flatMap(l => (l !== guideLayer(app.doc) ? l : pairGuide || [])) });
   if (app.workshop || app.reviewPage) { capture(data); if (app.reviewPage) liveSoon(); return; } // a shape being drawn: it has undo steps, but it is never saved as the livery nor sent to the car
   if (app.mapperPage) { capture(data); liveSoon(); await saveMapFile(); return; } // only the map is kept, in its folder
   const json = JSON.stringify(data); // stringify before capture, which is free to intern
@@ -984,6 +992,9 @@ async function setDoc(doc, projectId) {
   if (tools) tools.cancel();
   if (mapTools) mapTools.cancel();
   app.piece = app.centreFor = null;
+  letGoOfPicked();
+  if (litOnCar) { setGuidePink(null); pairGuide = null; litOnCar = ''; } // the pink panels were the last livery's
+  app.lit = null;
   app.trimming = false; app.picking = null;
   app.doc = doc;
   if (!doc.template && app.mode === 'map') actions.setMode('paint'); // Map is greyed out with no template
@@ -1117,13 +1128,54 @@ function landed(made) {
 const canChange = () => app.mode !== 'finish' || isArea(actions.selected());
 let spaceHeld = false; // Space is down: a drag moves the sheet
 let handFrom = 'select'; // the tool that was armed when the Hand was taken up
-let pairingOn = false, unpaired = new Set(), pairGuide = null; // unpaired: exact pairs taken apart by hand, not paired again this visit; // pairGuide: was Show on car on before the list put its pink panels on the car
+let pairingOn = false, unpaired = new Set(), pairGuide = null; // unpaired: exact pairs taken apart by hand, not paired again this visit; // pairGuide: the guide as it was before pink panels took its place on the car, false if it was off; null while there are none
+const guideAsItWas = () => { const g = guideLayer(app.doc); return g ? { ...g } : false; };
+// Map tab: several panels selected, or a group being looked at, are pink on the
+// sheet and the car and the rest grey, so a wrong one is easy to spot
+const picking = () => app.mode === 'map' && (app.tool === 'mpick' || (app.tool === 'hand' && handFrom === 'mpick'));
+function litPanels() {
+  if (!picking()) return [];
+  const many = pickedPanels(), m = app.doc.regionMap;
+  if (many.length > 1) return many.map(r => r.id);
+  return m ? inGroup(m, app.groupLit).map(r => r.id) : [];
+}
+let litOnCar = ''; // the ones the car shows now
+async function lightCar() {
+  const ids = litPanels(), key = ids.join('|');
+  if (key === litOnCar) return;
+  litOnCar = key;
+  if (ids.length) {
+    if (pairGuide === null) pairGuide = guideAsItWas();
+    setGuidePink(ids, true);
+    await syncGuide(app.doc, true);
+  } else {
+    setGuidePink(null);
+    await syncGuide(app.doc, !!pairGuide); // the car goes back to how it was
+    pairGuide = null;
+  }
+  // only a look: nothing to save or undo, and no panel to rebuild under the user's hand
+  dirty = true;
+  liveWantPaint();
+  requestDraw();
+  liveSoon();
+}
+// after anything that changes which panels are lit
+function relight() {
+  const ids = litPanels();
+  app.lit = ids.length ? ids : null;
+  requestDraw();
+  return guideTurn(lightCar);
+}
+function letGoOfPicked() { app.piecesToo = []; app.groupLit = null; app.groupNew = false; }
 const toolChanged = () => {
   // the pairing list is open while Pair panels is armed (or the Hand taken up from it)
   const pairing = app.mode === 'map' && (app.tool === 'mpair' || (app.tool === 'hand' && handFrom === 'mpair'));
   if (pairing && !pairingOn) actions.pairStart();
   else if (!pairing && pairingOn) actions.pairEnd();
   pairingOn = pairing;
+  if (!picking()) letGoOfPicked();
+  app.groupHover = null;
+  relight();
   cv.classList.toggle('draw', (app.tool !== 'select' && app.tool !== 'mpick' && app.tool !== 'hand') || app.trimming || !!app.picking);
   handCursor();
 };
@@ -1677,12 +1729,15 @@ const actions = {
   pickPiece(id, more = false) {
     if (more && !id) return; // a click beside the panels, keys held: nothing is let go of
     [app.piece = null, ...app.piecesToo] = more && app.tool === 'mpick' ? togglePick(pickedPanels().map(r => r.id), id) : [id];
-    app.mapMark = null;
-    requestDraw(); ui.refresh();
+    app.mapMark = null; app.groupNew = false;
+    const r = id && regionById(app.doc.regionMap, id);
+    if (!r || r.group !== app.groupLit) app.groupLit = null; // a click on one of the group keeps it lit
+    relight(); ui.refresh();
   },
   pickedPanels,
   // every edit to the map ends here
   async mapChanged(msg) {
+    await relight(); // before the undo step is made: a panel's name or group may be what changed
     if (guideLayer(app.doc)) await syncGuide(app.doc, true); // the guide on the car follows the map
     change({ now: true });
     if (msg) ui.say(msg);
@@ -1698,11 +1753,25 @@ const actions = {
     const m = app.doc.regionMap, rs = pickedPanels(), was = rs.map(r => r.group || '');
     if (!rs.length) return;
     for (const r of rs) setGroup(m, r, name);
-    if (rs.every((r, i) => (r.group || '') === was[i])) { ui.refresh(); return; }
+    app.groupNew = false;
+    if (rs[0].group) app.groupLit = rs[0].group; // lit up whole, to see it is right; taking one out keeps the rest lit
+    if (rs.every((r, i) => (r.group || '') === was[i])) { relight(); ui.refresh(); return; }
     const now = rs[0].group, who = rs.length > 1 ? `${rs.length} panels are` : `${rs[0].name} is`;
     actions.mapChanged(now ? `${who} in ${now}` : `${who} in no group now`);
   },
-  mapUngroup: () => actions.mapGroup(''),
+  // a new group's name is asked for, or not after all
+  groupNew(on) { if (app.groupNew !== on) { app.groupNew = on; ui.refresh(); } },
+  mapShowGroup(name) {
+    const ids = inGroup(app.doc.regionMap, name).map(r => r.id);
+    if (!ids.length) return;
+    [app.piece, ...app.piecesToo] = ids;
+    app.groupLit = name; app.groupNew = false; app.mapMark = null;
+    relight(); ui.refresh();
+  },
+  mapSelectGroup() { const r = pickedPanels()[0]; if (r && r.group) actions.mapShowGroup(r.group); },
+  // Fill panel's list of groups
+  groupHover(name) { if (app.groupHover !== name) { app.groupHover = name; requestDraw(); } },
+  fillGroup: (name, e) => tools.fillGroup(name, e),
   mapPair(id) {
     const m = app.doc.regionMap, r = regionById(m, app.piece);
     if (!r) return;
@@ -1723,11 +1792,13 @@ const actions = {
   },
   async pairEnd() {
     app.pairOpen = app.pairHover = null;
-    if (pairGuide === null) return;
-    setGuidePink(null);
-    await syncGuide(app.doc, pairGuide); // the car goes back to how it was
-    pairGuide = null;
-    change({ now: true });
+    await guideTurn(async () => {
+      if (pairGuide === null || pairingOn) return;
+      setGuidePink(null);
+      await syncGuide(app.doc, !!pairGuide); // the car goes back to how it was
+      pairGuide = null;
+      change({ now: true });
+    });
   },
   // Car extras: the loose piece whose tile the pointer is on, lit up on the sheet
   looseHover(id) { if (app.looseHover !== id) { app.looseHover = id; requestDraw(); } },
@@ -1745,9 +1816,11 @@ const actions = {
   async pairShow(open, msg) {
     app.pairOpen = open;
     requestDraw(); ui.refresh();
-    if (pairGuide === null) pairGuide = !!guideLayer(app.doc);
-    setGuidePink(open ? open.ids : null);
-    await syncGuide(app.doc, true);
+    await guideTurn(async () => {
+      if (pairGuide === null) pairGuide = guideAsItWas();
+      setGuidePink(app.pairOpen ? app.pairOpen.ids : null);
+      await syncGuide(app.doc, true);
+    });
     change({ now: true });
     if (msg) ui.say(msg);
   },
@@ -1855,10 +1928,13 @@ const actions = {
   },
   snapPlace: () => mapTools.snapPlace(),
   toggleMapShow(k) { app.mapShow[k] = !app.mapShow[k]; requestDraw(); ui.refresh(); },
+  // the map is asked for on the car: panels lit up there are let go of first
+  async unlight() { if (app.lit) { letGoOfPicked(); app.lit = null; ui.refresh(); await lightCar(); } },
   // the guide on the car: C or View › In sim › Map puts it on with the parts last
   // ticked (all, if none were) or takes it off
   toggleGuide: () => guideTurn(async () => {
     if (!app.doc.regionMap) { ui.say(NEEDS_TEMPLATE, true); return; }
+    await actions.unlight();
     const s = app.mapShow, on = !guideLayer(app.doc);
     if (on && !s.carColours && !s.carLinks && !s.carCentres) s.carColours = s.carLinks = s.carCentres = true;
     await actions.carGuide(on);
@@ -1866,6 +1942,7 @@ const actions = {
   // one part of the map on the car (the Map tab's Sim switches, 1 2 3); the guide is on while any of them is
   toggleCarPart: (k) => guideTurn(async () => {
     if (!app.doc.regionMap) { ui.say(NEEDS_TEMPLATE, true); return; }
+    await actions.unlight();
     const s = app.mapShow;
     if (!guideLayer(app.doc)) s.carColours = s.carLinks = s.carCentres = false; // they showed off: start from just this one
     s[k] = !s[k];
@@ -1878,8 +1955,8 @@ const actions = {
     if (!on) ui.say('The map is off the car');
     else if (await liveForCar()) ui.say(`The map is on the car${ON_CAR}`);
   },
-  guideOn: () => !!guideLayer(app.doc),
-  carOn: (k) => !!guideLayer(app.doc) && app.mapShow[k],
+  guideOn: () => (app.lit && pairGuide !== null ? !!pairGuide : !!guideLayer(app.doc)),
+  carOn: (k) => actions.guideOn() && app.mapShow[k],
   pickMapFile: () => $('file-map').click(),
   async loadMapFile(file) {
     if (file.size > MAP_FILE_MAX) { ui.say('Could not read that map: the file is too big for a map', true); return; }
@@ -2472,7 +2549,6 @@ const actions = {
       // layer, so the last one is let go of and keeps its colour and finish
       if (id === 'piece' && app.tool === 'piece') { app.sel = null; app.sels = []; app.ftarget = null; app.fmore = []; }
     }
-    if (id !== 'mpick' && id !== 'hand') app.piecesToo = []; // the other map tools work on one panel
     app.tool = id;
     if (id === 'shape') app.shapeMenu = true;
     toolChanged();
