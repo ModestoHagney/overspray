@@ -18,6 +18,14 @@ export const PATTERNS = [
   { id: 'ringed-circles', name: 'Ringed circles', sort: 'loose', file: 'ringed-circles.svg', gap: 6 },
   { id: 'animals', name: 'Animals', sort: 'loose', file: 'animals.svg', gap: 6 },
   { id: 'amoeba', name: 'Amoeba', sort: 'loose', file: 'amoeba.svg', gap: 8 },
+  { id: 'geometric', name: 'Geometric', sort: 'loose', file: 'geometric.svg', gap: 6 },
+  { id: 'shards', name: 'Shards', sort: 'loose', file: 'shards.svg', gap: 7 },
+  { id: 'bubbles', name: 'Bubbles', sort: 'loose', file: 'bubbles.svg', gap: 8 },
+  { id: 'penrose', name: 'Diamonds', sort: 'loose', file: 'penrose.svg', gap: 8 },
+  { id: 'nuts-and-washers', name: 'Nuts', sort: 'loose', file: 'nuts-and-washers.svg', gap: 6 },
+  { id: 'capsules', name: 'Capsules', sort: 'loose', file: 'capsules.svg', gap: 8 },
+  { id: 'leaves', name: 'Leaves', sort: 'loose', file: 'leaves.svg', gap: 6 },
+  { id: 'beetles', name: 'Beetles', sort: 'loose', file: 'beetles.svg', gap: 6 },
 ];
 export const patternKind = (id) => PATTERNS.find(p => p.id === id) || null;
 export const PATTERN_LIMITS = { size: [40, 300], turn: [-180, 180], dx: [-500, 500], dy: [-500, 500] };

@@ -219,3 +219,22 @@ test('a whole edge across the centreline is its own match, even when the outline
   assert.equal(map().links.length, 1);
   assert.deepEqual((await o.unlink(1)).removed, [1]);
 });
+
+test('point: pins two spots, moves and removes them, on the twin too, and says when a spot is not on the link', async () => {
+  const { o, map } = setUp();
+  await o.pair(2, 3); await o.pair(4, 5);
+  await o.link({ panel: 2, from: 3, to: 4 }, { panel: 4, from: 3, to: [1200, 200] });
+  assert.deepEqual((await o.point(1, [540, 200], [1300, 200])).points, [[[540, 200], [1300, 200]]]);
+  assert.equal(map().links[1].a.mids[0].x, 540); // 3 and 5 lie below 2 and 4, so their spots are at the same x
+  assert.deepEqual((await o.point(1, [530, 200], [1300, 200])).points, [[[530, 200], [1300, 200]]]); // the same b spot: moved
+  const was = JSON.stringify(map().links);
+  assert.match((await o.point(1, [500, 200], [1000, 200])).error, /second spot is not on the stretch of panel 4/);
+  assert.match((await o.point(1, [590, 200], [1250, 200])).error, /first spot is not on the stretch of panel 2 between/);
+  assert.equal(JSON.stringify(map().links), was);
+  map().links[0].a.from = { x: 520, y: 200 }; // the end past the point, by hand
+  assert.match(JSON.stringify((await o.check()).links), /middle point lies outside/);
+  map().links[0].a.from = { x: 600, y: 200 };
+  assert.equal((await o.point(1, null)).points, undefined);
+  assert.equal(map().links[1].a.mids, undefined);
+  assert.match((await o.point(1, null)).error, /no middle points/);
+});
