@@ -11,7 +11,7 @@
 // with no colours in it: the arrows are the pattern's own, and only its panels
 // can be picked (Choose panels puts it on more).
 
-import { carStops, SIZE } from '../js/engine.js';
+import { carStops } from '../js/engine.js';
 import { regionById, carLinesWithTwins } from '../js/regions.js';
 import { fadesAlong } from '../js/patterns.js';
 import { pieceAt } from '../js/mirror.js';

@@ -36,6 +36,7 @@ import { initMap, syncGuide, guideLayer, guideParts, pairList, setGuidePink, GUI
 import { initCarGradient } from './cargrad.js';
 import { startTour } from './tour.js';
 import { cleanPattern, cleanAlong, layBars, nextBar, linesFor, withPanels, patternOutline, patternKind, loadPattern, patternPicture } from '../js/patterns.js';
+import { withPieces, placedSets, dropPlace } from '../js/pieces.js';
 import { mirrorLayer, mirrorImage, withMirrors, withSeams, seamsOf, seamBase } from '../js/mirror.js';
 import { pointInPolygon, regionOutline, parseRegionMap, mapFit, regionById, renameRegion, setMirror, addTwins, setMirrorKind, MIRROR_NAMES } from '../js/regions.js';
 
@@ -80,6 +81,7 @@ export const app = {
   centreFor: null,                    // Map mode: the panel a centreline is being set on, if fixed
   mapShow: { colours: true, links: true, centres: true, carColours: true, carLinks: true, carCentres: true }, // Map mode: what shows on the sheet, and on the car with the guide on
   pairOpen: null,                     // Pair panels: the list's open row, { key, ids (one panel, or the two being checked) }
+  looseHover: null,                   // Car extras: the loose piece under the pointer, by its region id
   pairHover: null,                    // Pair panels: ids of the row under the pointer
   font: 'Arial Black',                // what the next new text is set in
   // Finish mode: what the next finish applies to —
@@ -261,7 +263,11 @@ const withTints = (doc) => (doc.layers.some(l => l.type === 'image' && l.color &
   : doc);
 // rough: for a drag. What is being dragged goes without its shadow until it is
 // let go: blurring one afresh takes longer than all the rest of a frame.
-const shown = (rough = false) => withSeams(withMirrors(withTints(withFinishes(rough ? sansShadows(app.doc) : app.doc))), rough);
+// With the map on the car, the loose pieces show their own part of it, not what is at their spot.
+const shown = (rough = false) => {
+  const d = withMirrors(withTints(withFinishes(rough ? sansShadows(app.doc) : app.doc)));
+  return withSeams(guideLayer(app.doc) ? d : withPieces(d), rough);
+};
 function sansShadows(doc) {
   const ids = tools ? tools.dragged() : new Set();
   const drop = (l) => ids.has(l.id) && l.fx && l.fx.shadow > 0;
@@ -273,7 +279,7 @@ function sansShadows(doc) {
 const carOnly = (l) => l.type === 'image' && (l.name === GUIDE || (l.locked && CAR_ONLY.includes(l.name)));
 const realShown = () => {
   const d = app.doc;
-  return withSeams(withMirrors(withTints(withFinishes(d.layers.some(carOnly) ? { ...d, layers: d.layers.filter(l => !carOnly(l)) } : d))));
+  return withSeams(withPieces(withMirrors(withTints(withFinishes(d.layers.some(carOnly) ? { ...d, layers: d.layers.filter(l => !carOnly(l)) } : d)))));
 };
 const realPaint = () => renderPaint(realShown(), { linearEdges: true });
 let quick = false, quickTimer = null; // an edit is in full flow: draw fast, tidy up when it pauses
@@ -1023,7 +1029,14 @@ function pickFinish(t, how) {
 }
 
 // the car's extra colour a selection names ('sw0', 'sw1', …), or null
-const swatchAt = (id) => /^sw\d+$/.test(id || '') ? (app.doc.swatches || [])[+id.slice(2)] || null : null;
+const swatchAt = (id) => /^sw\d+$/.test(id || '') ? (app.doc.swatches || [])[+id.slice(2)] || null : looseAt(id);
+// a placed loose piece, picked in Car extras by its id with pc: before it: read and coloured as those squares are, a pair as one
+function looseAt(id) {
+  const set = /^pc:/.test(id || '') && placedSets(app.doc.regionMap).find(s => s.ids.includes(id.slice(3)));
+  if (!set) return null;
+  const own = app.doc.pieces ||= {};
+  return { name: set.name, ids: set.ids, own: set.ids.some(i => own[i]), get color() { return own[set.ids.find(i => own[i])] || app.doc.baseColor; }, set color(c) { for (const i of set.ids) own[i] = c; } };
+}
 // the base coat or an extra colour: a colour of the livery's, not a layer
 const fixedSel = () => app.sel === 'base' || !!swatchAt(app.sel);
 
@@ -1664,7 +1677,7 @@ const actions = {
   mapRename(name) {
     const r = regionById(app.doc.regionMap, app.piece);
     if (!r || !name || name === r.name) return;
-    renameRegion(app.doc.regionMap, r, name, app.doc.layers);
+    renameRegion(app.doc.regionMap, r, name, app.doc.layers, app.doc.pieces);
     app.piece = r.id; // the id follows the name
     actions.mapChanged();
   },
@@ -1694,6 +1707,8 @@ const actions = {
     pairGuide = null;
     change({ now: true });
   },
+  // Car extras: the loose piece whose tile the pointer is on, lit up on the sheet
+  looseHover(id) { if (app.looseHover !== id) { app.looseHover = id; requestDraw(); } },
   pairHover(ids) {
     if (String(ids) === String(app.pairHover)) return;
     app.pairHover = ids; requestDraw();
@@ -1757,7 +1772,7 @@ const actions = {
   pairRename(id, name) {
     const m = app.doc.regionMap, r = regionById(m, id);
     if (!r || !name || name === r.name) return;
-    renameRegion(m, r, name, app.doc.layers);
+    renameRegion(m, r, name, app.doc.layers, app.doc.pieces);
     if (r.id !== id) { // the id follows the name
       const swap = (x) => (x === id ? r.id : x);
       if (app.pairOpen) app.pairOpen = { key: app.pairOpen.key.split('|').map(swap).join('|'), ids: app.pairOpen.ids.map(swap) };
@@ -1783,8 +1798,16 @@ const actions = {
   // the left strip's Car extras: the pit box, colour squares, pitboard and name plate, in Properties
   openExtras() {
     if (needTemplate()) return;
-    if (!(app.doc.swatches || []).length) { ui.say(app.doc.template ? 'This car\'s template has no pit box, colour squares or pitboard, or it was not loaded as a PSD' : 'Open the car\'s blank template (PSD) first: these come from it', true); return; }
-    actions.select(swatchAt(app.sel) ? app.sel : 'sw0');
+    const loose = placedSets(app.doc.regionMap);
+    if (!(app.doc.swatches || []).length && !loose.length) { ui.say(app.doc.template ? 'This car\'s template has no pit box, colour squares or pitboard, or it was not loaded as a PSD' : 'Open the car\'s blank template (PSD) first: these come from it', true); return; }
+    actions.select(swatchAt(app.sel) ? app.sel : (app.doc.swatches || []).length ? 'sw0' : 'pc:' + loose[0].ids[0]);
+  },
+  // the picked loose piece shows what is painted at its spot on the car again
+  matchCar() {
+    const p = swatchAt(app.sel);
+    if (!p || !p.ids) return;
+    for (const i of p.ids) delete app.doc.pieces[i];
+    change({ now: true });
   },
   addCarGradient() {
     if (needTemplate()) return;
@@ -1805,10 +1828,10 @@ const actions = {
   // the piece no longer placed on the car (Map › Place a piece)
   unplace() {
     const m = app.doc.regionMap, r = m && regionById(m, app.piece);
-    if (!r || !(m.places || []).some(pl => pl.piece.region === r.id)) return;
-    m.places = m.places.filter(pl => pl.piece.region !== r.id);
+    if (!r || !dropPlace(m, r.id)) return;
     actions.mapChanged(`${r.name} no longer placed`);
   },
+  snapPlace: () => mapTools.snapPlace(),
   toggleMapShow(k) { app.mapShow[k] = !app.mapShow[k]; requestDraw(); ui.refresh(); },
   // the guide on the car: C or View › In sim › Map puts it on with the parts last
   // ticked (all, if none were) or takes it off
@@ -2262,9 +2285,7 @@ const actions = {
     if (s.error) { ui.say(s.error, true); ui.refresh(); return; }
     ls[0].continues = s.home.id;
     const names = [...new Set(s.links.map(({ link, side }) => (regionById(app.doc.regionMap, link[side === 'a' ? 'b' : 'a'].region) || {}).name))].filter(n => !s.homes.some(h => h.name === n));
-    const placed = s.places.map(({ place }) => regionById(app.doc.regionMap, place.piece.region).name);
-    ui.say([names.length ? `Continues onto ${names.join(', ')} where it hangs over the edge` : s.links.length ? 'Continues across the linked edges between its panels' : '',
-      placed.length ? `Shows on ${placed.join(', ')}, placed over it` : ''].filter(Boolean).join('. '));
+    ui.say(names.length ? `Continues onto ${names.join(', ')} where it hangs over the edge` : 'Continues across the linked edges between its panels');
     change({ now: true });
   },
   // ---- fades ----
@@ -3831,6 +3852,7 @@ async function boot() {
     say: ui.say, refreshChrome: ui.refreshChrome,
     endTrim: actions.endTrim, endPicking: actions.endPicking, pickPanel: actions.pickPanel, addText: actions.addText,
     selectedLayers, selectMany: actions.selectMany,
+    looseSet: looseAt, // the loose piece of a Car extras tile
     // a shape made in Finish mode is an area: it paints nothing and carries a finish
     motif: (key) => motifOf(key) || { kind: 'star' },
     created(layer) {
@@ -3883,6 +3905,7 @@ async function boot() {
     say: ui.say, refreshChrome: ui.refreshChrome,
     setTool: actions.setTool, pickPiece: actions.pickPiece, mapChanged: actions.mapChanged, mapFlip: actions.mapFlip,
     pairPick: actions.pairPick, pairClose: actions.pairClose,
+    lines: () => { const L = templateLines(app.doc); return [L.mesh, L.borders].filter(Boolean); }, // the template's lines, those switched on
   });
   carGrad = initCarGradient(app, {
     screenToDoc, docToScreen, requestDraw, say: ui.say, refreshChrome: ui.refreshChrome, choosePanels: actions.choosePanels,

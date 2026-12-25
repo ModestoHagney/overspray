@@ -85,6 +85,7 @@ const TUTORIALS = {
       { at: tool('mpair'), start: toMap, text: '<b>Pair panels.</b> Click a panel, then its twin on the other side of the car. Mirrored paints both.' },
       { at: tool('mcentre'), start: toMap, text: '<b>Centreline.</b> For a panel that crosses the middle, like the bonnet or roof. Click two matching corners, one each side.' },
       { at: tool('mlink'), start: toMap, text: '<b>Link edges.</b> Where two panels meet on the car, so paint carries across. Click an edge, then the edge it meets on the other panel. Drag an end to fine-tune it, or a handle where two of its colours do not meet on the car.' },
+      { at: tool('mplace'), start: toMap, text: '<b>Place a piece.</b> For a small part drawn on its own, like a tow hook cover. Click it, then where it sits on the car, and drag the copy into position. It then matches the paint there, or gets its own colour in Car extras.' },
       { at: () => q('[data-mode="paint"]'), text: '<b>Paint tab.</b> Now see what the map does.', done: () => app.mode === 'paint' },
       { at: tool('piece'), start: () => { toPaint(); pick('select', app)(); layers = app.doc.layers.length; }, text: '<b>Fill panel (G).</b> Pick it, then click a panel that has a twin, so there is something to mirror.', done: () => app.doc.layers.length > layers },
       { at: () => shown(q('.switch:has(#f-mirrored)'), q('[data-panel="props"]')), start: toPaint, text: '<b>Mirrored (Ctrl+M).</b> Switch it on in Properties. The panel you filled gets painted on its twin too, or across the centreline.' },

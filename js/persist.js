@@ -49,7 +49,6 @@ export const loadSetting = (key) => kvGet('setting:' + key);
 // The autosave and the library. IndexedDB keeps Blobs as they are, so these
 // hold pictures as Blobs, not base64 text.
 
-export const saveBlob = (key, value) => kvSet('blob:' + key, value);
 export const loadBlob = (key) => kvGet('blob:' + key);
 
 // ---------- the library ----------

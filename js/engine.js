@@ -185,6 +185,7 @@ export function createDoc() {
     palette: [],                // the livery's saved colours { id, name, color }; a layer's colorRef (or baseRef) points at one
     baseRef: null,              // palette id the base coat follows, if any
     swatches: [],               // the car's extra colours (pit box, cockpit, roll bar…) as squares from the template, and areas (pitboard, name plate) with points: { name, x, y, w, h, color, ref } (ref: palette id it follows)
+    pieces: {},                 // loose pieces with a colour of their own: region id → colour. The rest match the car (see pieces.js)
   };
 }
 
@@ -1166,7 +1167,7 @@ function edgesInLinear(layer) {
 }
 
 // where a layer can leave pixels, as whole-pixel bounds inside the sheet
-function paintBox(layer) {
+export function paintBox(layer) {
   let x0 = 0, y0 = 0, x1 = SIZE, y1 = SIZE;
   const fx = layer.fx;
   const k = layer.carry;
@@ -1296,10 +1297,40 @@ export function renderPaint(doc, { linearEdges: lin = false } = {}) {
   const ctx = paintCanvas.getContext('2d');
   linearEdges = lin;
   try {
-    paintUnder(ctx, doc, doc.layers);
+    paintUnder(ctx, doc, doc.layers.filter(l => !l.onPiece));
+    paintSwatches(ctx, doc);
+    paintPieces(ctx, doc);
   } finally { linearEdges = false; }
-  paintSwatches(ctx, doc);
   return paintCanvas;
+}
+
+// The loose pieces that match the car: each gets what the finished sheet shows
+// at its spot (doc.copies, see withPieces in pieces.js). What is put on a piece
+// itself (onPiece) goes over that, so it is painted last.
+function paintPieces(ctx, doc) {
+  copyPieces(ctx, doc);
+  for (const l of doc.layers) if (l.onPiece && inPaintMap(l)) paintLayerInto(ctx, l);
+}
+function copyPieces(ctx, doc) {
+  const s = scratch.getContext('2d');
+  for (const { m, clip } of doc.copies || []) {
+    // the part of the sheet it takes, read off the box it fills
+    const xs = clip[clip.length - 1].map(q => q.x), ys = clip[clip.length - 1].map(q => q.y), k = m.a * m.d - m.b * m.c;
+    const from = [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)], [Math.min(...xs), Math.max(...ys)]]
+      .map(([x, y]) => [(m.d * (x - m.e) - m.c * (y - m.f)) / k, (m.a * (y - m.f) - m.b * (x - m.e)) / k]);
+    const x = Math.max(0, Math.floor(Math.min(...from.map(q => q[0]))) - 2), y = Math.max(0, Math.floor(Math.min(...from.map(q => q[1]))) - 2);
+    const w = Math.min(SIZE, Math.ceil(Math.max(...from.map(q => q[0]))) + 2) - x, h = Math.min(SIZE, Math.ceil(Math.max(...from.map(q => q[1]))) + 2) - y;
+    if (!(w > 0 && h > 0)) continue;
+    s.clearRect(x, y, w, h);
+    s.drawImage(ctx.canvas, x, y, w, h, x, y, w, h);
+    ctx.save();
+    for (const poly of clip) { ctx.beginPath(); poly.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath(); ctx.clip(); }
+    ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(scratch, x, y, w, h, x, y, w, h);
+    ctx.restore();
+    s.clearRect(x, y, w, h); // left clean for whoever uses it next
+  }
 }
 
 // a clear sheet, the base coat, the pitboard's colour, then those of `layers`
@@ -1332,9 +1363,10 @@ export function buildDragCache(doc, movingIds) {
   const lo = at[0], hi = at[at.length - 1];
   if (doc.layers.slice(lo, hi + 1).some(l => !movingIds.has(l.id) && inPaintMap(l))) return null;
   const below = slab(), above = slab();
-  paintUnder(below.getContext('2d'), doc, doc.layers.slice(0, lo));
+  paintUnder(below.getContext('2d'), doc, doc.layers.slice(0, lo).filter(l => !l.onPiece));
   const actx = above.getContext('2d');
   for (const l of doc.layers.slice(hi + 1)) {
+    if (l.onPiece) continue; // painted each frame, see paintPieces
     if (l.blend) return null;
     if (inPaintMap(l)) paintLayerInto(actx, l);
   }
@@ -1365,8 +1397,9 @@ export function renderPaintWithDrag(doc, { movingIds, below, above }) {
   ctx.clearRect(0, 0, SIZE, SIZE);
   ctx.drawImage(below, 0, 0);
   carMap = doc.regionMap;
-  paintMoving(ctx, doc.layers.filter(l => movingIds.has(l.id) && inPaintMap(l)));
+  paintMoving(ctx, doc.layers.filter(l => movingIds.has(l.id) && !l.onPiece && inPaintMap(l)));
   ctx.drawImage(above, 0, 0);
+  paintPieces(ctx, doc);
   return paintCanvas;
 }
 
@@ -1403,13 +1436,15 @@ export function renderSpec(doc) {
   const sctx = scratch.getContext('2d');
   sctx.clearRect(0, 0, SIZE, SIZE);
   const stamped = doc.layers.filter(l => l.visible).flatMap(byCopyFinish);
-  const finishKey = (l) => (l.material || 'gloss') + '|' + JSON.stringify(l.matParams || null);
+  let copied = false; // the loose pieces that match the car take its finish too, before what is put on them
+  const finishKey = (l) => (l.onPiece ? 'on|' : '') + (l.material || 'gloss') + '|' + JSON.stringify(l.matParams || null);
   for (let i = 0; i < stamped.length;) {
     const layer = stamped[i], key = finishKey(layer);
     let j = i + 1;
     while (j < stamped.length && finishKey(stamped[j]) === key) j++;
     const run = stamped.slice(i, j);
     i = j;
+    if (layer.onPiece && !copied) { copyPieces(ctx, doc); copied = true; }
     const mat = MATERIALS[layer.material] || MATERIALS.gloss;
     const p = resolveParams(layer.material, layer.matParams);
     // the box round the run
@@ -1431,6 +1466,7 @@ export function renderSpec(doc) {
     ctx.drawImage(scratch, x0, y0, w, h, x0, y0, w, h);
     sctx.clearRect(x0, y0, w, h); // left clean for the next run
   }
+  if (!copied) copyPieces(ctx, doc);
   return specCanvas;
 }
 
@@ -1472,6 +1508,7 @@ export function serializeDoc(doc) {
     palette: cleanPalette(doc.palette),
     baseRef: doc.baseRef || null,
     swatches: doc.swatches || [],
+    pieces: doc.pieces && Object.keys(doc.pieces).length ? doc.pieces : undefined,
     googleFonts: (doc.googleFonts || []).filter(f => typeof f === 'string' && f).slice(0, 60),
     finishRules: cleanFinishRules(doc.finishRules),
     groups: (doc.groups || []).map(g => ({ id: g.id, name: g.name, collapsed: !!g.collapsed, ...(g.turn ? { turn: g.turn } : {}) })),
@@ -1688,6 +1725,7 @@ export async function deserializeDoc(data) {
     .filter(p => p && /^#[0-9a-f]{6}$/i.test(p.color))
     .map((p, i, all) => ({ name: typeof p.name === 'string' && p.name ? p.name.slice(0, 40) : all.length > 1 ? `Pit box ${i + 1}` : 'Pit box', x: n(p.x), y: n(p.y), w: n(p.w), h: n(p.h), color: p.color, ref: doc.palette.some(c => c.id === p.ref) ? p.ref : null,
       ...(Array.isArray(p.points) && p.points.length >= 3 ? { points: p.points.slice(0, 2000).map(q => ({ x: n(q && q.x), y: n(q && q.y) })), ...(p.clear ? { clear: true } : {}), ...(p.hole ? { hole: true } : {}) } : {}) }));
+  doc.pieces = Object.fromEntries(Object.entries(data.pieces || {}).filter(([, c]) => /^#[0-9a-f]{6}$/i.test(c)).slice(0, 500));
   // the livery's own fonts go live first, so its text is drawn in them
   doc.fontWarnings = []; // fonts that would not load: their text is drawn in a stand-in
   doc.missingPictures = []; // names of picture layers that would not load: kept blank, see below

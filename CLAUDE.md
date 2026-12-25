@@ -47,12 +47,15 @@ Where it runs:
 - `fill`: a shape. Either a ready-made kind drawn from its box (`rx, ry, rw, rh`, kinds in `SHAPES` in `js/shapes.js`), or `shape: 'path'` with `pts: [{ x, y, c?, m? }]` in sheet coordinates. `c` is the quadratic bend handle of the line leaving a point; `m` marks the start of a further piece, so one layer can hold several pieces and holes. Holes are made by winding direction (non-zero fill), see `joined` and `evenOddPieces`.
 - `text` and `image`: pictures placed by `x, y, scale, rotation`. A text layer is re-rasterised by `regenerateText` whenever one of `TEXT_KEYS` changes.
 
-**What is painted is derived, never stored.** `shown()` in `next/app.js` is `withMirrors(withTints(withFinishes(app.doc)))`:
+**What is painted is derived, never stored.** `shown()` in `next/app.js` is `withSeams(withPieces(withMirrors(withTints(withFinishes(app.doc)))))`:
 - `withFinishes` (`js/finish.js`) resolves each layer's finish. Area beats the layer's own finish, which beats a colour rule; everything else is gloss. It also calls `withPatterns`, which expands a patterned layer into one extra layer per pattern colour so each colour can carry its own finish.
 - `withMirrors` (`js/mirror.js`) adds the other side of every layer whose `mirrored` switch is on, using the region map's twins and centrelines.
+- `withPieces` (`js/pieces.js`) sees to loose pieces placed over a panel in the map (`map.places`): each shows a copy of what is painted at its spot, made by the engine after the car's layers, or its own colour from `doc.pieces`. A layer put on the piece itself is painted last (`onPiece`).
+- `withSeams` (`js/mirror.js`) carries a layer whose `continues` is on over its panel's linked edges, as many small flat pieces (`carriedOnto` in `js/regions.js`). It takes one angle and size from the part of the edge it crosses; layers in a group share one, so a design stays together. Patterns are laid over linked edges by their own code (`js/patternfit.js`).
+
 `renderPaint` and `renderSpec` in the engine then make the two files iRacing reads: the paint, and the spec map (R metallic, G roughness, B clearcoat).
 
-**The region map** (`js/regions.js`, format `overspray-regions/1`) is what the app knows about the car's sheet: panel outlines found from the template's wire layer, which panel is the twin of which, centrelines, and edge links. Map mode (`next/map.js`) edits it; Fill a panel, Trim and Mirrored read it.
+**The region map** (`js/regions.js`, format `overspray-regions/1`) is what the app knows about the car's sheet: panel outlines found from the template's wire layer, which panel is the twin of which, centrelines, and edge links. A link joins two stretches of edge, matched evenly from end to end; `mids` on each side pin spots in between that meet on the car, and a centreline both panels share pins the middle by itself. Map mode (`next/map.js`) edits it; Fill a panel, Trim, Mirrored, Continue across edges and patterns read it.
 
 **The screen** is three modules wired together in `next/app.js`:
 - `app.js` owns the state (`app`), the `actions` object every control calls, drawing, undo, autosave and the live save.

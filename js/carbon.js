@@ -13,7 +13,6 @@ import { placedAt } from './patternfit.js';
 import { guessMirrorKind, MIRROR_KINDS } from './regions.js';
 
 const SIZE = 2048;
-export const WEAVES = ['twill', 'forged']; // as they are saved: by their place here
 
 // ---------- one tile of it ----------
 // Whatever the weave, a square that repeats: v, which strand is on top there

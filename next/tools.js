@@ -19,7 +19,7 @@
 
 import { SIZE, createFillLayer, isRegionLayer, toLocal, layerCorners, layerMatrix, regenerateText, bendPicture, bendFor, mostBend, arcNow } from '../js/engine.js';
 import { bounds, flatten, contains, moved, mapped, segmentAt, midOf, bendTo, insertAt, removeAt, snapAngle, nextIndex, SHAPES, aspect, boxOutline, placed, joined } from '../js/shapes.js';
-import { regionOutline, snapToOutline, trimShape, growOutline, pointInPolygon } from '../js/regions.js';
+import { regionOutline, regionById, snapToOutline, trimShape, growOutline, pointInPolygon } from '../js/regions.js';
 import { drawLayer, clipPolys, fadeStyleOf, repeatOffsets, copyLook, repeatAim } from '../js/engine.js';
 import { fadesAlong } from '../js/patterns.js';
 import { pieceAt } from '../js/mirror.js';
@@ -803,6 +803,12 @@ export function initTools(app, env) {
       ctx.beginPath(); ctx.rect(q.x - r, q.y - r, r * 2, r * 2); ctx.fill(); ctx.stroke();
     };
     ctx.lineJoin = 'round';
+    // Car extras: the loose piece picked there or under the pointer, with its twin
+    const loose = app.looseHover ? 'pc:' + app.looseHover : app.sel, set = env.looseSet(loose); // null unless it is one
+    for (const id of set ? set.ids : []) {
+      path(regionOutline(regionById(app.doc.regionMap, id)), true);
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 5; ctx.stroke(); ctx.strokeStyle = accent; ctx.lineWidth = 3; ctx.stroke();
+    }
     if (app.tool === 'pen' && draft && draft.length) {
       const pts = cursor ? [...draft, cursor] : draft;
       path(pts, false);

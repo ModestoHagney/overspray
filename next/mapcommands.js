@@ -9,6 +9,7 @@
 // { error }, in words. It has no page in it, so tests can run it: what it needs
 // from the app is in `env`.
 
+import { placeOf, setPlace, dropPlace } from '../js/pieces.js';
 import { regionOutline, regionById, snapToOutline, edgeLink, swapLinkEnds, twinLink, addTwins, setMirror, setMirrorKind, sameLink, centerLine, cornersAndEdges, linkMatch, linkPoints, endsPastCorners, twinGap, linkMids, midsFit, addMid, moveMid, removeMid, syncTwin, alongLink, MIRROR_KINDS } from '../js/regions.js';
 
 const REACH = 60;        // a position further than this (px) from the edge it is for is a mistake
@@ -27,7 +28,7 @@ const HELP = {
   'link({ panel: 13, from: 2, to: 3 }, { panel: 15, from: 6, to: 5 })': 'The same by its ends: from meets from, to meets to. An end is a corner number or a position [x, y], moved to the nearest edge. It takes the shorter way round; through: [x, y] picks the other. Either side can be given as an edge or by its ends.',
   'link(..., ..., { swap: true })': 'The other ends meet. swap(4) does it to link 4 afterwards, and to its twin.',
   'point(4, [x, y], [x, y])': "A middle point on link 4: the spot on its first panel (a) meets the spot on its second (b). For edges whose ends meet but whose middle does not. A spot can be a corner number. Giving a point's b spot again moves it; the other side of the car follows. Across the middle of the car the centreline is a lock by itself. point(4, [x, y], null) removes the one nearest that spot, point(4, null) all of them.",
-  'place({ panel: 20, from: [x, y], to: [x, y] }, { panel: 3, from: [x, y], to: [x, y] })': 'Where a loose piece (a wing) sits on a bigger panel: a line along the piece, front to back, and the matching line on the panel. place(20, null) removes it.',
+  'place({ panel: 20, from: [x, y], to: [x, y] }, { panel: 3, from: [x, y], to: [x, y] })': 'Where a loose piece (a wing) sits on a bigger panel: a line along the piece, front to back, and the matching line on the panel. Its twin is placed on the other side too. place(20, null) removes both.',
   'links()': 'Every link: its number, what it joins, the lengths, and its twin. Numbers change when a link is removed.',
   'check()': 'What looks wrong: lengths or shapes that do not match, ends just past a corner, left and right that differ, panels with no link or no twin.',
   'unlink(4)': 'Removes link 4 and its twin.',
@@ -268,10 +269,9 @@ export function initMapCommands(app, env) {
 
     place(piece, on) {
       const m = map(), r = panel(piece && typeof piece === 'object' ? piece.panel : piece);
-      const rest = (m.places || []).filter((p) => p.piece.region !== r.id); // one place per piece: placing again moves it
       if (on === null) {
-        if (rest.length === (m.places || []).length) throw new Wrong(`Panel ${numOf(r)} is not placed`);
-        m.places = rest;
+        if (!placeOf(m, r.id)) throw new Wrong(`Panel ${numOf(r)} is not placed`);
+        dropPlace(m, r.id);
         return done(`${r.name} is no longer placed`, () => ({ panel: numOf(r), placedOver: null }));
       }
       if (!on || typeof on !== 'object') throw new Wrong('place() needs a line on the piece and the matching line on a panel: { panel, from: [x, y], to: [x, y] } for each');
@@ -285,9 +285,9 @@ export function initMapCommands(app, env) {
         return { region: q.id, from, to };
       };
       const placed = { piece: line(r, piece, 'The piece'), at: line(home, on, 'The panel') };
-      m.places = [...rest, placed];
+      const twin = setPlace(m, placed); // one place per piece: placing again moves it
       const len = (s) => Math.round(Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y));
-      return done(`${r.name} placed over ${home.name}`, () => ({ panel: numOf(r), placedOver: numOf(home), lengths: [len(placed.piece), len(placed.at)] }));
+      return done(`${r.name} placed over ${home.name}`, () => ({ panel: numOf(r), placedOver: numOf(home), lengths: [len(placed.piece), len(placed.at)], ...(twin ? { twin: nameOf(twin.piece.region) } : {}) }));
     },
 
     links: () => (map().links || []).map(linkSays),

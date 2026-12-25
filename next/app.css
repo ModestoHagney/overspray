@@ -207,7 +207,6 @@ body.mapperpage.reviewlist #menus { display: flex !important; }
 .field > :last-child:not(span:first-child) { flex: 1; min-width: 0; }
 .field:has(textarea) { flex-direction: column; align-items: stretch; gap: 4px; padding: 6px 8px 8px 10px; }
 .field:has(textarea) > textarea { flex: none; }
-.nest { margin: 0 0 4px 8px; border-left: 2px solid var(--line); } /* what belongs to the switch above it */
 .pair.wrap { flex-wrap: wrap; }
 input[type="color"].mini { width: 24px; height: 24px; }
 .pair.wrap { gap: 4px; }
@@ -272,6 +271,7 @@ input[type="color"] { width: 38px; height: 26px; padding: 0; border: 1px solid v
 .extile.on { border-color: var(--accent); background: var(--accent-soft); }
 .tsw { height: 28px; flex: none; border: 1px solid var(--line); border-radius: 5px; }
 .tsw.glass { background: repeating-conic-gradient(#c4c8cf 0 25%, #fff 0 50%) 0 0 / 10px 10px; }
+.tsw.match { background: var(--panel, transparent); color: var(--muted); font-size: 11px; border-style: dashed; }
 .tsw.none { background: linear-gradient(135deg, transparent 47%, var(--bad) 47% 53%, transparent 53%), #fff; }
 .tname { flex: 1; margin: 0 -3px; padding: 4px 0 2px; line-height: 1.15; overflow-wrap: anywhere; display: flex; justify-content: center; }
 .icon.on { background: var(--accent); color: var(--accent-fg); }
