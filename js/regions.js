@@ -351,8 +351,20 @@ export function setGroup(map, region, name) {
   return region.group;
 }
 
-// Several panels picked in the Map tab, the one picked first at the front.
-// Another click on one with Shift or Ctrl adds it, or takes it out → the new list
+// A group made or changed in one go: `was` its name before (null for a new one),
+// ids the panels it is to have. One that was in another group moves to this one
+// → what is wrong, in words, or null once it is done
+export function editGroup(map, was, name, ids) {
+  const clean = groupName(name), rs = ids.map(id => regionById(map, id)).filter(Boolean);
+  if (!clean) return 'Type a name for the group first';
+  if (!rs.length) return was ? 'Pick at least one panel, or delete the group' : 'Click the panels to put in the group first';
+  const same = (g) => g.toLowerCase() === clean.toLowerCase();
+  if (groupNames(map).some(g => g !== was && same(g))) return `There is already a group called ${groupNames(map).find(g => g !== was && same(g))}`;
+  for (const r of inGroup(map, was)) delete r.group; // first, so a name with only its capitals changed takes
+  for (const r of rs) setGroup(map, r, clean);
+  return null;
+}
+// A panel clicked while a group is being picked: added, or taken out if it was in → the new list
 export const togglePick = (ids, id) => (ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id]);
 
 // what each mirrorKind looks like, for the panel settings
