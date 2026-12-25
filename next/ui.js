@@ -511,7 +511,7 @@ export function initUI(app, actions, version) {
     if (!parts.length) return '';
     const tiles = parts.map((set) => {
       const id = 'pc:' + set.ids[0], p = actions.swatchAt(id), says = p.own ? esc(p.color.toUpperCase()) : p.placed ? 'Matches the car' : 'Not painted';
-      return `<div class="extile${piece && piece.ids.includes(set.ids[0]) ? ' on' : ''}" data-loose="${esc(set.ids[0])}"><button class="tsw${p.own ? '' : ' match'}" data-swcolour="${esc(id)}" title="${says}. Click to fill it with a colour" aria-label="Colour of ${esc(set.name)}"${p.own ? ` style="background:${esc(p.color)}"` : ''}>${p.own ? '' : p.placed ? 'Match' : 'Not painted'}</button><button class="tname" data-swpick="${esc(id)}" title="${esc(set.name)}">${esc(set.name)}</button></div>`;
+      return `<div class="extile${piece && piece.ids.includes(set.ids[0]) ? ' on' : ''}" data-loose="${esc(set.ids[0])}" data-swpick="${esc(id)}"><button class="tsw${p.own ? '' : ' match'}" data-swcolour="${esc(id)}" title="${says}. Click to fill it with a colour" aria-label="Colour of ${esc(set.name)}"${p.own ? ` style="background:${esc(p.color)}"` : ''}>${p.own ? '' : p.placed ? 'Match' : 'Not painted'}</button><button class="tname" data-swpick="${esc(id)}" title="${esc(set.name)}">${esc(set.name)}</button></div>`;
     }).join('');
     return `<div class="sub">Car parts</div><div class="extiles">${tiles}</div>` + (piece ? partHtml(piece) : '');
   }
@@ -535,7 +535,7 @@ export function initUI(app, actions, version) {
       // just its name: the colour is changed in the pop-up its swatch opens, which holds the used and
       // saved colours too; the colour box it reports to is out of sight, moved under the swatch clicked
       return `<div class="phead"><input data-colour="pick" id="c-pick" type="color" value="${esc(actions.currentColour())}" tabindex="-1" aria-hidden="true" style="position:fixed;opacity:0;pointer-events:none;width:1px;height:1px;left:0;top:0"><span class="pnames"><span class="pname">${piece ? esc(piece.name) : named(+app.sel.slice(2))}</span></span></div>` +
-        partsHtml(parts, piece) + [['Pit box, cockpit and small trim', false], ['Pitboard, name plate and headlight tape', true]].map(([title, area]) => (!all.some((p) => !!p.points === area) ? '' : `<div class="sub">${title}</div><div class="extiles">${all.map((p, i) => (!!p.points !== area ? '' : `<div class="extile${app.sel === 'sw' + i ? ' on' : ''}"><button class="tsw${p.hole ? ' glass' : p.clear ? ' none' : ''}" data-swcolour="sw${i}" title="${p.hole ? 'See-through' : p.clear ? 'No colour' : esc(p.color.toUpperCase())}. Click to choose a colour" aria-label="Colour of ${named(i)}"${p.hole || p.clear ? '' : ` style="background:${esc(p.color)}"`}></button><button class="tname" data-swpick="sw${i}" aria-pressed="${app.sel === 'sw' + i}">${named(i)}</button></div>`)).join('')}</div>`)).join('') +
+        partsHtml(parts, piece) + [['Pit box, cockpit and small trim', false], ['Pitboard, name plate and headlight tape', true]].map(([title, area]) => (!all.some((p) => !!p.points === area) ? '' : `<div class="sub">${title}</div><div class="extiles">${all.map((p, i) => (!!p.points !== area ? '' : `<div class="extile${app.sel === 'sw' + i ? ' on' : ''}" data-swpick="sw${i}"><button class="tsw${p.hole ? ' glass' : p.clear ? ' none' : ''}" data-swcolour="sw${i}" title="${p.hole ? 'See-through' : p.clear ? 'No colour' : esc(p.color.toUpperCase())}. Click to choose a colour" aria-label="Colour of ${named(i)}"${p.hole || p.clear ? '' : ` style="background:${esc(p.color)}"`}></button><button class="tname" data-swpick="sw${i}" aria-pressed="${app.sel === 'sw' + i}">${named(i)}</button></div>`)).join('')}</div>`)).join('') +
         (plate ? `<div class="sub">Background</div><div class="seg">${[['colour', 'Colour', 'The plate is painted its colour'], ['livery', 'Livery', 'What is under the plate shows: your livery, or the pitboard'], ['clear', 'See-through', 'Clear glass on the car. Any layer over the plate still shows']]
           .map(([k, n, tip]) => `<button data-plate="${k}" title="${tip}" aria-pressed="${k === (plate.hole ? 'clear' : plate.clear ? 'livery' : 'colour')}">${n}</button>`).join('')}</div>` +
           '<div class="note">Logos, text and shapes you add while it\'s selected stay inside the name plate.</div>'
@@ -1729,7 +1729,7 @@ export function initUI(app, actions, version) {
       m.querySelector('.drop').hidden = !on;
       return;
     }
-    const t = e.target.closest('button, .row');
+    const t = e.target.closest('button, .row, .extile');
     if (!t || !t.closest('.drop')) closeMenus();
     if (!t || t.disabled) return;
     if (t.dataset.act !== undefined) { closeMenus(); return run(t.dataset.act); }
@@ -1772,11 +1772,11 @@ export function initUI(app, actions, version) {
       if (l) { l.visible = !l.visible; actions.change(); }
       return;
     }
-    if (t.dataset.swpick || t.dataset.swcolour) { // a swatch opens its colour, and so does a colour square's name; the name of a pitboard, name plate or headlight only picks it, to add things to
+    if (t.dataset.swpick || t.dataset.swcolour) { // a swatch opens its colour; the rest of its tile only picks it, for its settings
       const id = t.dataset.swpick || t.dataset.swcolour;
       actions.select(id);
       const pick = $('c-pick'), swatch = document.querySelector(`[data-swcolour="${id}"]`); // the panel is new: find the swatch again
-      if ((t.dataset.swpick && actions.swatchAt(id)?.points) || !pick || !swatch) return;
+      if (t.dataset.swpick || !pick || !swatch) return;
       const r = swatch.getBoundingClientRect(); // the pop-up opens under the colour box: put it where the swatch is
       Object.assign(pick.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
       pick.click();
