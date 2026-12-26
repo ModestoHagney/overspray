@@ -27,7 +27,8 @@ export function hsvToHex(h, s, v) {
   return rgbToHex(f(5), f(3), f(1));
 }
 
-const DROPPER = '<svg viewBox="0 0 20 20"><path d="M4 16v-2.5l6.5-6.5 2.5 2.5L6.5 16z"/><path d="m9.5 6 4.5 4.5"/><path d="m12 7.5 2.2-2.2a1.6 1.6 0 0 1 2.3 2.3l-2.2 2.2"/></svg>';
+// color-picker, from Tabler Icons
+const DROPPER = '<svg class="tb" viewBox="0 0 24 24"><path d="M11 7l6 6"/><path d="M4 16l11.7 -11.7a1 1 0 0 1 1.4 0l2.6 2.6a1 1 0 0 1 0 1.4l-11.7 11.7h-4v-4"/></svg>';
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // colours(): → { saved: [{ name, color }], used: ['#rrggbb'] }, asked for each time the pop-up opens

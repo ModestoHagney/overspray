@@ -21,8 +21,9 @@ import { pieces } from './map.js';
 import { snapAngle } from '../js/shapes.js';
 import { esc } from './picker.js';
 
-const X = '<svg viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15"/></svg>';
-const PLUS = '<svg viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></svg>';
+// from Tabler Icons, as in ui.js: x, plus
+const X = '<svg class="tb" viewBox="0 0 24 24"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg>';
+const PLUS = '<svg class="tb" viewBox="0 0 24 24"><path d="M12 5l0 14"/><path d="M5 12l14 0"/></svg>';
 // the blocks as a CSS gradient, for the strip and the swatches
 export const carCss = (blocks) => {
   const s = carStops(blocks);
