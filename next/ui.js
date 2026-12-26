@@ -820,9 +820,11 @@ export function initUI(app, actions, version) {
       // one that only adds carbon or sparkle to the paint under it says just that
       const only = f.under === true && readFinish(f.material, f.params), full = finishLabel(f.material, f.params, f.under === true);
       const what = only && only.carbon ? carbonName(only.carbon) + ' carbon' : only && only.sparkle ? 'Sparkle' : full;
-      // already the default: nothing to put back
+      // already the default: nothing to put back (a layer set to plain gloss still has its own, in the way of its colour's)
       const plain = f.material === 'gloss' && !f.params;
-      const reset = plain || only ? '' : `<button class="eye" data-findef="${f.kind}:${esc(key)}" title="Back to Gloss, the default" aria-label="Reset this finish to Gloss">${svg('reset')}</button>`;
+      const follows = f.kind === 'layer' && !layer.car; // it goes back to its colour's finish, not to plain gloss
+      const back = follows ? 'Remove this finish. It follows its colour again' : 'Back to Gloss, the default';
+      const reset = (plain && !follows) || only ? '' : `<button class="eye" data-findef="${f.kind}:${esc(key)}" title="${back}" aria-label="${back}">${svg('reset')}</button>`;
       // only what is in the shine alone: deleting a painted layer from here would take its paint too
       const del = f.kind === 'area' ? `<button class="rowx" data-del="${esc(key)}" title="Delete" aria-label="Delete ${esc(f.name)}">${svg('close')}</button>` : '';
       return `<div class="row${on ? ' sel' : ''}" data-fin="${f.kind}:${esc(key)}" title="${full}"><span class="sw" style="${sw}"></span><span class="name">${f.kind === 'colour' ? esc(f.colour.toUpperCase()) : esc(f.name)}</span><span class="count">${what}</span>${del}${reset}</div>`;

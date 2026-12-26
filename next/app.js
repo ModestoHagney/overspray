@@ -1782,12 +1782,20 @@ const actions = {
     requestDraw();
     ui.refresh();
   },
-  // Back to the default finish, plain gloss. A finish cannot be taken away:
-  // everything has one, so the row stays. (An area is a shape: Delete removes it.)
+  // Takes a finish off. A colour goes back to plain gloss; a layer follows its colour
+  // again, so its row goes (a car gradient's stays: it has many colours to follow).
+  // An area has no colour to follow: gloss, and Delete removes it.
   finishDefault(kind, key) {
     const d = app.doc, l = d.layers.find(x => x.id === key);
     if (kind === 'colour') clearRule(d, key);
-    else if (l) { l.material = 'gloss'; l.matParams = null; }
+    else if (l) {
+      Object.assign(l, { material: 'gloss', matParams: null });
+      if (!isArea(l)) l.finishOwn = false;
+      // its row may have just gone: what is picked goes with it, to the colour it now follows
+      const t = app.ftarget, c = layerColour(l);
+      if (t && t.kind === 'layer' && t.id === key && !hasOwnFinish(l)) app.ftarget = c ? { kind: 'colour', colour: c, layerId: key } : null;
+      app.fmore = app.fmore.filter(x => !(x.kind === 'layer' && x.id === key && !hasOwnFinish(l)));
+    }
     change({ now: true });
   },
 
