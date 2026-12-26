@@ -686,7 +686,6 @@ dialog .dbody i.swatch { display: inline-block; width: 16px; height: 16px; margi
 .cg-line.on .cg-track { border-color: var(--c); } /* the open group's bar, in its own colour */
 @keyframes cg-cue { 50% { box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 5px var(--accent); } }
 .cg-line.cue .cg-track, .btn.cue { animation: cg-cue 1.2s ease-in-out infinite; }
-.cgsw { height: 26px; border-radius: var(--r); border: 1px solid var(--outline); }
 /* Map › Pair panels: what opens under a row, to name, confirm or change it */
 .pairbox { display: grid; gap: 8px; padding: 8px 8px 10px 12px; }
 .pairbox .pname { display: flex; align-items: center; gap: 6px; }

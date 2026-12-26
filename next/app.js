@@ -1943,7 +1943,7 @@ const actions = {
     carGrad.open(l.id);
   },
   openAlong() { const l = actions.selected(); if (l && l.pattern && !l.locked && canChange() && !needTemplate()) { if (app.picking || app.trimming || app.tool !== 'select') actions.setTool('select'); carGrad.open(l.id); } },
-  openCarGradient() { const l = actions.selected(); if (l && l.car) carGrad.open(l.id); },
+  openCarGradient() { const l = actions.selected(); if (l && l.car) { actions.endTrim(); carGrad.open(l.id); } },
   layStep: () => mapTools.layStep(),
   // Place a part: on to the next one, or back to how this one was when it was picked
   layDone: () => actions.pickPiece(null),
@@ -2550,6 +2550,7 @@ const actions = {
   trim() {
     if (!actions.selected() || app.mode === 'map' || !canChange()) return;
     if (!app.doc.regionMap) { ui.say(NEEDS_TEMPLATE, true); return; }
+    if (actions.selected().car) carGrad.close(); // its own window takes clicks on panels too, for its groups
     app.trimming = !app.trimming; app.picking = null;
     toolChanged();
     requestDraw();

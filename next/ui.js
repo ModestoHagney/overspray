@@ -701,9 +701,12 @@ export function initUI(app, actions, version) {
     if (app.picking || (l && l.pattern)) return patternHtml(l && l.pattern ? l : null);
     if (!l) return PAINTERS.includes(app.tool) ? colourCard(null) : '<div class="note">Click a layer, or something on the car, to change it.</div>';
     if (l.car) { // one fade over the whole car: its colours and car lines are set in its own window
-      return `<div class="cgsw" style="background:${carCss(l.car.blocks)}"></div>` +
-        `<div class="acts"><button class="btn" data-act="openCarGradient" title="Its colours along the car, and which stretch of the car each panel is">Edit gradient…</button></div>` +
-        fold('f-place', 'Place', panelEdge(l)) + fold('f-look', 'Look', lookTail(l), pct(l));
+      // Every car gradient on the car shares its groups of panels: which one paints which only matters with
+      // two or more. It is a trim like any other, but named for what it does here.
+      const several = app.doc.layers.filter((x) => x.car).length > 1, n = trimCount(l);
+      return `<div class="acts"><button class="btn" data-act="openCarGradient" title="Its colours along the car, and which stretch of the car each panel is">Edit gradient…</button></div>` +
+        (!several && !n && !app.trimming ? '' : lrow('Panels', `<button class="btn" data-act="trim" aria-pressed="${!!app.trimming}" title="${app.trimming ? 'Click again when done' : 'Choose which panels this gradient paints'}">${app.trimming ? 'Done' : n ? n + ' chosen' : 'All'}</button>` + (n ? trimClear(l) : ''))) +
+        fold('f-look', 'Look', lookTail(l), pct(l));
     }
     const isText = l.type === 'text', isPic = isText || l.type === 'image';
     const fx = l.fx || {};
