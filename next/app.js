@@ -289,6 +289,10 @@ const realShown = () => {
   return withSeams(withPieces(withMirrors(withTints(withFinishes(d.layers.some(carOnly) ? { ...d, layers: d.layers.filter(l => !carOnly(l)) } : d)))));
 };
 const realPaint = () => renderPaint(realShown(), { linearEdges: true });
+// What Live makes the spec map from: the livery's own finishes, without the "on
+// car" layers. On the Map tab it is Flat all over instead, or a chrome or matte
+// panel would change how the colours of the map look
+const liveSpec = () => (app.mode === 'map' ? { baseMaterial: 'flat', layers: [], regionMap: app.doc.regionMap } : realShown());
 let quick = false, quickTimer = null; // an edit is in full flow: draw fast, tidy up when it pauses
 let dirty = true;       // the paint composite needs re-rendering
 let composite = null;
@@ -889,7 +893,7 @@ async function liveTick(attempt = 0) {
       dirty = true; requestDraw();
       return carSheet;
     };
-    res = await saveToIracing(doc, app.custid, { quiet: true, only: part === 'spec' ? 'spec' : 'paint', paint: picked, specDoc: app.doc.layers.some(carOnly) ? realShown() : undefined }); // asked for when it is needed: the sheet may have been redrawn while the folder was being reached
+    res = await saveToIracing(doc, app.custid, { quiet: true, only: part === 'spec' ? 'spec' : 'paint', paint: picked, specDoc: app.mode === 'map' || app.doc.layers.some(carOnly) ? liveSpec() : undefined }); // asked for when it is needed: the sheet may have been redrawn while the folder was being reached
   } catch (err) { // a drawing error must not leave Live busy for good, skipping every later edit
     res = { ok: false, error: err && err.message };
   }
@@ -1584,12 +1588,12 @@ const actions = {
     if (app.live && !app.liveBad) {
       app.live = false;
       app.liveOutside = null;
-      // the car had the "on car" layers: it gets the livery without them again
-      if (app.doc.layers.some(carOnly)) saveToIracing(realShown(), app.custid, { quiet: true }).catch(() => {});
+      // the car had the "on car" layers, or the Map tab's Flat: it gets the livery as it is again
+      if (app.mode === 'map' || app.doc.layers.some(carOnly)) saveToIracing(realShown(), app.custid, { quiet: true }).catch(() => {});
     } else if (await actions.saveIracing()) { // a real save first: it proves the folder and the number
       app.live = true;
       app.liveBad = false;
-      if (app.doc.layers.some(carOnly)) { Object.assign(liveWants, { quick: true, full: true, spec: true }); liveTick(); } // and then what the car is to show
+      if (app.mode === 'map' || app.doc.layers.some(carOnly)) { Object.assign(liveWants, { quick: true, full: true, spec: true }); liveTick(); } // and then what the car is to show
     } else {
       return;
     }
@@ -1657,7 +1661,9 @@ const actions = {
       if (own) app.sel = 'pc:' + own.ids[0];
       else if (!boardOf(app.doc, l)) { app.sel = swatchAt(app.partWas) || boardOf(app.doc, was) ? app.partWas : sets.length ? 'pc:' + sets[0].ids[0] : 'sw' + Math.max(0, (app.doc.swatches || []).findIndex(onCar)); app.sels = []; }
     }
+    const finishes = app.mode === 'map' || mode === 'map'; // the car goes Flat on the Map tab, see liveSpec
     app.mode = mode;
+    if (finishes) { liveWants.spec = true; liveTick(); }
     app.looseHover = null;
     app.tool = mode === 'map' ? 'mpick' : 'select';
     app.ftarget = null; app.fmore = [];
