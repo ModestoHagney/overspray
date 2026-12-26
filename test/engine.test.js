@@ -91,6 +91,14 @@ test('a car gradient: solid blocks, gaps fade, touching blocks meet sharp, the l
     { at: 0.5, color: '#0000ff' }, { at: 0.6, color: '#0000ff' },
     { at: 0.6, color: '#ff0000' }, { at: 0.8, color: '#ff0000' },
   ]);
+  // one wholly behind another is left out, so its colour does not leak at the join
+  assert.deepEqual(carStops([{ color: '#000000', from: 0, to: 0.6 }, { color: '#ff0000', from: 0.2, to: 0.4 }, { color: '#ffffff', from: 0.6, to: 1 }]).map((s) => s.color), ['#000000', '#000000', '#ffffff', '#ffffff']);
+  // see-through: each side of it wears off in the colour it meets
+  assert.deepEqual(carStops([{ color: '#000000', from: 0, to: 0.2 }, { color: '#12345600', from: 0.4, to: 0.6 }, { color: '#ff0000', from: 0.8, to: 1 }]), [
+    { at: 0, color: '#000000' }, { at: 0.2, color: '#000000' },
+    { at: 0.4, color: '#00000000' }, { at: 0.5, color: '#00000000' }, { at: 0.5, color: '#ff000000' }, { at: 0.6, color: '#ff000000' },
+    { at: 0.8, color: '#ff0000' }, { at: 1, color: '#ff0000' },
+  ]);
   const fill = createFillLayer('#000000');
   fill.car = { blocks: [{ color: '#000000', from: 0, to: 0.2 }] };
   const doc = createDoc();

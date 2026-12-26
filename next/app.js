@@ -12,6 +12,7 @@ import {
   serializeDoc, deserializeDoc, regenerateText, bendPicture, textFont, TEXT_FONTS, layerCorners, layerMatrix, newId,
   createTextLayer, createImageLayer, createFillLayer, loadImage, registerCustomFont, paintLayers,
   MATERIALS, resolveParams, fadeStyleOf, cleanCredits, cleanRepeat, readPalettes,
+  isClear,
 } from '../js/engine.js';
 import { canvasToTGA, decodeTGA } from '../js/tga.js';
 import * as persist from '../js/persist.js';
@@ -3608,27 +3609,33 @@ const actions = {
     actions.keepPalettes(list);
     for (const p of list) await actions.usePaletteSet(p); // and straight onto this livery
   },
-  async editColour(id) {
+  async renameColour(id) {
+    const c = app.doc.palette.find(x => x.id === id);
+    const name = c && await ui.askText({ title: 'Rename this colour', label: 'Name', value: c.name, ok: 'Rename' });
+    if (!name || !app.doc.palette.includes(c)) return;
+    c.name = name;
+    change({ now: true });
+  },
+  deleteColour(id) {
+    const d = app.doc;
+    d.palette = d.palette.filter(x => x.id !== id);
+    for (const l of d.layers) if (l.colorRef === id) l.colorRef = null; // they keep the colour, just stop following
+    if (d.baseRef === id) d.baseRef = null;
+    for (const p of d.swatches) if (p.ref === id) p.ref = null;
+    change({ now: true });
+  },
+  // live: still being chosen
+  recolour(id, color, live) {
     const d = app.doc, c = d.palette.find(x => x.id === id);
     if (!c) return;
-    const res = await ui.editColour(c);
-    if (!res) return;
-    if (res === 'delete') {
-      d.palette = d.palette.filter(x => x.id !== id);
-      for (const l of d.layers) if (l.colorRef === id) l.colorRef = null; // they keep the colour, just stop following
-      if (d.baseRef === id) d.baseRef = null;
-      for (const p of d.swatches) if (p.ref === id) p.ref = null;
-    } else {
-      c.name = res.name || c.name;
-      c.color = res.color;
-      for (const l of d.layers) { // everything following it changes with it
-        if (l.colorRef !== id) continue;
-        if (l.type === 'text') { l.textColor = c.color; regenerateText(l); } else { l.color = c.color; keepFadeOut(l); }
-      }
-      if (d.baseRef === id) d.baseColor = c.color;
-      for (const p of d.swatches) if (p.ref === id) p.color = c.color;
+    c.color = color;
+    for (const l of d.layers) { // everything following it changes with it
+      if (l.colorRef !== id) continue;
+      if (l.type === 'text') { l.textColor = color; regenerateText(l); } else { l.color = color; keepFadeOut(l); }
     }
-    change({ now: true });
+    if (d.baseRef === id) d.baseColor = color;
+    for (const p of d.swatches) if (p.ref === id) p.color = color;
+    change(live ? { panels: false } : { now: true });
   },
 
   // the top bar's button: the other one of light and dark from what is showing now
@@ -4057,7 +4064,7 @@ async function boot() {
       const l = app.doc.layers.find(x => x.id === id);
       if (!l || !l.car) return;
       l.car = { blocks };
-      l.color = blocks.length ? [...blocks].sort((a, b) => a.from - b.from)[0].color : l.color; // its colour in the Layers list, finishes and palettes
+      l.color = ([...blocks].sort((a, b) => a.from - b.from).find((b) => !isClear(b.color)) || l).color; // its colour in the Layers list, finishes and palettes
       change(live ? { panels: false } : { now: true });
     },
     // set: a bar was moved by hand (a pattern's are laid out by themselves until then)

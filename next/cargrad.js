@@ -2,16 +2,18 @@
 // whole car: its colours sit on a strip that stands for the car, front to
 // back, and each panel takes the stretch of the strip its car line covers
 // (map.carLines, see regions.js carLineEnds and mirror.js withCarLines).
-// Here the colours are dragged along the strip, and the car lines are made one
+// The window lies under the sheet, which makes room for it. Each colour has a square on
+// the bar, dragged along it, and two grips for how long it stays solid; the one picked has
+// its own row under the bar, as a fade's has in Properties. The car lines are made one
 // group of panels at a time: Add group, click its panels on the sheet, Set
-// direction, and two clicks place its arrow. Its bar under the strip, with the
+// direction, and two clicks place its arrow. Its bar under that, with the
 // same arrow on it, says where the group sits on the car. The lines belong to
 // the car's map, so every car gradient uses them.
 // A pattern's fade along the car (patterns.js layer.along) uses the same window
 // with no colours in it: the arrows are the pattern's own, and only its panels
 // can be picked (Choose panels puts it on more).
 
-import { carStops } from '../js/engine.js';
+import { carStops, isClear } from '../js/engine.js';
 import { regionById, carLinesWithTwins } from '../js/regions.js';
 import { fadesAlong } from '../js/patterns.js';
 import { pieceAt } from '../js/mirror.js';
@@ -20,6 +22,7 @@ import { snapAngle } from '../js/shapes.js';
 import { esc } from './picker.js';
 
 const X = '<svg viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15"/></svg>';
+const PLUS = '<svg viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></svg>';
 // the blocks as a CSS gradient, for the strip and the swatches
 export const carCss = (blocks) => {
   const s = carStops(blocks);
@@ -36,7 +39,7 @@ export const lineColour = (ls) => LINE_COLOURS.reduce((best, c) => {
 export function initCarGradient(app, env) {
   const { screenToDoc, docToScreen, requestDraw } = env;
   let layerId = null;   // the car gradient, or the pattern, the window is open for
-  let drag = null;      // in the window: a block, a block's end, a bar or a bar's end being dragged
+  let drag = null;      // in the window: a colour, its solid part's end, a bar or a bar's end being dragged
   let picking = false;  // a group's panels are being picked on the sheet
   let picked = [];      // the panels picked, by id
   let editing = -1;     // the bar whose group is open to change, or -1: a new group
@@ -46,13 +49,12 @@ export function initCarGradient(app, env) {
   let hover = -1;       // the bar the mouse is over: its panels show on the sheet
   let fresh = -1;       // the bar just made: it pulses until it is dragged
   let shown = '';       // what the window last showed, so an undo redraws it
-  let eatClick = false; // a drag just ended on a colour box: its click must not open the colour pop-up
+  let sel = 0;          // the colour whose row shows, a number in the blocks
 
   const el = document.createElement('div');
   el.className = 'cgwin';
   el.hidden = true;
-  $stage().append(el);
-  function $stage() { return document.getElementById('stage'); }
+  document.getElementById('stage').after(el);
 
   const map = () => app.doc.regionMap;
   const layer = () => app.doc.layers.find((l) => l.id === layerId && (l.car || fadesAlong(l))) || null;
@@ -62,45 +64,61 @@ export function initCarGradient(app, env) {
   const mine = () => { const l = pattern(), all = pieces(map()); return l ? all.filter((r) => l.pattern.panels.includes(r.id)) : all; };
   // Choose panels: the pattern is being put on panels, or taken off, by the sheet's own tools
   const choosing = () => !!app.picking && !!pattern();
-  const names = (ids) => ids.map((id) => (regionById(map(), id) || { name: id }).name).join(', ');
+  const names = (ids) => (ids.length > 6 ? `these ${ids.length} panels` : ids.map((id) => (regionById(map(), id) || { name: id }).name).join(', '));
   const state = () => JSON.stringify([layer().car, layer().along, layer().pattern && layer().pattern.panels, lines(), picking, picked, editing, aim && !!aim.from, fresh, choosing()]);
   // what to do next, in the window and in the bar at the bottom
   const step = () => (choosing() ? 'Click panels to put the pattern on, or take it off'
     : aim ? (aim.from ? 'Click where it points · Shift locks the angle' : 'Click where the arrow starts')
     : picking ? (editing < 0 ? 'Click the panels that fade together' : `Click panels to add them to ${editing + 1}, or to drop them`)
-    : !map() ? 'Open a blank template first' : lines().length ? 'Drag a bar to fine-tune it. Click it to change its panels' : 'Add group, then click panels, to show it on the car');
+    : !map() ? 'Open a blank template first' : lines().length ? 'Drag a numbered bar to fine-tune it. Click it to change its panels' : 'Add group, then click panels, to show it on the car');
 
   const button = (k, label, on, title, more = '') => `<button class="btn${more}" data-cg="${k}"${on ? '' : ' disabled'} title="${title}">${label}</button>`;
   function render() {
     const l = layer();
     if (!l) { close(); return; }
     const bl = l.car ? l.car.blocks : null, m = map();
-    el.innerHTML = `<header><b>${bl ? 'Car gradient' : 'Fade along the car'}</b><button class="icon" data-cg="close" title="Close" aria-label="Close">${X}</button></header>` +
+    if (bl) sel = Math.max(0, Math.min(sel, bl.length - 1));
+    const own = bl && bl[sel], clear = own && isClear(own.color), hex = own && own.color.slice(0, 7);
+    el.innerHTML = `<header><b>${bl ? 'Car gradient' : 'Fade along the car'}</b><div class="cg-step" role="status">${step()}</div><div class="cg-acts">` +
+      // always the same buttons in the same places, greyed when they do nothing: none comes as a surprise
+      (bl ? '' : button('choose', choosing() ? 'Done choosing' : 'Choose panels', !aim, choosing() ? 'Back to the fade' : 'Which panels the pattern is on', choosing() ? ' main' : '')) +
+      button('pick', aim ? 'Back to panels' : 'Add group', !!m && !choosing() && (!picking || !!aim || editing >= 0), !m ? 'Open a blank template first' : aim ? 'Change which panels are picked' : 'Start the next group of panels', !lines().length && !picking ? ' cue' : '') +
+      button('aim', aim ? 'Placing arrow…' : 'Set direction', picked.length > 0 && !choosing(), picked.length ? 'Two clicks on the sheet: where the arrow starts, and where it points' : 'Click a panel first', aim ? ' main' : '') +
+      button('done', editing >= 0 && !aim ? 'Done' : 'Cancel', picking && !choosing(), editing >= 0 && !aim ? 'Finished with this group' : 'Leave it as it was') +
+      `</div><button class="icon" data-cg="close" title="Close" aria-label="Close">${X}</button></header>` +
       (!bl ? '' :
-      `<div class="cg-strip" data-cg="strip" style="background:${carCss(bl)}"></div>` +
-      '<div class="cg-blocks">' + bl.map((b, k) => `<div class="cg-block" data-k="${k}" style="left:${b.from * 100}%;width:${(b.to - b.from) * 100}%">` +
-        `<input type="color" id="cg-c${k}" data-cgc="${k}" value="${esc(b.color)}" aria-label="Colour ${k + 1}" title="Drag to move it, drag its ends to make it longer or shorter, click to change it. A gap fades, touching colours meet at a sharp edge.">` +
-        `<i class="cg-h" data-end="from"></i><i class="cg-h" data-end="to"></i>` +
-        (bl.length > 1 ? `<button class="mx" data-cgdrop="${k}" title="Take this colour out" aria-label="Take colour ${k + 1} out">${X}</button>` : '') + '</div>').join('') + '</div>') +
+      '<div class="cg-top"><div class="cg-bar0">' +
+        bl.map((b, k) => `<span class="cg-sol${k === sel ? ' on' : ''}" data-k="${k}"><i data-end="from"></i><i data-end="to"></i></span>`).join('') +
+        bl.map((b, k) => `<button type="button" class="cg-stop" data-k="${k}" aria-pressed="${k === sel}" style="--c:${esc(b.color)}" title="Drag to move it, click it for its colour. A gap fades, touching colours meet at a sharp edge." aria-label="Colour ${k + 1}"></button>`).join('') +
+        `</div><button type="button" class="addsq" data-cg="add" title="Add a colour, in the widest gap" aria-label="Add a colour"${bl.length >= 12 ? ' disabled' : ''}>${PLUS}</button>` +
+        `<div class="cg-own${clear ? ' clear' : ''}"><input type="color" id="cg-c" value="${esc(hex)}"${clear ? ' disabled' : ''} aria-label="Colour ${sel + 1}"><input class="hex" data-hexfor="cg-c" type="text" value="${esc(hex.toUpperCase())}" maxlength="7" spellcheck="false" autocomplete="off"${clear ? ' disabled' : ''} aria-label="Colour ${sel + 1}: its code">` +
+          `<label class="switch" title="The paint under the gradient shows here">Transparent<input id="cg-clear" type="checkbox"${clear ? ' checked' : ''}></label>` +
+          (bl.length > 1 ? `<button type="button" class="rowx" data-cg="drop" title="Take this colour out" aria-label="Take this colour out">${X}</button>` : '') + '</div></div>') +
       '<div class="cg-lines">' + lines().map((cl, k) => {
         const lo = Math.min(cl.a, cl.b), hi = Math.max(cl.a, cl.b), on = k === editing, who = esc(names(cl.regions));
         return `<div class="cg-line${on ? ' on' : ''}${k === fresh ? ' cue' : ''}" data-line="${k}" style="--c:${esc(cl.color || 'var(--sheet-line)')}"><b>${k + 1}</b>` +
           `<div class="cg-track" title="${who}. Drag to move it, drag an end to stretch it, or past the other end to turn it round. Click to change its panels."><span class="cg-bar${cl.a <= cl.b ? '' : ' rev'}" style="left:${lo * 100}%;width:${(hi - lo) * 100}%"><i data-lend="${cl.a <= cl.b ? 'a' : 'b'}"></i><i data-lend="${cl.a <= cl.b ? 'b' : 'a'}"></i></span></div>` +
           `<button class="icon" data-lineout="${k}" title="Take ${who} off" aria-label="Take ${who} off">${X}</button></div>`;
-      }).join('') + '</div>' +
-      `<div class="cg-step" role="status">${step()}</div>` +
-      '<div class="cg-acts">' + (bl ? `<button class="btn" data-cg="add"${bl.length >= 12 ? ' disabled' : ''}>Add a colour</button>` : '') +
-      // always the same buttons in the same places, greyed when they do nothing: none comes as a surprise
-      (bl ? '' : button('choose', choosing() ? 'Done choosing' : 'Choose panels', !aim, choosing() ? 'Back to the fade' : 'Which panels the pattern is on', choosing() ? ' main' : '')) +
-      button('pick', aim ? 'Back to panels' : 'Add group', !!m && !choosing() && (!picking || !!aim || editing >= 0), !m ? 'Open a blank template first' : aim ? 'Change which panels are picked' : 'Start the next group of panels', !lines().length && !picking ? ' cue' : '') +
-      button('aim', aim ? 'Placing arrow…' : 'Set direction', picked.length > 0 && !choosing(), picked.length ? 'Two clicks on the sheet: where the arrow starts, and where it points' : 'Click a panel first', aim ? ' main' : '') +
-      button('done', editing >= 0 && !aim ? 'Done' : 'Cancel', picking && !choosing(), editing >= 0 && !aim ? 'Finished with this group' : 'Leave it as it was', ' end') + '</div>';
+      }).join('') + '</div>';
+    if (bl) place(bl);
     shown = state();
-    // moved by hand and grown since: kept on screen
-    if (el.style.top && el.style.top !== 'auto') el.style.top = Math.max(0, Math.min(parseFloat(el.style.top), $stage().clientHeight - el.offsetHeight)) + 'px';
   }
 
-  function open(id) { close(); layerId = id; el.hidden = false; picking = !!map() && !lines().length; render(); requestDraw(); env.refreshChrome(); }
+  // the bar and what is on it, put where the blocks now are: nothing is rebuilt, so what is held stays held
+  function place(bl) {
+    const bar = el.querySelector('.cg-bar0'), w = bar.clientWidth;
+    bar.style.background = carCss(bl) + ', var(--chk)';
+    bl.forEach((b, k) => {
+      const sol = bar.querySelector(`.cg-sol[data-k="${k}"]`), stop = bar.querySelector(`.cg-stop[data-k="${k}"]`);
+      sol.style.left = b.from * 100 + '%'; sol.style.width = (b.to - b.from) * 100 + '%';
+      sol.classList.toggle('thin', (b.to - b.from) * w < 22);
+      stop.style.left = (b.from + b.to) * 50 + '%';
+      stop.style.setProperty('--c', b.color);
+    });
+  }
+  new ResizeObserver(() => { if (!el.hidden && !drag && layer() && layer().car) place(layer().car.blocks); }).observe(el);
+
+  function open(id) { close(); layerId = id; sel = 0; el.hidden = false; picking = !!map() && !lines().length; render(); requestDraw(); env.refreshChrome(); }
   // back to no group open
   function idle() { picking = false; picked = []; editing = -1; aim = sheet = null; render(); requestDraw(); env.refreshChrome(); }
   function close() { el.hidden = true; layerId = null; picking = false; picked = []; editing = -1; aim = null; sheet = drag = null; hover = fresh = -1; requestDraw(); env.refreshChrome(); }
@@ -121,12 +139,13 @@ export function initCarGradient(app, env) {
   const blocks = () => layer().car.blocks.map((b) => ({ ...b }));
   const setBlocks = (bl, live) => env.setBlocks(layerId, bl, live);
   function addColour() {
-    const bl = blocks().sort((a, b) => a.from - b.from);
-    // in the middle of the widest gap, a tenth of the car long (or as long as the gap allows)
-    let best = { at: 0, w: bl.length ? bl[0].from : 1 };
-    bl.forEach((b, i) => { const end = i + 1 < bl.length ? bl[i + 1].from : 1, w = end - b.to; if (w > best.w) best = { at: b.to, w }; });
-    const len = Math.min(0.1, best.w * 0.5), mid = best.at + best.w / 2;
-    bl.push({ color: env.nextColour(bl.map((b) => b.color)), from: clamp(mid - len / 2), to: clamp(mid + len / 2) });
+    const bl = blocks(), by = [...bl].sort((a, b) => a.from - b.from);
+    // in the middle of the widest gap, with no solid part yet, as in a fade
+    let best = { at: 0, w: by.length ? by[0].from : 1 };
+    by.forEach((b, i) => { const end = i + 1 < by.length ? by[i + 1].from : 1, w = end - b.to; if (w > best.w) best = { at: b.to, w }; });
+    const mid = clamp(best.at + best.w / 2);
+    bl.push({ color: env.nextColour(bl.map((b) => b.color.slice(0, 7))), from: mid, to: mid });
+    sel = bl.length - 1;
     setBlocks(bl, false);
     render();
   }
@@ -180,10 +199,10 @@ export function initCarGradient(app, env) {
   }
 
   // ---- dragging in the window ----
-  const frac = (e) => { const r = el.querySelector('.cg-strip, .cg-track').getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width); };
+  const frac = (e) => { const r = el.querySelector('.cg-bar0, .cg-track').getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width); };
   // an end lands on another colour's end when it comes within 6 px of it, so two can be made to touch
   function snapEnd(v, bl, skip) {
-    const w = el.querySelector('.cg-strip').getBoundingClientRect().width || 1;
+    const w = el.querySelector('.cg-bar0').getBoundingClientRect().width || 1;
     for (const [i, b] of bl.entries()) for (const e of [b.from, b.to]) if (i !== skip && Math.abs(e - v) * w < 6) return e;
     return v;
   }
@@ -194,14 +213,7 @@ export function initCarGradient(app, env) {
   }
   el.addEventListener('pointerdown', (e) => {
     const t = e.target;
-    if (e.button !== 0 || t.closest('button')) return;
-    if (t.closest('header')) { // moved by its title bar, off whatever it covers
-      e.preventDefault();
-      const r = el.getBoundingClientRect(), box = $stage().getBoundingClientRect();
-      drag = { kind: 'win', dx: e.clientX - r.left, dy: e.clientY - r.top, box };
-      el.setPointerCapture(e.pointerId);
-      return;
-    }
+    if (e.button !== 0 || t.closest('button:not(.cg-stop)')) return;
     const track = t.closest('.cg-track');
     if (track) {
       e.preventDefault();
@@ -211,23 +223,18 @@ export function initCarGradient(app, env) {
       el.setPointerCapture(e.pointerId);
       return;
     }
-    const blk = t.closest('.cg-block');
-    if (!blk) return;
-    const k = +blk.dataset.k, b = layer().car.blocks[k], h = t.closest('.cg-h');
-    // held from the first move, not the press: a plain click must still reach the colour box
-    drag = { kind: h ? h.dataset.end : 'move', k, x0: frac(e), from: b.from, to: b.to, moved: false, px: e.clientX, id: e.pointerId };
+    const end = t.closest('.cg-sol i'), on = t.closest('.cg-stop, .cg-sol');
+    if (!on || (!end && !on.matches('.cg-stop'))) return;
+    e.preventDefault();
+    const k = +on.dataset.k, b = layer().car.blocks[k];
+    drag = { kind: end ? end.dataset.end : 'move', k, again: k === sel, x0: frac(e), from: b.from, to: b.to, moved: false, px: e.clientX };
+    if (k !== sel) { sel = k; render(); }
+    el.setPointerCapture(e.pointerId);
   });
   el.addEventListener('pointermove', (e) => {
     const row = e.target.closest && e.target.closest('[data-line]'), h = row ? +row.dataset.line : -1;
     if (!drag && h !== hover) { hover = h; requestDraw(); }
     if (!drag) return;
-    if (drag.kind === 'win') {
-      const { box } = drag;
-      el.style.left = Math.max(0, Math.min(box.width - el.offsetWidth, e.clientX - box.left - drag.dx)) + 'px';
-      el.style.top = Math.max(0, Math.min(box.height - el.offsetHeight, e.clientY - box.top - drag.dy)) + 'px';
-      el.style.bottom = 'auto'; el.style.transform = 'none';
-      return;
-    }
     if (drag.kind === 'lrow') return;
     if (drag.kind === 'lend' || drag.kind === 'lmove') {
       if (!drag.moved && Math.abs(e.clientX - drag.px) < 3) return;
@@ -244,7 +251,6 @@ export function initCarGradient(app, env) {
       return;
     }
     if (!drag.moved && Math.abs(e.clientX - drag.px) < 3) return;
-    if (!drag.moved) el.setPointerCapture(drag.id);
     drag.moved = true;
     const bl = blocks(), b = bl[drag.k], d = frac(e) - drag.x0, len = drag.to - drag.from;
     if (drag.kind === 'move') {
@@ -254,9 +260,7 @@ export function initCarGradient(app, env) {
       b.from = from; b.to = from + len;
     } else if (drag.kind === 'from') b.from = Math.min(snapEnd(clamp(drag.from + d), bl, drag.k), b.to);
     else b.to = Math.max(snapEnd(clamp(drag.to + d), bl, drag.k), b.from);
-    const blk = el.querySelector(`.cg-block[data-k="${drag.k}"]`);
-    blk.style.left = b.from * 100 + '%'; blk.style.width = (b.to - b.from) * 100 + '%';
-    el.querySelector('.cg-strip').style.background = carCss(bl);
+    place(bl);
     setBlocks(bl, true); // the sheet follows as it moves
   });
   el.addEventListener('pointerleave', () => { if (!drag && hover >= 0) { hover = -1; requestDraw(); } });
@@ -264,29 +268,43 @@ export function initCarGradient(app, env) {
     const d = drag;
     if (!d) return;
     drag = null;
-    if (d.kind === 'win') return;
     if (d.kind === 'lend' || d.kind === 'lmove' || d.kind === 'lrow') {
       if (!d.moved) { openGroup(d.k); return; }
       { if (fresh === d.k) fresh = -1; env.setLines(copy(), false); }
       render();
       return;
     }
-    if (d.moved) { eatClick = true; setBlocks(blocks(), false); render(); }
+    if (d.moved) { setBlocks(blocks(), false); render(); return; }
+    if (d.kind !== 'move' || !d.again) return;
+    // clicked once more: the one lying under it, if there is one
+    const bl = blocks(), w = el.querySelector('.cg-bar0').clientWidth, mid = (b) => (b.from + b.to) / 2;
+    const pile = bl.map((_, k) => k).filter((k) => Math.abs(mid(bl[k]) - mid(bl[d.k])) * w < 14);
+    if (pile.length > 1) { sel = pile[(pile.indexOf(d.k) + 1) % pile.length]; render(); }
   };
   window.addEventListener('pointerup', up); // let go anywhere
   window.addEventListener('pointercancel', up);
-  // ahead of the colour pop-up's own listener: a drag that ends on a colour box is not a click on it
-  window.addEventListener('click', (e) => { if (eatClick && el.contains(e.target)) { eatClick = false; e.stopPropagation(); e.preventDefault(); } else eatClick = false; }, true);
+  const recolour = (color, live) => { const bl = blocks(); bl[sel].color = color; place(bl); setBlocks(bl, live); };
   el.addEventListener('input', (e) => {
-    const k = e.target.dataset.cgc;
-    if (k === undefined) return;
+    if (e.target.id !== 'cg-c') return;
     e.stopPropagation();
-    const bl = blocks();
-    bl[+k].color = e.target.value;
-    el.querySelector('.cg-strip').style.background = carCss(bl);
-    setBlocks(bl, true);
+    el.querySelector('.hex').value = e.target.value.toUpperCase();
+    recolour(e.target.value, true);
   });
-  el.addEventListener('change', (e) => { if (e.target.dataset.cgc !== undefined) { e.stopPropagation(); setBlocks(blocks(), false); } });
+  el.addEventListener('change', (e) => {
+    if (e.target.id === 'cg-c') { e.stopPropagation(); setBlocks(blocks(), false); }
+    if (e.target.id === 'cg-clear') { recolour(blocks()[sel].color.slice(0, 7) + (e.target.checked ? '00' : ''), false); render(); el.querySelector('#cg-clear').focus(); }
+  });
+  // the arrow keys move the colour that has the focus
+  el.addEventListener('keydown', (e) => {
+    const t = e.target.closest('.cg-stop'), by = { ArrowLeft: -0.01, ArrowRight: 0.01 }[e.key];
+    if (!t || !by) return;
+    e.preventDefault(); e.stopPropagation();
+    sel = +t.dataset.k;
+    const bl = blocks(), b = bl[sel], d = Math.max(-b.from, Math.min(1 - b.to, by));
+    b.from += d; b.to += d;
+    setBlocks(bl, false); render();
+    el.querySelector(`.cg-stop[data-k="${sel}"]`).focus();
+  });
   el.addEventListener('click', (e) => {
     const t = e.target.closest('button');
     if (!t) return;
@@ -298,7 +316,8 @@ export function initCarGradient(app, env) {
     if (t.dataset.cg === 'aim') { aim = { from: null, to: null }; // pressed again: its first click over again
       render(); requestDraw(); env.refreshChrome(); return; }
     if (t.dataset.cg === 'done') { if (aim && editing >= 0) { aim = null; render(); requestDraw(); env.refreshChrome(); } else idle(); return; } // an open group keeps its arrow, and stays open
-    if (t.dataset.cgdrop !== undefined) { setBlocks(blocks().filter((_, i) => i !== +t.dataset.cgdrop), false); render(); return; }
+    if (t.dataset.cg === 'drop') { setBlocks(blocks().filter((_, i) => i !== sel), false); render(); return; }
+    if (t.matches('.cg-stop') && !e.detail) { sel = +t.dataset.k; render(); el.querySelector(`.cg-stop[data-k="${sel}"]`).focus(); return; } // by the keyboard
     if (t.dataset.lineout !== undefined) takeOff(+t.dataset.lineout);
   });
 

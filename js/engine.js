@@ -527,18 +527,31 @@ export function fadeStops(layer) {
   return list.filter(s => s && typeof s.color === 'string' && Number.isFinite(s.at)).sort((a, b) => a.at - b.at);
 }
 
+export const isClear = (color) => /^#[0-9a-f]{6}00$/i.test(color); // a see-through colour, as in a fade to nothing
+
 // A car gradient's colour blocks [{ color, from, to }] (0-1 along the car, front
 // to back) as gradient stops: each block is solid from its start to its end,
 // the gap to the next fades, and blocks that touch meet at a sharp edge. Where
-// two overlap, the later-starting one wins from its start.
+// two overlap, the one in front keeps its place until its end, and one wholly
+// behind another does not show. A see-through block (#rrggbb00, as in a fade to
+// nothing) takes the colour of the block on each side of it, at nothing, so what
+// blends into it wears off in its own colour.
 export function carStops(blocks) {
-  const out = [];
+  const shown = [], out = [];
   let last = 0;
   for (const b of [...(blocks || [])].sort((x, y) => x.from - y.from)) {
+    if (b.from < last && b.to <= last) continue;
     const from = Math.max(last, Math.min(1, b.from)), to = Math.max(from, Math.min(1, b.to));
-    out.push({ at: from, color: b.color }, { at: to, color: b.color });
+    shown.push({ from, to, color: b.color });
     last = to;
   }
+  const beside = (k, step) => { for (let i = k + step; shown[i]; i += step) if (!isClear(shown[i].color)) return shown[i].color.slice(0, 7) + '00'; return null; };
+  shown.forEach(({ from, to, color }, k) => {
+    const clear = isClear(color), a = (clear && (beside(k, -1) || beside(k, 1))) || color, z = (clear && (beside(k, 1) || beside(k, -1))) || color;
+    out.push({ at: from, color: a });
+    if (a !== z) out.push({ at: (from + to) / 2, color: a }, { at: (from + to) / 2, color: z }); // seen by nobody: both are nothing here
+    out.push({ at: to, color: z });
+  });
   return out;
 }
 // a colour from a file: only #rrggbb or #rrggbbaa, so it is safe to put in a style or markup

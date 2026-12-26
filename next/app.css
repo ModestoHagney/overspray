@@ -57,8 +57,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 1px
 ::-webkit-scrollbar-thumb:hover { border-width: 1px; }
 @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: var(--outline) transparent; } }
 
-.app { height: 100%; display: grid; grid-template: "bar bar bar" auto "tools stage dock" minmax(0, 1fr) "foot foot foot" auto / auto minmax(0, 1fr) auto; }
-.app.paneleft { grid-template: "bar bar bar" auto "dock stage tools" minmax(0, 1fr) "foot foot foot" auto / auto minmax(0, 1fr) auto; }
+.app { height: 100%; display: grid; grid-template: "bar bar bar" auto "tools stage dock" minmax(0, 1fr) "tools grad dock" auto "foot foot foot" auto / auto minmax(0, 1fr) auto; }
+.app.paneleft { grid-template: "bar bar bar" auto "dock stage tools" minmax(0, 1fr) "dock grad tools" auto "foot foot foot" auto / auto minmax(0, 1fr) auto; }
 
 /* top bar */
 .bar { grid-area: bar; display: flex; align-items: center; gap: 4px 14px; flex-wrap: wrap; padding: 6px 14px; background: var(--bar); border-bottom: 1px solid var(--line); }
@@ -118,22 +118,9 @@ body:is(.workshop, .reviewpage, .mapperpage) .right { margin-left: auto; } /* th
 .tools { grid-area: tools; position: relative; z-index: 8; display: flex; flex-direction: column; gap: 2px; padding: 6px; background: var(--panel); border-right: 1px solid var(--track); }
 .paneleft .tools { border-right: 0; border-left: 1px solid var(--track); }
 .tools hr { width: 100%; border: 0; border-top: 1px solid var(--track); margin: 5px 0; }
-/* tools in groups: two to a row, the group's name under them opens the list of all of them */
-.tgrp { position: relative; }
+/* tools in groups: two to a row, the group's name under them */
 .tpair { display: grid; grid-template-columns: repeat(2, 38px); gap: 2px; }
-.gname { display: flex; align-items: center; justify-content: center; gap: 1px; width: 100%; min-height: 24px; margin-top: 2px; color: var(--muted); font-size: 12px; }
-.gname:hover, .gname[aria-expanded="true"] { background: var(--hover); color: var(--fg); }
-.gname svg { width: 13px; height: 13px; rotate: 90deg; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.tpop { position: absolute; z-index: 20; top: 0; left: calc(100% + 10px); min-width: 196px; padding: 5px; background: var(--panel); border: 1px solid var(--outline); border-radius: 9px; box-shadow: 0 8px 24px var(--shade); }
-.paneleft .tpop { left: auto; right: calc(100% + 10px); }
-.ptool { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 0 10px; text-align: left; white-space: nowrap; }
-.ptool svg { width: 21px; height: 21px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.ptool span { flex: 1; }
-.ptool kbd { color: var(--muted); font: 12px var(--mono); }
-.ptool:hover { background: var(--hover); }
-.ptool[aria-pressed="true"] { background: var(--main); color: var(--on-fill); }
-.ptool[aria-pressed="true"] kbd { color: inherit; }
-.ptool[aria-disabled="true"] { color: var(--muted); }
+.gname { margin: 3px 0 2px; text-align: center; color: var(--muted); font-size: 12px; line-height: 16px; }
 .tool { position: relative; width: 38px; height: 38px; display: grid; place-items: center; }
 .tool:hover:not(:disabled) { background: var(--hover); }
 .tool[aria-pressed="true"], .tool[aria-pressed="true"]:hover:not(:disabled) { background: var(--main); color: var(--on-fill); }
@@ -336,7 +323,7 @@ body.mapperpage.reviewlist #menus { display: flex !important; }
 .lrow > .grow { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; }
 .lrow > .grow > .btn { flex: 1; padding: 0 6px; white-space: nowrap; }
 .grow { flex: 1; min-width: 0; }
-.panel :is(input[type="text"], input[type="number"], select, textarea), dialog :is(input[type="text"], select, textarea), .toolopts select {
+.panel :is(input[type="text"], input[type="number"], select, textarea), dialog :is(input[type="text"], select, textarea), .toolopts select, .cgwin input.hex {
   width: 100%; min-width: 0; height: var(--h); padding: 0 8px; border: 1px solid var(--outline); border-radius: var(--r); background: var(--panel); color: var(--fg); }
 .panel select, dialog select, .toolopts select { padding-right: 2px; }
 .panel textarea { height: auto; min-height: 58px; padding: 6px 8px; font: inherit; line-height: 1.35; resize: vertical; }
@@ -377,7 +364,7 @@ option.sect { font-weight: 700; color: var(--fg); }
 .switch input:checked::after { left: 19px; }
 .switch input:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .switch:has(input:disabled) { opacity: .45; cursor: default; }
-.seg { display: flex; flex: 1; min-width: 0; padding: 3px; border-radius: 9px; background: var(--page); }
+.seg { display: flex; flex: none; min-width: 0; padding: 3px; border-radius: 9px; background: var(--page); }
 .seg button { flex: 1; min-height: calc(var(--h) - 4px); padding: 0 8px; border-radius: 6px; font-weight: 600; line-height: 1.15; }
 .seg button:hover:not(:disabled) { background: var(--track); }
 .seg button[aria-pressed="true"] { background: var(--main); color: var(--on-fill); }
@@ -643,30 +630,45 @@ dialog .dbody i.swatch { display: inline-block; width: 16px; height: 16px; margi
 /* Livery colours: a row each, its colour, hex and name */
 .lcrow { display: grid; grid-template-columns: var(--sw) 84px minmax(0, 1fr); gap: 8px; align-items: center; }
 
-/* the car gradient window (cargrad.js): the strip stands for the car, front to back */
-.cgwin { position: absolute; z-index: 30; user-select: none; left: 50%; bottom: 64px; transform: translateX(-50%); width: min(640px, calc(100% - 32px)); padding: 4px 12px 12px; background: var(--panel); border: 1px solid var(--outline); border-radius: 9px; box-shadow: 0 12px 34px var(--shade); }
-.cgwin header { display: flex; align-items: center; justify-content: space-between; cursor: move; user-select: none; }
-.cgwin header .icon svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; }
-.cg-strip { position: relative; height: 34px; margin-top: 2px; border-radius: 5px; border: 1px solid var(--line); }
-.cg-blocks { position: relative; height: 18px; margin-top: 4px; }
-.cg-block { position: absolute; top: 0; height: 18px; min-width: 6px; }
-.cg-block input[type="color"] { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 1px solid var(--line); border-radius: 4px; cursor: grab; }
-.cg-block input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
-.cg-block input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 3px; }
-.cg-h { position: absolute; top: 1px; bottom: 1px; width: 5px; z-index: 1; cursor: ew-resize; background: var(--fg); border-radius: 2px; box-shadow: 0 0 0 1px var(--panel); }
-.cg-h::before { content: ""; position: absolute; inset: 0 -3px; } /* grabbed as if it were wider, like the bars' ends */
-.cg-h[data-end="from"] { left: -2px; } .cg-h[data-end="to"] { right: -2px; }
-.cg-block .mx { z-index: 2; opacity: 0; } /* it would sit on the handle at the end, so it waits for the pointer */
-.cg-block .mx:focus-visible { opacity: 1; }
-.cg-block:hover .mx { opacity: 1; }
-.cg-acts { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
-.cg-acts .end { margin-left: auto; }
-.cg-strip, .cg-blocks { margin-left: 22px; margin-right: 30px; } /* the bars' numbers and delete buttons sit in these gutters, so the bars line up with the strip */
-.cg-step { margin-top: 8px; font-size: 13px; }
+/* the car gradient (cargrad.js): a strip under the sheet, its bar standing for the car, front to back */
+.cgwin { grid-area: grad; z-index: 6; min-width: 0; user-select: none; padding: 6px 12px 10px; background: var(--panel); border-top: 1px solid var(--track); }
+.cgwin header { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 9px; }
+.cgwin header > b { font-weight: 600; }
+.cgwin :is(.icon, .addsq, .rowx) svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.cg-step { flex: 1 1 200px; color: var(--muted); font-size: 13px; }
+.cg-acts { display: flex; align-items: center; gap: 8px; }
+/* the bar and the groups' bars share these columns, so they line up */
+.cg-top, .cg-line { display: grid; grid-template-columns: 16px minmax(0, 1fr) var(--sw); gap: 8px; align-items: start; }
+.cg-top { --chk: repeating-conic-gradient(#c4c8cf 0 25%, #fff 0 50%) 0 0 / 12px 12px; }
+.cg-top > * { grid-column: 2; }
+.cg-top > .addsq { grid-column: 3; }
+.cg-bar0 { position: relative; height: 26px; margin-bottom: 7px; border: 1px solid var(--outline); border-radius: var(--r); }
+.cg-stop { position: absolute; top: 15px; width: 18px; height: 18px; margin-left: -9px; background: linear-gradient(var(--c), var(--c)), var(--chk); border: 2px solid var(--panel); border-radius: 5px; box-shadow: 0 0 0 1px var(--outline); cursor: ew-resize; touch-action: none; }
+.cg-stop[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--main); z-index: 2; }
+/* how long a colour stays solid: a line along the top with a grip at each end. The grips sit inside it,
+   so those of touching colours stay apart, and outside once it is too short to hold them (.thin) */
+.cg-sol { position: absolute; top: -1px; height: 3px; background: var(--outline); box-shadow: 0 0 0 1px var(--panel); }
+.cg-sol.on { background: var(--main); z-index: 1; }
+.cg-sol i { position: absolute; top: -3px; left: 0; width: 7px; height: 17px; background: var(--panel); border: 2px solid var(--outline); border-radius: 3px; cursor: ew-resize; touch-action: none; }
+.cg-sol i[data-end="to"] { left: auto; right: 0; }
+.cg-sol.on i { border-color: var(--main); }
+.cg-sol.thin i { left: -7px; }
+.cg-sol.thin i[data-end="to"] { left: auto; right: -7px; }
+.cg-sol i::before { content: ""; position: absolute; inset: -4px -4px -2px -5px; } /* grabbed as if it were wider */
+.cg-sol i[data-end="to"]::before { inset: -4px -5px -2px -4px; }
+.cg-sol.thin i::before { inset: -4px -1px -2px -7px; }
+.cg-sol.thin i[data-end="to"]::before { inset: -4px -7px -2px -1px; }
+.cg-own { display: flex; align-items: center; gap: 8px; }
+.cgwin input.hex { flex: none; width: 96px; font: 13px var(--mono); text-transform: uppercase; }
+.cg-own .switch { margin-left: 8px; }
+.cg-own.clear input[type="color"] { opacity: 1; background: var(--chk); }
+.cg-own.clear input[type="color"]::-webkit-color-swatch { opacity: 0; }
+.cg-own.clear input.hex { opacity: .45; }
 .cg-line b { font-size: 12px; text-align: center; color: var(--c); }
-.cg-lines { margin-top: 6px; display: grid; gap: 4px; }
-.cg-line { display: grid; grid-template-columns: 16px 1fr 24px; gap: 6px; align-items: center; }
-.cg-line .icon { width: 16px; height: 16px; }
+.cg-lines { display: grid; gap: 4px; max-height: 24vh; overflow: hidden auto; margin: 8px -12px 0; padding: 1px 4px 1px 12px; scrollbar-gutter: stable; }
+.cg-lines:empty { display: none; }
+.cg-line { align-items: center; }
+.cg-line .icon { width: 16px; height: 16px; justify-self: center; }
 .cg-line .icon svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .cg-track { position: relative; height: 14px; border: 1px solid var(--line); border-radius: 5px; background: var(--bar); cursor: pointer; }
 .cg-track:hover { border-color: var(--muted); }

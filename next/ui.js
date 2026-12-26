@@ -134,7 +134,7 @@ const FINISH_TOOLS = [['', ['select', 'hand']], ['Draw', ['shape', 'pen']], ['Ad
 const NEEDS = 'Open a blank template first';
 const PANEL_TOOLS = ['piece', 'cargrad', 'extras'];
 const PANEL_CONTROLS = '[data-act="separate"], [data-act="trim"], [data-act="trimClear"], #f-continues, #f-mirrorFlip, #f-mirrored';
-const MAP_TOOLS = [['', ['mpick', 'hand']], ['Match', ['mpair', 'mcentre', 'mlink'], 3], ['Parts', ['mplace']]];
+const MAP_TOOLS = [['', ['mpick', 'hand']], ['Match', ['mpair', 'mcentre', 'mlink']], ['Parts', ['mplace']]];
 // drawing a shape: text is a picture and there are no panels to fill, so those are put away
 const SHAPE_TOOLS = [['', ['select']], ['Draw', ['shape', 'pen', 'band', 'stamp']], ['Add', ['image']]];
 const PANELS = ['layers', 'props'];
@@ -381,7 +381,6 @@ export function initUI(app, actions, version) {
   const closeMenus = () => document.querySelectorAll('.menu.open').forEach((m) => { m.classList.remove('open'); m.querySelector('.drop').hidden = true; });
 
   // ---------- the strip, modes, hint ----------
-  let openGrp = null; // the tool group whose list is open
   // what the armed tool draws with, or '' for a tool with nothing to choose
   function toolOpts() {
     // the plain shapes in a row, under each one its round-cornered version,
@@ -405,14 +404,7 @@ export function initUI(app, actions, version) {
     const strip = app.workshop ? SHAPE_TOOLS : app.mode === 'map' ? MAP_TOOLS : app.mode === 'finish' ? FINISH_TOOLS : TOOLS;
     const attrs = (id) => `data-tool="${id}" aria-label="${TIPS[id][0]}"${bare && PANEL_TOOLS.includes(id) ? ' aria-disabled="true"' : ''} aria-pressed="${id === 'extras' ? !!actions.swatchAt(app.sel) : app.tool === id}"`;
     const pic = (id) => svg(id === 'shape' ? app.shapeKind : id);
-    $('tools').innerHTML = strip.map(([name, ids, n = 2]) => {
-      // the tool in use takes the last place when it is one of those kept in the list
-      const top = ids.slice(0, n), rest = ids.slice(n);
-      if (rest.includes(app.tool)) top[n - 1] = app.tool;
-      return `<div class="tgrp"><div class="tpair">${top.map((id) => `<button class="tool" ${attrs(id)}>${pic(id)}</button>`).join('')}</div>` +
-        (!name ? '' : `<button type="button" class="gname" data-grp="${name}" aria-expanded="${openGrp === name}" title="All of them, with their names and keys">${name}${svg('chev')}</button>` +
-          `<div class="tpop"${openGrp === name ? '' : ' hidden'}>${ids.map((id) => `<button type="button" class="ptool" ${attrs(id)}>${pic(id)}<span>${TIPS[id][0]}</span><kbd>${TIPS[id][1]}</kbd></button>`).join('')}</div>`) + '</div>';
-    }).join('<hr>');
+    $('tools').innerHTML = strip.map(([name, ids]) => `<div class="tgrp"${name ? ` role="group" aria-label="${name}"` : ''}><div class="tpair">${ids.map((id) => `<button class="tool" ${attrs(id)}>${pic(id)}</button>`).join('')}</div>${name ? `<div class="gname" aria-hidden="true">${name}</div>` : ''}</div>`).join('<hr>');
     // The tool's own choices are the first card in the pane. Without the pane (hidden, or while a
     // shape is drawn) they sit beside the strip.
     const opts = $('toolopts'), own = app.workshop || !app.show.pane ? toolOpts() : '';
@@ -624,7 +616,7 @@ export function initUI(app, actions, version) {
       (pane.saved === 'always' ? '' : `<div class="field"><span>Saved colours</span>${savedHtml(linked)}</div>`),
       `<i class="sdot" style="--c:${esc(cur)}"></i>${esc(named ? named.name : cur.toUpperCase())}`);
   }
-  const savedHtml = (linked) => (app.doc.palette.length ? `<div class="sws">${app.doc.palette.map((c) => `<button type="button" data-pal="${esc(c.id)}" class="${c.id === linked ? 'on' : ''}" style="--c:${esc(c.color)}" title="${esc(`${c.name} · ${c.color.toUpperCase()}\nWhat is set to it changes when it does. Right-click to rename or change it.`)}" aria-label="${esc(c.name)}"></button>`).join('')}</div>` : '') +
+  const savedHtml = (linked) => (app.doc.palette.length ? `<div class="sws">${app.doc.palette.map((c) => `<button type="button" data-pal="${esc(c.id)}" class="${c.id === linked ? 'on' : ''}" style="--c:${esc(c.color)}" title="${esc(`${c.name} · ${c.color.toUpperCase()}\nWhat is set to it changes when it does. Right-click to rename, change or delete it.`)}" aria-label="${esc(c.name)}"></button>`).join('')}</div>` : '') +
     '<div class="acts"><button class="btn" data-act="saveColour" title="Save the current colour with this livery, and set what is selected to it">Save colour</button><button class="btn" data-act="liveryColours" title="Name and change every colour in the livery, everywhere it is used (File › Livery colours)">Edit all</button></div>';
   // A card: a group of settings that opens and closes by itself. state: a word shown while it
   // is closed, such as On or Off. An empty one is left out.
@@ -1387,9 +1379,24 @@ export function initUI(app, actions, version) {
   document.addEventListener('contextmenu', (e) => {
     const c = e.target.closest('[data-pal]');
     if (!c) return;
-    e.preventDefault();
-    actions.editColour(c.dataset.pal);
+    const id = esc(c.dataset.pal);
+    palAt = e;
+    openCtx(e, [['Rename…', '', 'renameColour:' + id], ['Change colour…', '', 'recolour:' + id, { tip: 'What is set to it changes with it' }], ['Delete', '', 'deleteColour:' + id, { tip: 'What is painted with it stays as it is' }]]);
   });
+  // Change colour…: the colour pop-up needs a colour box to work, so one is put, unseen, where the menu was
+  let palAt = null;
+  function recolour(id) {
+    const c = app.doc.palette.find((x) => x.id === id);
+    if (!c) return;
+    $('pal-box')?.remove();
+    const box = document.createElement('input');
+    Object.assign(box, { type: 'color', id: 'pal-box', value: hexOf(c.color) || '#000000', tabIndex: -1 });
+    box.style.cssText = `position:fixed;left:${palAt.clientX}px;top:${palAt.clientY}px;width:0;height:0;border:0;opacity:0;pointer-events:none`;
+    document.body.append(box);
+    box.oninput = () => actions.recolour(id, box.value, true);
+    box.onchange = () => { actions.recolour(id, box.value); box.remove(); };
+    picker.open(box);
+  }
   panels.props.addEventListener('toggle', (e) => {
     if (!e.target.classList.contains('card')) return;
     if (e.target.open && pane.open === 'one') { // the others close
@@ -1648,20 +1655,6 @@ export function initUI(app, actions, version) {
     row(await b.now());
     if (!await p) return null;
     return { custid: $('cs-id').value, target: $('cs-target').value, customNumber: $('cs-num').checked, car: $('cs-car') ? ($('cs-target').value === 'car' ? $('cs-car').value : picked) : null };
-  }
-  async function editColour(c) {
-    let del = false;
-    const p = ask({
-      title: 'Saved colour', ok: 'Save',
-      body: `<label><span>Name</span><input id="ec-name" type="text" value="${esc(c.name)}"></label>` +
-        `<label><span>Colour</span><span class="pair"><input id="ec-pick" type="color" value="${esc(c.color)}"><input id="ec-hex" class="mono" type="text" maxlength="7" spellcheck="false" value="${esc(c.color)}"></span></label>` +
-        '<div><button type="button" class="btn" id="ec-del">Delete this colour</button></div>',
-    });
-    $('ec-pick').oninput = () => { $('ec-hex').value = $('ec-pick').value; };
-    $('ec-hex').oninput = () => { const v = hexOf($('ec-hex').value); if (v) $('ec-pick').value = v; };
-    $('ec-del').onclick = () => { del = true; dlg.close('ok'); };
-    if (!await p) return null;
-    return del ? 'delete' : { name: $('ec-name').value.trim(), color: $('ec-pick').value };
   }
   // Livery colours: each one's colour (picker or hex) and name. The base
   // coat's keeps its name, so it goes on the base coat wherever a palette of
@@ -1977,6 +1970,9 @@ export function initUI(app, actions, version) {
     if (act.startsWith('theme:')) return actions.setTheme(act.slice(6));
     if (act.startsWith('accent:')) return actions.setAccent(act.slice(7));
     if (act.startsWith('kitSet:')) return actions.showKitSet(+act.slice(7));
+    if (act.startsWith('renameColour:')) return actions.renameColour(act.slice(13));
+    if (act.startsWith('recolour:')) return recolour(act.slice(9));
+    if (act.startsWith('deleteColour:')) return actions.deleteColour(act.slice(13));
     if (act.startsWith('tour:')) return actions.tour(act.slice(5));
     if (act === 'shortcuts') return shortcuts();
     if (act === 'about') return about();
@@ -1985,14 +1981,9 @@ export function initUI(app, actions, version) {
   };
   document.addEventListener('click', (e) => {
     document.querySelector('.ctx')?.remove();
-    const cogBtn = e.target.closest('[data-cog]'), grp = e.target.closest('[data-grp]');
+    const cogBtn = e.target.closest('[data-cog]');
     if (cogBtn || (!cog.hidden && !cog.contains(e.target))) { cog.hidden = !cogBtn || !cog.hidden; drawPane(); }
     if (cogBtn) return closeMenus();
-    if (grp || openGrp) { // a tool group's list: opened by its name, shut by any click
-      openGrp = grp && openGrp !== grp.dataset.grp ? grp.dataset.grp : null;
-      for (const g of $('tools').querySelectorAll('[data-grp]')) { g.setAttribute('aria-expanded', g.dataset.grp === openGrp); g.nextElementSibling.hidden = g.dataset.grp !== openGrp; }
-      if (grp) return closeMenus();
-    }
     const cfg = e.target.closest('[data-cfg]');
     if (cfg) { setPane(cfg.dataset.cfg, cfg.dataset.v); return drawPane(); }
     const menuBtn = e.target.closest('.menu > button');
@@ -2099,9 +2090,9 @@ export function initUI(app, actions, version) {
   // Esc shuts what is open over the screen before it means anything else
   window.addEventListener('keydown', (e) => {
     const ctx = document.querySelector('.ctx'), menu = document.querySelector('.menu.open');
-    if (e.key !== 'Escape' || (cog.hidden && !openGrp && !ctx && !menu)) return;
+    if (e.key !== 'Escape' || (cog.hidden && !ctx && !menu)) return;
     e.preventDefault(); e.stopImmediatePropagation();
-    cog.hidden = true; openGrp = null;
+    cog.hidden = true;
     if (ctx) ctx.remove();
     closeMenus();
     drawChrome();
@@ -2161,5 +2152,5 @@ export function initUI(app, actions, version) {
 
   // put the cursor in a Properties box, ready to type over what is there
   const focusField = (id) => { const el = $(id); if (el) { el.focus(); if (el.select) el.select(); } };
-  return { pickStop, refresh, refreshChrome, say, ask, askText, zoneSubmit, pictureParts, pickList, oldItems, pickProject, carSetup, shortcuts, whatsNew, editColour, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
+  return { pickStop, refresh, refreshChrome, say, ask, askText, zoneSubmit, pictureParts, pickList, oldItems, pickProject, carSetup, shortcuts, whatsNew, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
 }

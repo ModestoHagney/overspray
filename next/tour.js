@@ -9,7 +9,7 @@
 const $ = (id) => document.getElementById(id);
 const seen = (el) => el && el.getClientRects().length > 0;
 const q = (sel) => document.querySelector(sel);
-const tool = (id) => () => { const all = [...document.querySelectorAll(`#tools [data-tool="${id}"]`)]; return all.find(seen) || all[0]; }; // one kept in a group's list is there, but not on screen
+const tool = (id) => () => q(`#tools [data-tool="${id}"]`);
 const NEEDS = ' Opens once a template is in.';
 // Paint mode's own strip: the tools steps point at are only there
 const noSpec = () => !q('[data-mode="finish"]'); // a helmet or a suit has no Spec tab
@@ -29,8 +29,6 @@ const around = (...els) => {
 };
 // a tool's options (Shape's shapes, Band's width, Stamp's shape and size): its card in the pane, or the tool with its box beside it
 const withOpts = (id) => () => shown($('f-tool')) || around(tool(id)(), $('toolopts'));
-// a tool group's list opened, for a tool that is kept in it
-const openGroup = (name) => () => setTimeout(() => { const b = q(`[data-grp="${name}"]`); if (b && b.getAttribute('aria-expanded') !== 'true') b.click(); }); // after the click on Next, which would shut it again
 const doThen = (...fs) => () => fs.forEach((f) => f());
 
 const TUTORIALS = {
@@ -65,7 +63,7 @@ const TUTORIALS = {
     { at: tool('image'), text: '<b>Library.</b> Logos, pictures and the shapes you have saved. The Library tutorial shows it.' },
     { at: tool('piece'), start: () => { if (app.doc.template) pick('piece')(); }, text: '<b>Fill panel (G).</b> Click a panel to fill it. The next panels you click join the same layer. Press G again to start a new one.' + NEEDS },
     { at: tool('cargrad'), text: '<b>Car gradient.</b> A fade along the whole car, matching on both sides.' + NEEDS },
-    { at: tool('extras'), start: openGroup('Fill'), text: '<b>Car extras.</b> The car\'s own parts, such as mirrors and door handles, then the pit box, colour squares and pitboard.' + NEEDS },
+    { at: tool('extras'), text: '<b>Car extras.</b> The car\'s own parts, such as mirrors and door handles, then the pit box, colour squares and pitboard.' + NEEDS },
     { at: () => shown($('f-colour'), $('c-pick'), q('[data-panel="props"]')), start: doThen(toPaint, pick('select'), () => { const base = q('.row[data-layer="base"]'); if (!app.sel && base) base.click(); }), text: '<b>Colour.</b> Click the square to pick a colour for what is selected, or type its code. The squares under it are colours already in this livery: click one to use it again.' },
     { skip: noSpec, at: () => q('[data-mode="finish"]'), text: '<b>Spec tab.</b> This is where parts get their finish.', done: () => app.mode === 'finish' },
     { skip: noSpec, at: () => q('[data-panel="layers"]'), start: toMode('finish'), text: '<b>Spec map.</b> Click a colour on the sheet, or a layer, to pick it. This list shows everything that has a finish of its own; the rest is gloss.' },
@@ -104,13 +102,14 @@ const TUTORIALS = {
         text: '<b>Open blank template…</b> (File › Template) A car gradient is laid out on the car\'s panels, so open its template first.',
         done: () => !!app.doc.template, skip: () => !!app.doc.template },
       { at: tool('cargrad'), start: toPaint, text: '<b>Car gradient.</b> One fade along the whole car, the same on both sides. Click it: it adds a car gradient layer and opens its window.', done: open },
-      { need: again, at: () => q('.cgwin .cg-strip'), text: '<b>The strip</b> stands for the car, front to back. Each panel takes the colours of its own stretch of it.' },
-      { need: again, at: () => q('.cgwin .cg-blocks'), text: '<b>Its colours.</b> Drag one to move it, drag its ends to make it longer or shorter, and click it to change the colour. A gap between two colours fades; colours that touch meet at a sharp edge.' },
+      { need: again, at: () => q('.cgwin .cg-bar0'), text: '<b>The bar</b> stands for the car, front to back. Each panel takes the colours of its own stretch of it.' },
+      { need: again, at: () => q('.cgwin .cg-bar0'), text: '<b>Its colours.</b> Each has a square: drag it to move the colour, click it to change it. The two grips above it say how long the colour stays solid: drag them apart for more. Between two colours it fades; colours that touch meet at a sharp edge.' },
+      { need: again, at: () => q('.cgwin .cg-own'), text: '<b>The colour you picked.</b> Change it here, take it out with ✕, or switch on <b>Transparent</b> to show the paint under the gradient.' },
       { need: again, at: () => q('.cgwin [data-cg="add"]'), text: '<b>Add a colour.</b> One more, in the widest gap.' },
       { need: again, at: () => q('.cgwin .cg-acts'), start: () => { lines = lineCount(); }, // beside the window, so the sheet stays in view
         text: 'The first group is started for you; <b>Add group</b> starts the next one. Click the panels that go together on the sheet. Click one again to drop it.', done: () => !!q('.cgwin [data-cg="aim"]:not([disabled])') },
       { need: again, at: () => q('.cgwin .cg-acts'), text: '<b>Set direction.</b> Click it, then click the sheet twice: where the arrow starts, at the front of the car, and where it points, towards the back. Shift locks the angle.', done: () => lineCount() > lines },
-      { need: again, at: () => q('.cgwin .cg-lines'), text: '<b>A bar</b> for the group, with the same number and arrow as on the sheet. Drag it to where the panels sit under the strip, and drag its ends to stretch it. Click it to change its panels.' },
+      { need: again, at: () => q('.cgwin .cg-lines'), text: '<b>A bar</b> for the group, with the same number and arrow as on the sheet. Drag it to where the panels sit under the bar, and drag its ends to stretch it. Click it to change its panels.' },
       { at: () => null, text: '<b>That is the car gradient.</b> The panel lines are saved with the car\'s map, so every car gradient on this car uses them. <b>Edit gradient…</b> in Properties opens the window again.' },
     ];
   },
