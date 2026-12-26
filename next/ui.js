@@ -47,6 +47,8 @@ const I = { // 20x20 line icons
   mlink: '<path d="M8.5 11.5a3 3 0 0 0 4.2 0l2.6-2.6a3 3 0 0 0-4.2-4.2l-.9.9"/><path d="M11.5 8.5a3 3 0 0 0-4.2 0l-2.6 2.6a3 3 0 0 0 4.2 4.2l.9-.9"/>',
   // a loose piece and the spot it sits at
   mplace: '<rect x="2.5" y="11" width="6" height="6" rx="1"/><path d="M11 3h6v6h-6z" stroke-dasharray="2 2"/><path d="m7 9 4.5-4.5M8.5 4.5h3v3"/>',
+  // panels held together
+  mgroup: '<path d="M2.5 6V2.5H6M14 2.5h3.5V6M17.5 14v3.5H14M6 17.5H2.5V14"/><rect x="5.5" y="5.5" width="4" height="9" rx="1"/><rect x="11.5" y="5.5" width="3" height="9" rx="1"/>',
   // a bar of colour blocks: one fade over the whole car
   // a toolbox: the car's own colours beyond the paint, such as the pit box's
   cargrad: '<rect x="2.5" y="6" width="15" height="8" rx="1.5"/><path d="M6.5 6v8M9.5 6v8M11.5 6v8M12.8 6v8"/>',
@@ -62,8 +64,6 @@ const I = { // 20x20 line icons
   'lay-side': '<rect x="2.5" y="3" width="15" height="14" rx="1.5"/><path d="M10 3v14M12.3 6.5h3M12.3 9h3M12.3 11.5h3"/>',
   rows: '<path d="M4 5h12M4 10h12M4 15h12"/>',
   squares: '<rect x="3.5" y="3.5" width="5" height="5" rx="1"/><rect x="11.5" y="3.5" width="5" height="5" rx="1"/><rect x="3.5" y="11.5" width="5" height="5" rx="1"/><rect x="11.5" y="11.5" width="5" height="5" rx="1"/>',
-  carbon: '<path fill="currentColor" stroke="none" d="M2.25 2h6v3h-6zM10.5 2h6v3h-6zM5 6.2h6v3h-6zM13.25 6.2h4.75v3h-4.75zM2 10.4h3.5v3h-3.5zM7.75 10.4h6v3h-6zM16 10.4h2v3h-2zM2.25 14.6h6v3h-6zM10.5 14.6h6v3h-6z"/>', // twill: blocks that step along a row at a time
-  sparkle: '<path d="M8 4.5 9.6 9.4 14.5 11 9.6 12.6 8 17.5 6.4 12.6 1.5 11 6.4 9.4zM15.5 2v5M13 4.5h5"/>',
   reset: '<path d="M4.5 10a5.5 5.5 0 1 0 1.8-4.1"/><path d="M4 3.5v3.4h3.4"/>',
   // an open hand
   hand: '<path d="M7.2 10.5V5.2a1.15 1.15 0 0 1 2.3 0V9.4m0-.4V3.9a1.15 1.15 0 0 1 2.3 0V9m0 .2V4.9a1.15 1.15 0 0 1 2.3 0v5m0-1.6a1.15 1.15 0 0 1 2.3 0v3.9c0 3-1.9 4.8-4.8 4.8h-.9c-1.9 0-3-.8-4.1-2.5l-2.2-3.4a1.15 1.15 0 0 1 1.9-1.3l.9 1.2"/>',
@@ -117,6 +117,7 @@ const TIPS = {
   mpair: ['Pair panels', '', 'Match the left and right twins, so Mirrored paints both.', 'maps'],
   mlink: ['Link edges', '', 'Join two edges that meet on the car, so paint carries across.', 'maps'],
   mplace: ['Place a part', '', 'Show where a loose part, such as a wing, sits on the car.', 'maps'],
+  mgroup: ['Group panels', '', 'Panels in a group are filled together, and show on the Parts tab as one part.', 'maps'],
 };
 // on the Spec tab the same tools set what shines, not what is painted
 const FINISH_LINES = {
@@ -134,7 +135,7 @@ const FINISH_TOOLS = [['', ['select', 'hand']], ['Draw', ['shape', 'pen']], ['Ad
 const NEEDS = 'Open a blank template first';
 const PANEL_TOOLS = ['piece', 'cargrad'];
 const PANEL_CONTROLS = '[data-act="separate"], [data-act="trim"], [data-act="trimClear"], #f-continues, #f-mirrorFlip, #f-mirrored';
-const MAP_TOOLS = [['', ['mpick', 'hand']], ['Match', ['mpair', 'mcentre', 'mlink']], ['Parts', ['mplace']]];
+const MAP_TOOLS = [['', ['mpick', 'hand']], ['Match', ['mpair', 'mcentre', 'mlink']], ['Parts', ['mplace', 'mgroup']]];
 // drawing a shape: text is a picture and there are no panels to fill, so those are put away
 const SHAPE_TOOLS = [['', ['select']], ['Draw', ['shape', 'pen', 'band', 'stamp']], ['Add', ['image']]];
 const PANELS = ['layers', 'props'];
@@ -402,7 +403,7 @@ export function initUI(app, actions, version) {
     $('modes').innerHTML = [['map', 'Map', bare ? NEEDS : 'Map: which panel is which, their twins and where they meet. Mirrored uses it'], ['paint', 'Paint', 'Paint: shapes, text and logos'], ['parts', 'Parts', bare ? NEEDS : app.doc.target === 'car' ? 'Parts: mirrors, door handles, name plate, pit box and pitboard' : 'Parts: the small parts with a colour of their own'], ['finish', 'Spec', 'Spec map: Gloss, Matte, Chrome']].filter(([id]) => (id !== 'finish' || app.doc.target === 'car')).map(([id, name, tip]) =>
       `<button data-mode="${id}"${tip ? ` title="${tip}"` : ''}${bare && (id === 'map' || id === 'parts') ? ' disabled' : ''} aria-pressed="${app.mode === id}">${name}</button>`).join('');
     const strip = app.workshop ? SHAPE_TOOLS : app.mode === 'map' ? MAP_TOOLS : app.mode === 'finish' ? FINISH_TOOLS : app.mode === 'parts' ? (app.board ? BOARD_TOOLS : PART_TOOLS) : TOOLS;
-    const attrs = (id) => `data-tool="${id}" aria-label="${TIPS[id][0]}"${bare && PANEL_TOOLS.includes(id) ? ' aria-disabled="true"' : ''} aria-pressed="${app.tool === id}"`;
+    const attrs = (id) => `data-tool="${id}" aria-label="${TIPS[id][0]}"${bare && PANEL_TOOLS.includes(id) ? ' aria-disabled="true"' : ''} aria-pressed="${id === (actions.groupEditing() && app.tool === 'mpick' ? 'mgroup' : app.tool)}"`;
     const pic = (id) => svg(id === 'shape' ? app.shapeKind : id);
     $('tools').innerHTML = strip.map(([name, ids]) => `<div class="tgrp"${name ? ` role="group" aria-label="${name}"` : ''}><div class="tpair">${ids.map((id) => `<button class="tool" ${attrs(id)}>${pic(id)}</button>`).join('')}</div>${name ? `<div class="gname" aria-hidden="true">${name}</div>` : ''}</div>`).join('<hr>');
     // The tool's own choices are the first card in the pane. Without the pane (hidden, or while a
@@ -693,8 +694,7 @@ export function initUI(app, actions, version) {
       return partColour(p, p.own ? paintOverHtml(p.layer) : '', `<div class="acts"><button class="btn" data-act="matchCar" title="${p.placed ? 'It shows what is painted at its spot on the car again' : 'It shows the base coat again'}"${p.own ? '' : ' disabled'}>Clear colour</button></div>`) +
         fold('f-finish', 'Finish', finishTiles(preset) + `<div class="acts"><button class="btn full" data-under aria-pressed="${under}" title="It has the finish of the paint it shows">Same as the paint under it</button></div>` +
           (under ? '' : finishSliders(f, preset)), under ? 'Same as the paint' : preset ? finishName(preset) : 'Custom') +
-        fold('f-sparkle', 'Sparkle', sparkleHtml(f, false), f.sparkle ? 'On' : 'Off') +
-        fold('f-carbon', 'Carbon', carbonHtml(f, false), f.carbon ? (f.carbon.weave ? 'Forged' : 'Twill') : 'Off');
+        shineCards(f, false, false);
     }
     const plate = isBoard(p) && onCar(p);
     const back = plate ? lrow('Shows', `<div class="seg">${[['colour', 'Colour', 'The plate is painted its colour'], ['livery', 'Livery', 'What is under the plate shows: your livery, or the pitboard'], ['clear', 'Clear', 'See-through glass on the car. Any layer over the plate still shows']]
@@ -808,7 +808,7 @@ export function initUI(app, actions, version) {
       slider('f-fontSize', 40, 400, l.fontSize || 160, 'Size');
   }
   // the folds left open stay open while the panel is redrawn, and next visit
-  const openFolds = new Set(['f-tool', 'f-colour', 'f-textc', 'f-patc', 'f-place', 'm-panel', 'm-show']);
+  const openFolds = new Set(['f-tool', 'f-colour', 'f-textc', 'f-patc', 'f-finish', 'f-place', 'm-panel', 'm-show']);
   try { const kept = JSON.parse(localStorage.getItem('next-cards')); if (Array.isArray(kept)) { openFolds.clear(); kept.forEach((id) => openFolds.add(id)); } } catch { /* the usual ones open */ }
   const openCard = (c) => { c.open = true; openFolds.add(c.id); }; // kept at once: its toggle event comes too late when the panel is drawn twice in a row
   const trimCount = (l) => (Array.isArray(l.clip) ? l.clip.length : 0);
@@ -822,22 +822,23 @@ export function initUI(app, actions, version) {
   // what has a finish of its own; everything else is gloss
   function finishesHtml() {
     const t = app.ftarget;
-    const rows = finishList(app.doc).map((f) => {
+    const row = (f) => {
       const key = f.kind === 'colour' ? f.colour : f.id;
       const on = t && [t, ...app.fmore].some((x) => x.kind === f.kind && (f.kind === 'colour' ? x.colour === f.colour : x.id === f.id));
       const layer = f.kind === 'colour' ? null : app.doc.layers.find((l) => l.id === f.id);
       const sw = f.kind === 'colour' ? `background:${esc(f.colour)}` : f.kind === 'area' ? 'background:var(--accent-soft);border-style:dashed' : swatch(layer);
-      // one that only adds carbon or sparkle to the paint under it: its name, and a sign for which
-      const only = f.under === true && readFinish(f.material, f.params);
-      const what = only ? esc(f.name) : f.kind === 'colour' ? finishLabel(f.material, f.params) : `${esc(f.name)} · ${finishLabel(f.material, f.params, f.under === true)}`;
+      // one that only adds carbon or sparkle to the paint under it says just that
+      const only = f.under === true && readFinish(f.material, f.params), full = finishLabel(f.material, f.params, f.under === true);
+      const what = only && only.carbon ? carbonName(only.carbon) + ' carbon' : only && only.sparkle ? 'Sparkle' : full;
       // already the default: nothing to put back
       const plain = f.material === 'gloss' && !f.params;
       const reset = plain || only ? '' : `<button class="eye" data-findef="${f.kind}:${esc(key)}" title="Back to Gloss, the default" aria-label="Reset this finish to Gloss">${svg('reset')}</button>`;
       // only what is in the shine alone: deleting a painted layer from here would take its paint too
       const del = f.kind === 'area' ? `<button class="rowx" data-del="${esc(key)}" title="Delete" aria-label="Delete ${esc(f.name)}">${svg('close')}</button>` : '';
-      return `<div class="row${on ? ' sel' : ''}" data-fin="${f.kind}:${esc(key)}"${only ? ` title="${finishLabel(f.material, f.params, true)}"` : ''}><span class="sw" style="${sw}"></span><span class="name">${what}</span>${only && (only.carbon || only.sparkle) ? `<span class="tags"><i>${svg(only.carbon ? 'carbon' : 'sparkle')}</i></span>` : ''}${del}${reset}</div>`;
-    });
-    return rows.join('');
+      return `<div class="row${on ? ' sel' : ''}" data-fin="${f.kind}:${esc(key)}" title="${full}"><span class="sw" style="${sw}"></span><span class="name">${f.kind === 'colour' ? esc(f.colour.toUpperCase()) : esc(f.name)}</span><span class="count">${what}</span>${del}${reset}</div>`;
+    };
+    const all = finishList(app.doc), part = (title, fs) => (fs.length ? `<div class="sub">${title}</div>` + fs.map(row).join('') : '');
+    return part('Colours', all.filter((f) => f.kind === 'colour')) + part('Layers', all.filter((f) => f.kind !== 'colour'));
   }
   // the colour the preview is shown in: the target's own, or neutral grey
   // for an area (it paints nothing) or a picture; a car gradient's colours, left to right
@@ -850,13 +851,10 @@ export function initUI(app, actions, version) {
     if (layer && layer.car) return carStops(layer.car.blocks);
     return (t.kind === 'layer' && layer && layerColour(layer)) || '#9aa0ab';
   }
-  // the preview and the finish's name, redrawn in place while a slider moves
-  function drawTile() {
-    const c = $('f-tile'), now = c && actions.finishNow();
-    if (!now) return;
-    try { renderTile(c, now.material, now.params, targetColour()); } catch { c.parentElement.hidden = true; }
-    const name = $('f-label');
-    if (name) name.textContent = finishLabel(now.material, now.params, (actions.finishLayer() || {}).under === true);
+  // the finish's name, kept right while a slider moves
+  function sayFinish() {
+    const name = $('f-label'), now = name && actions.finishNow();
+    if (now) name.textContent = finishLabel(now.material, now.params, (actions.finishLayer() || {}).under === true);
   }
   // each finish on its button, as the middle of a ball in the target's colour. Drawn one a
   // frame, and kept: the panel is built again on every change
@@ -891,6 +889,9 @@ export function initUI(app, actions, version) {
       (!f.carbon ? '' : `<div class="seg"><button data-weave="0" aria-pressed="${!f.carbon.weave}" title="Woven strands, stepping diagonally">Twill</button><button data-weave="1" aria-pressed="${!!f.carbon.weave}" title="Short chips pressed together, lying every way">Forged</button></div>` +
         slider('fn-c-size', ...CARBON_SIZE, f.carbon.size, 'Size', 'How wide a strand is, in pixels of the sheet', 0.5) + slider('fn-c-contrast', 0, 100, f.carbon.contrast, 'Contrast', 'How differently the strands shine') + slider('fn-c-show', 0, 100, f.carbon.show, 'Show in paint', why || 'Shades the weave into the paint too, so it shows in the shade. For bare carbon: near-black paint, and a little of this', 1, !!why) +
         (f.carbon.weave ? '' : `<label class="switch" title="On: the weave runs on from panel to panel over their linked edges. Off: each panel looks like a piece of its own.">Weave across panels<input id="fn-c-across" type="checkbox"${f.carbon.across ? ' checked' : ''}></label>`));
+  const carbonName = (c) => (c.weave ? 'Forged' : 'Twill');
+  // the two cards under Finish, on this tab and on Parts. The words: why one of their sliders does nothing here, or false
+  const shineCards = (f, noBright, noShow) => fold('f-sparkle', 'Sparkle', sparkleHtml(f, noBright), f.sparkle ? 'On' : 'Off') + fold('f-carbon', 'Carbon', carbonHtml(f, noShow), f.carbon ? carbonName(f.carbon) : 'Off');
   function finishHtml() {
     const t = app.ftarget, d = app.doc;
     if (!t) return '<div class="note">Click a colour or a layer on the sheet</div>';
@@ -915,16 +916,15 @@ export function initUI(app, actions, version) {
     const same = !others.length ? '' : field('Same as', `<select id="fn-same" title="Take the finish another colour or layer has, exactly">${opt('', 'Choose…', true)}${others.map((o) =>
       opt(`${o.kind}:${o.kind === 'colour' ? o.colour : o.id}`, `${o.kind === 'colour' ? o.colour.toUpperCase() : o.name} · ${finishLabel(o.material, o.params)}`, false)).join('')}</select>`);
     const pattern = lone && layer.pattern ? layer : null, onPanels = held.length > 0 && held.every((l) => l.pattern); // a pattern's place is the panels it is on
-    return (words ? textHtml(layer) + slider('f-outlineWidth', 0, 30, layer.outlineWidth || 0, 'Outline', 'Thickens the letters') + '<hr class="rule">' : '') +
-      '<div class="ftile"><canvas id="f-tile" width="330" height="330" aria-hidden="true"></canvas></div>' +
-      `<div class="ftarget"><span id="f-target">${label}</span><b id="f-label"></b></div>` + scope +
+    return (words ? fold('f-textc', 'Text', textHtml(layer) + slider('f-outlineWidth', 0, 30, layer.outlineWidth || 0, 'Outline', 'Thickens the letters'), esc(layer.font || '')) : '') +
+      (!pattern ? '' : fold('f-patc', 'Pattern', choosePanels(pattern) + patternKinds(pattern) + shineFade(pattern) + patternSliders(pattern), esc(patternKind(pattern.pattern.id).name))) +
+      fold('f-finish', 'Finish', `<div class="ftarget"><span id="f-target">${label}</span><b id="f-label"></b></div>` + scope +
       finishTiles(!under && preset) +
       (onPart ? `<div class="acts"><button class="btn full" data-under aria-pressed="${under}" title="The finish that is under it stays. Only the carbon or sparkle below is added">Same as the paint</button></div>` : '') +
       same +
-      (under ? '' : finishSliders(f, preset)) + sparkleHtml(f, noBright && NOT_PAINT) + carbonHtml(f, areas && !onPart && NOT_PAINT) +
-      (!pattern ? '' : '<hr class="rule"><div class="sub">Pattern</div>' + choosePanels(pattern) + patternKinds(pattern) + shineFade(pattern) + patternSliders(pattern)) +
+      (under ? '' : finishSliders(f, preset)), under ? 'Same as the paint' : preset ? finishName(preset) : 'Custom') + shineCards(f, noBright && NOT_PAINT, areas && !onPart && NOT_PAINT) +
       // where it shows on the car, at the bottom so the finishes stay put
-      (areas && layer && held.length === many ? '<hr class="rule"><div class="sub">Place</div>' + (onPanels ? panelEdge(held.find((x) => trimCount(x)) || layer) : onCarHtml(held, layer, lone && layer.type === 'image' ? partsBtn() : '')) : '');
+      (areas && layer && held.length === many ? fold('f-place', 'Place', (onPanels ? panelEdge(held.find((x) => trimCount(x)) || layer) : onCarHtml(held, layer, lone && layer.type === 'image' ? partsBtn() : '')), held.some((x) => x.mirrored) ? 'Mirrored' : '') : '');
   }
 
   // ---------- Map mode's two panels ----------
@@ -1096,7 +1096,10 @@ export function initUI(app, actions, version) {
   // what the settings below are about, for their heading
   function aboutWhat() {
     if (app.mode === 'map') { const r = pieces(app.doc.regionMap).find((x) => x.id === app.piece); return openPair().map((x) => x.name).join(' and ') || (r ? r.name : ''); }
-    if (app.mode === 'finish') return '';
+    if (app.mode === 'finish') {
+      const t = app.ftarget, l = t && t.kind !== 'colour' && app.doc.layers.find((x) => x.id === t.id);
+      return !t ? '' : app.fmore.length ? `${app.fmore.length + 1} picked` : t.kind === 'colour' ? t.colour.toUpperCase() : l ? l.name : '';
+    }
     if (app.sel === 'base') return 'Base coat';
     const part = actions.swatchAt(app.sel), many = actions.selectedLayers();
     if (part) return part.name;
@@ -1105,7 +1108,7 @@ export function initUI(app, actions, version) {
   function drawHeads() {
     const inMap = app.mode === 'map', inFinish = app.mode === 'finish', what = job() ? '' : aboutWhat();
     panels.layers.querySelector('h2').textContent = inMap ? (app.tool === 'mpair' ? 'Pairs' : 'Panels') : inFinish ? 'Spec map' : app.mode === 'parts' ? 'Parts' : 'Layers';
-    panels.props.querySelector('h2').innerHTML = (job() || (inFinish ? 'Finish' : 'Properties')) + (what ? `: <span>${esc(what)}</span>` : '');
+    panels.props.querySelector('h2').innerHTML = (job() || 'Properties') + (what ? `: <span>${esc(what)}</span>` : '');
   }
   let was = ''; // what the panel was about when it was last built
   const SCROLLS = ['.fonts', '.ptiles'];
@@ -1125,6 +1128,8 @@ export function initUI(app, actions, version) {
       const own = [$('m-panel'), $('m-edges')].filter(Boolean);
       if (!same && own.length && !own.some((c) => c.open)) openCard(own[0]);
       else if (!same && !own.length && $('m-file') && noMapYet(app.doc.regionMap)) openCard($('m-file'));
+    } else if (inFinish) { // its finish shows, whatever of the other tabs' cards is open
+      if (!same && $('f-finish') && !['f-finish', 'f-sparkle', 'f-carbon'].some((id) => $(id).open)) openCard($('f-finish'));
     } else if (!same && cards.length && !cards.some((c) => c.open)) openCard(cards[0]);
     if (!same) props.scrollTop = 0;
     const bar = panels.props.querySelector('.savedbar');
@@ -1138,7 +1143,7 @@ export function initUI(app, actions, version) {
     });
     if (hold && $('f-fontq')) { const b = $('f-fontq'); b.focus(); b.setSelectionRange(b.value.length, b.value.length); }
     greyPanelControls();
-    drawTile(); drawBalls(); drawPatterns();
+    sayFinish(); drawBalls(); drawPatterns();
     if (props.querySelector('.fonts')) for (const f of GOOGLE_FONTS) showFont(f);
     for (const f of app.doc.googleFonts || []) if (props.querySelector('.fonts')) showFont(f);
     const cur = panels.layers.querySelector('.row.sel');
@@ -1287,9 +1292,9 @@ export function initUI(app, actions, version) {
     const layer = app.doc.layers.find((x) => x.id === app.sel);
     // Finish mode's sliders: the finish's numbers; the preview follows in place
     const weave = /^fn-c-(size|contrast|show)$/.exec(t.id || '');
-    if (weave) { actions.setCarbon(weave[1], +t.value); drawTile(); return; }
+    if (weave) { actions.setCarbon(weave[1], +t.value); sayFinish(); return; }
     const fn = /^fn-(met|rough|clear|amount|size|strength|bright)$/.exec(t.id || '');
-    if (fn) { actions.tweakFinish(fn[1], +t.value); drawTile(); return; }
+    if (fn) { actions.tweakFinish(fn[1], +t.value); sayFinish(); return; }
     if (t.id === 'f-fade-to' || t.dataset.fstop !== undefined) {
       if (t.id === 'f-fade-to') actions.setFade('to', t.value); else actions.fadeColour(+t.dataset.fstop, { color: t.value });
       const h = panels.props.querySelector('.stop[aria-pressed="true"]');
@@ -1309,7 +1314,7 @@ export function initUI(app, actions, version) {
       actions.setProp((m[1] ? 'fx.' : '') + m[2], v);
       if (m[2] === 'text') { drawHeads(); const row = panels.layers.querySelector(`[data-layer="${CSS.escape(layer.id)}"] .name`); if (row) row.textContent = layer.name;
         const fin = panels.layers.querySelector(`[data-fin="${CSS.escape('area:' + layer.id)}"] .name`), of = $('f-target');
-        if (fin) fin.textContent = `${layer.name} · ${finishLabel(layer.material, layer.matParams)}`;
+        if (fin) fin.textContent = layer.name;
         if (of) of.textContent = layer.name; }
       return;
     }
@@ -2093,6 +2098,7 @@ export function initUI(app, actions, version) {
     if (t.dataset.pairrow) return actions.pairOpen(t.dataset.pairrow);
     if (t.dataset.tool === 'image') return actions.openLibrary(); // nothing to arm: it opens the library
     if (t.dataset.tool === 'cargrad') return actions.addCarGradient(); // nor here: it adds one and opens its window
+    if (t.dataset.tool === 'mgroup') return actions.groupStartNew(); // Select, with a group being picked
     if (t.dataset.tool) return actions.setTool(t.dataset.tool);
     if (t.dataset.pat) return actions.setPattern('id', t.dataset.pat);
     if (t.dataset.font) return actions.setFont(t.dataset.font);

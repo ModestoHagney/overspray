@@ -430,10 +430,8 @@ input[type="color"]:disabled { opacity: .45; cursor: default; }
 .ptiles img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 4px; background: #fff; }
 /* a finish: the middle of its ball, as a rounded picture */
 .sq { position: relative; width: 100%; aspect-ratio: 4 / 3; overflow: hidden; border: 1px solid var(--outline); border-radius: 9px; }
-.sq canvas, .ftile canvas { position: absolute; left: 50%; top: 50%; translate: -50% -50%; }
+.sq canvas { position: absolute; left: 50%; top: 50%; translate: -50% -50%; }
 .sq canvas { width: 125%; height: auto; }
-.ftile { position: relative; height: 96px; overflow: hidden; border: 1px solid var(--outline); border-radius: 9px; }
-.ftile canvas { width: 330px; height: 330px; }
 .ftarget { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .ftarget b { margin-left: auto; font-weight: 600; text-align: right; }
 .ftarget > span { display: flex; align-items: center; gap: 7px; color: var(--muted); }

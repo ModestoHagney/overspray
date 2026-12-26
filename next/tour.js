@@ -70,7 +70,7 @@ const TUTORIALS = {
     { at: () => shown($('f-colour'), $('c-pick'), q('[data-panel="props"]')), start: doThen(toPaint, pick('select'), () => { const base = q('.row[data-layer="base"]'); if (!app.sel && base) base.click(); }), text: '<b>Colour.</b> Click the square to pick a colour for what is selected, or type its code. The squares under it are colours already in this livery: click one to use it again.' },
     { skip: noSpec, at: () => q('[data-mode="finish"]'), text: '<b>Spec tab.</b> This is where colours and layers get their finish.', done: () => app.mode === 'finish' },
     { skip: noSpec, at: () => q('[data-panel="layers"]'), start: toMode('finish'), text: '<b>Spec map.</b> Click a colour on the sheet, or a layer, to pick it. This list shows everything that has a finish of its own; the rest is gloss.' },
-    { skip: noSpec, at: () => q('.finishes') || q('[data-panel="props"]'), start: doThen(toMode('finish'), () => { const base = q('[data-fin]'); if (!app.ftarget && base) base.click(); }), // nothing picked: the Base coat (first in the list), so the whole panel shows
+    { skip: noSpec, at: () => q('.finishes') || q('[data-panel="props"]'), start: doThen(toMode('finish'), () => { const base = q('[data-fin]'); if (!app.ftarget && base) base.click(); }, card('f-finish')), // nothing picked: the Base coat (first in the list), so the whole panel shows
       text: '<b>Finish.</b> Pick Gloss, Matte, Chrome and so on for what you picked (the Base coat, if nothing was). The sliders under it fine-tune it.' },
     { at: () => null, text: '<b>That is painting.</b> Hover any tool to see what it does; the line at the bottom says how to use the one you have.' },
   ],
@@ -89,6 +89,7 @@ const TUTORIALS = {
       { at: tool('mcentre'), start: toMap, text: '<b>Centreline.</b> For a panel that crosses the middle, like the bonnet or roof. Click two matching corners, one each side.' },
       { at: tool('mlink'), start: toMap, text: '<b>Link edges.</b> Where two panels meet on the car, so paint carries across. Click an edge, then the edge it meets on the other panel. Drag an end to fine-tune it, or a handle where two of its colours do not meet on the car.' },
       { at: tool('mplace'), start: toMap, text: '<b>Place a part.</b> For a small part drawn on its own, like a door handle. Click it, click where it sits on the car, drag the copy into position, then press Done. It then matches the paint there, or gets its own colour on the Parts tab.' },
+      { at: tool('mgroup'), start: toMap, text: '<b>Group panels.</b> For panels you paint as one, like a pair of mirrors. Click it, click the panels, give them a name, then press Done. They are filled together, and show on the Parts tab.' },
       { at: () => q('[data-mode="paint"]'), text: '<b>Paint tab.</b> Now see what the map does.', done: () => app.mode === 'paint' },
       { at: tool('piece'), start: () => { toPaint(); pick('select')(); layers = app.doc.layers.length; }, text: '<b>Fill panel (G).</b> Pick it, then click a panel that has a twin, so there is something to mirror.', done: () => app.doc.layers.length > layers },
       { at: () => shown(q('.switch:has(#f-mirrored)'), q('[data-panel="props"]')), start: toPaint, text: '<b>Mirrored (Ctrl+M).</b> Switch it on in Properties. The panel you filled gets painted on its twin too, or across the centreline.' },
