@@ -705,7 +705,7 @@ export function initUI(app, actions, version) {
       // two or more. It is a trim like any other, but named for what it does here.
       const several = app.doc.layers.filter((x) => x.car).length > 1, n = trimCount(l);
       return `<div class="acts"><button class="btn" data-act="openCarGradient" title="Its colours along the car, and which stretch of the car each panel is">Edit gradient…</button></div>` +
-        (!several && !n && !app.trimming ? '' : lrow('Panels', `<button class="btn" data-act="trim" aria-pressed="${!!app.trimming}" title="${app.trimming ? 'Click again when done' : 'Choose which panels this gradient paints'}">${app.trimming ? 'Done' : n ? n + ' chosen' : 'All'}</button>` + (n ? trimClear(l) : ''))) +
+        (!several && !n && !app.trimming ? '' : lrow(`<span class="says">${app.trimming ? 'Click panels on the sheet' : n ? `On ${n} panel${n > 1 ? 's' : ''}` : 'On all panels'}</span>`, `<button class="btn" data-act="trim" aria-pressed="${!!app.trimming}" title="${app.trimming ? 'Click again when done' : 'Choose which panels this gradient paints'}">${app.trimming ? 'Done' : n ? 'Change…' : 'Choose panels…'}</button>` + (n && !app.trimming ? trimClear(l) : ''))) +
         fold('f-look', 'Look', lookTail(l), pct(l));
     }
     const isText = l.type === 'text', isPic = isText || l.type === 'image';

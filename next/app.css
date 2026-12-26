@@ -321,6 +321,7 @@ body.mapperpage.reviewlist #menus { display: flex !important; }
 .lrow { display: flex; align-items: center; gap: 8px; min-height: var(--h); }
 .lrow > .lb { flex: 0 0 84px; color: var(--muted); }
 .lrow > .grow { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; }
+.lrow > .lb:has(.says) { flex: none; margin-right: 6px; } /* a state in words, not a name: as wide as it is */
 .lrow > .grow > .btn { flex: 1; padding: 0 6px; white-space: nowrap; }
 .grow { flex: 1; min-width: 0; }
 .panel :is(input[type="text"], input[type="number"], select, textarea), dialog :is(input[type="text"], select, textarea), .toolopts select, .cgwin input.hex {
