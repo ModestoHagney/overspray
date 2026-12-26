@@ -154,7 +154,7 @@ export async function getPaintsFolder({ requestIfNeeded = false } = {}) {
   return state === 'granted' ? dir : null;
 }
 
-// The backup folder (Car setup): where each livery is also kept as an .overspray file.
+// The backup folder (Preferences): where each livery is also kept as an .overspray file.
 export async function pickBackupFolder() {
   const dir = await window.showDirectoryPicker({ id: 'overspray-backup', mode: 'readwrite' });
   await kvSet('backupDir', dir);
@@ -163,7 +163,8 @@ export async function pickBackupFolder() {
 export const getBackupFolder = () => kvGet('backupDir').then((d) => d || null);
 export const dropBackupFolder = () => kvSet('backupDir', null);
 
-// The folder of car templates the review page opens maps on (?review): only ever read.
+// The folder of car templates: Open blank template… starts in it, and the review page (?review)
+// opens maps on what is in it. Only ever read.
 export async function pickTemplatesFolder() {
   const dir = await window.showDirectoryPicker({ id: 'overspray-templates' });
   await kvSet('templatesDir', dir);

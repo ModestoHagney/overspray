@@ -657,7 +657,7 @@ function claim(id) {
     return new Promise((r) => { drop(); letGo = r; res(true); }); // held until let go, or the tab closes
   }).catch(() => res(true)));
 }
-// Backup folder (Car setup, Chrome and Edge): every saved livery also kept there as its
+// Backup folder (Preferences, Chrome and Edge): every saved livery also kept there as its
 // .overspray file. Checked once a minute; only liveries saved since their last backup are
 // written (a whole livery can be tens of MB: not on every edit). The times live with the
 // projects, so the tabs share them and a new folder starts them over.
@@ -683,7 +683,7 @@ async function backup() {
     const dir = await persist.getBackupFolder();
     if (!dir) return;
     app.backupPaused = (await dir.queryPermission({ mode: 'readwrite' })) !== 'granted';
-    if (app.backupPaused) return; // after a reload the browser wants a click first: Car setup has it
+    if (app.backupPaused) return; // after a reload the browser wants a click first: Preferences has it
     const done = (await persist.loadSetting('backedUp').catch(() => null)) || {};
     for (const p of await persist.listProjects()) {
       if (done[p.id] && done[p.id] >= (p.updatedAt || 0)) continue;
@@ -1434,6 +1434,23 @@ async function reviewTemplate(name, files) {
 // presses of C, 1, 2 and 3 take turns: each sees the guide as the one before left it
 let guideQueue = Promise.resolve();
 const guideTurn = (f) => (guideQueue = guideQueue.then(f, f));
+const keepNumber = (v) => { app.custid = v.trim(); persist.saveSetting('custid', app.custid).catch(() => {}); };
+// the palettes in a file, [] when it has none
+async function palettesIn(file) {
+  try { return readPalettes(JSON.parse(await file.text()), file.name.replace(/(\.palette)?\.json$/i, '')); } catch { return []; } // not JSON
+}
+// a palette's fonts join the livery's → how many were new
+async function paletteFonts(p) {
+  const d = app.doc, f = p.fonts || { google: [], custom: [] };
+  let fonts = 0;
+  d.googleFonts = d.googleFonts || []; d.customFonts = d.customFonts || [];
+  for (const name of f.google) if (!d.googleFonts.includes(name)) { d.googleFonts.push(name); fonts++; }
+  for (const font of f.custom) {
+    if (d.customFonts.some(x => x.name === font.name)) continue;
+    try { await registerCustomFont(font.name, font.data); d.customFonts.push({ name: font.name, data: font.data }); fonts++; } catch { /* not a usable font: left out */ }
+  }
+  return fonts;
+}
 const actions = {
   undo, redo, fit,
   drawShape: startShape,
@@ -1445,7 +1462,7 @@ const actions = {
   async newLivery() {
     const had = app.projectId && app.doc.name;
     await setDoc(newDoc(), null);
-    if (had) ui.say(`${had} is kept in File › Open › Saved livery…`);
+    if (had) ui.say(`${had} is kept in File › Open › From this browser…`);
   },
 
   async open() {
@@ -1460,7 +1477,7 @@ const actions = {
       const lost = missingNote(app.doc);
       ui.say(`Opened ${app.doc.name}` + (lost ? ` · ${lost}` : ''), !!lost);
     } catch {
-      ui.say('Could not open that project', true);
+      ui.say('Could not open that livery', true);
     }
   },
 
@@ -1481,7 +1498,17 @@ const actions = {
     if (free !== name) ui.say(`The name ${name} is already taken, so this one is ${free}`);
   },
 
-  pickTemplate: () => $('file-template').click(),
+  // It starts in the templates folder, when one is set in Preferences; anywhere else can still be gone to
+  async pickTemplate() {
+    const dir = await persist.getTemplatesFolder().catch(() => null);
+    if (!dir || !window.showOpenFilePicker) { $('file-template').click(); return; }
+    let f;
+    try {
+      const [h] = await window.showOpenFilePicker({ startIn: dir, types: [{ description: 'Templates', accept: { 'image/vnd.adobe.photoshop': ['.psd'], 'image/x-xcf': ['.xcf'], 'image/*': ['.png', '.jpg', '.jpeg', '.webp'] } }] });
+      f = await h.getFile();
+    } catch (err) { if (err.name !== 'AbortError') $('file-template').click(); return; } // cancelled; or the folder has gone, so the plain way
+    actions.loadTemplateFile(f);
+  },
   tour: (name) => startTour(app, name, (on) => { app.show.pane = on; ui.refresh(); saveView(); }), // the pane is shown while it runs, then put back
   // where the cars' template files are: Trading Paints lists them all, free, no login
   getTemplate() { const tab = window.open('https://www.tradingpaints.com/cartemplates', '_blank'); if (tab) tab.opener = null; else ui.say('Allow pop-ups for this site, or open tradingpaints.com/cartemplates', true); },
@@ -1540,14 +1567,15 @@ const actions = {
   },
 
   async carSetup(hint) {
-    const { root, cars } = await actions.paintsFolder(true);
-    const near = matchCar(hint || app.doc.name, cars).ranked.filter(r => r.score >= 0.3).slice(0, 3).map(r => r.folder);
-    const res = await ui.carSetup({ custid: app.custid, target: app.doc.target, customNumber: app.doc.customNumber, folder: root ? root.name : null, cars, near, car: app.doc.car, backup: backupState });
+    const look = async () => {
+      const { root, cars } = await actions.paintsFolder(true), m = matchCar(hint || app.doc.name, cars);
+      return { folder: root ? root.name : null, cars, car: app.doc.car || m.car, near: m.ranked.filter(r => r.score >= 0.3).slice(0, 3).map(r => r.folder) };
+    };
+    const res = await ui.carSetup({ custid: app.custid, idOk: validCustid(app.custid), target: app.doc.target, customNumber: app.doc.customNumber, ...await look(), look });
     if (!res) return false;
     if (app.mapperPage && app.reviewKept && !reviewLiveBusy) await actions.reviewLiveOff(); // another car or number: this one's own paint goes back first
-    app.custid = res.custid.trim();
-    persist.saveSetting('custid', app.custid).catch(() => {});
-    if (cars.length) app.doc.car = res.car || null;
+    keepNumber(res.custid);
+    if (res.cars) app.doc.car = res.car || null;
     app.doc.target = res.target;
     leaveTab();
     app.doc.customNumber = res.customNumber;
@@ -1555,26 +1583,43 @@ const actions = {
     return validCustid(app.custid);
   },
 
-  async linkFolder() {
-    if (!persist.fsSupported()) { ui.say('Linking a folder needs Chrome or Edge', true); return false; }
+  // the person's own settings, not the livery's
+  async preferences() {
+    const [root, templates] = await Promise.all([persist.getPaintsFolder(), persist.getTemplatesFolder()].map(p => p.catch(() => null)));
+    app.templatesDir = templates ? templates.name : '';
+    const res = await ui.preferences({ custid: app.custid, folder: root ? root.name : null, templates: app.templatesDir, backup: backupState });
+    if (res.custid.trim() !== app.custid) {
+      if (app.mapperPage && app.reviewKept && !reviewLiveBusy) await actions.reviewLiveOff(); // under the old number: that paint goes back first
+      keepNumber(res.custid);
+    }
+    if (res.linked) await actions.findCar(); // it may ask which car, so once this window is out of the way
+  },
+
+  // → { name } of the folder linked, { error } when it is the wrong one, null when it was cancelled
+  async linkPaints() {
     try {
       if (app.mapperPage && app.reviewKept && !reviewLiveBusy) await actions.reviewLiveOff(); // while the folder it goes back to is still the linked one
       const h = await persist.pickPaintsFolder(isPaintsFolder);
-      if (!h) { ui.say('That is one car\'s folder. Link the paints folder itself: Documents › iRacing › paints.', true); return false; }
-      ui.say(`Linked ${h.name}`);
-      await actions.findCar();
-      return true;
+      return h ? { name: h.name } : { error: 'That is one car\'s folder. Link the paints folder itself: Documents › iRacing › paints.' };
     } catch (err) {
-      if (err && err.name !== 'AbortError') ui.say('Could not link that folder', true);
-      return false;
+      return err && err.name === 'AbortError' ? null : { error: 'Could not link that folder' };
     }
+  },
+  // Before anything goes to the sim: a number and a paints folder, both asked for in the one window
+  // while either is missing. → whether both are there
+  async simReady() {
+    const linked = () => persist.getPaintsFolder().catch(() => null);
+    if (validCustid(app.custid) && await linked()) return true;
+    if (!await actions.carSetup()) return false;
+    if (await linked()) return true;
+    ui.say('Link your iRacing paints folder first: File › Car setup…', true);
+    return false;
   },
 
   // quiet: false asks for the folder permission, so it must come from a click
   async saveIracing() {
     if (!persist.fsSupported()) { ui.say('Saving to iRacing needs Chrome or Edge. Use Export TGA instead.', true); return false; }
-    if (!validCustid(app.custid) && !await actions.carSetup()) return false;
-    if (!await persist.getPaintsFolder().catch(() => null) && !await actions.linkFolder()) return false;
+    if (!await actions.simReady()) return false;
     if (!await actions.findCar(null, true)) return false;
     const res = await saveToIracing(realShown(), app.custid); // Live sends the "on car" layers; a save never does
     // a helmet or suit shows in iRacing's Paint Shop, which reads the file again when its tab is changed
@@ -2051,7 +2096,7 @@ const actions = {
   },
   snapPlace: () => mapTools.snapPlace(),
   toggleMapShow(k) { app.mapShow[k] = !app.mapShow[k]; requestDraw(); ui.refresh(); },
-  // the guide on the car: C or View › In sim › Map puts it on with the parts last
+  // the guide on the car: C or View › Show in sim › Map puts it on with the parts last
   // ticked (all, if none were) or takes it off
   toggleGuide: () => guideTurn(async () => {
     if (!app.doc.regionMap) { ui.say(NEEDS_TEMPLATE, true); return; }
@@ -2371,8 +2416,7 @@ const actions = {
     reviewLiveBusy = true;
     try {
       if (!persist.fsSupported()) { ui.say('Live needs Chrome or Edge', true); return; }
-      if (!validCustid(app.custid) && !await actions.carSetup()) return;
-      if (!await persist.getPaintsFolder().catch(() => null) && !await actions.linkFolder()) return;
+      if (!await actions.simReady()) return;
       const { root, cars } = await actions.paintsFolder(true);
       if (!root || !cars.length) { ui.say('Allow Overspray to write to your iRacing paints folder, then click Live again', true); return; }
       let car = null;
@@ -3218,7 +3262,7 @@ const actions = {
     try { localStorage.setItem(NOTES_KEY, self.VERSION); } catch { /* asked again next visit */ }
   },
   // The whole library as one file: every picture, shape, set and palette, to
-  // keep somewhere safe or bring into another browser (File › Open › Library file)
+  // keep somewhere safe or bring into another browser (File › Import › Overspray library)
   async exportLibrary() {
     const bodies = {};
     for (const it of [...library.logos, ...library.sets]) bodies[it.id] = await libBody(it);
@@ -3262,7 +3306,7 @@ const actions = {
     try {
       const doc = await deserializeDoc(data);
       // the livery on screen is kept already (setDoc saves its last edit first)
-      const kept = app.projectId ? ` · The one before is in File › Open › Saved livery… as ${app.doc.name}` : '';
+      const kept = app.projectId ? ` · The one before is in File › Open › From this browser… as ${app.doc.name}` : '';
       // always a new project: opening a file never writes over one already here
       await setDoc(doc, freshId());
       await runSave();
@@ -3277,7 +3321,12 @@ const actions = {
   // A finished paint (a TGA from the iRacing folder, or a PNG/JPG) as a
   // picture layer stretched over the whole sheet, at the bottom so new layers
   // and the template lines go over it. Not kept in the library: it is big.
-  pickPaint: () => $('file-paint').click(),
+  // kind: 'layered' | 'flat', or either
+  pickPaint(kind) {
+    const layered = '.psd,.xcf', flat = '.tga,image/png,image/jpeg';
+    $('file-paint').accept = kind === 'layered' ? layered : kind === 'flat' ? flat : `${flat},${layered}`;
+    $('file-paint').click();
+  },
   async importPaint(file) {
     if (/\.(psd|xcf)$/i.test(file.name)) return actions.importPsd(file);
     ui.say('Reading paint…');
@@ -3632,7 +3681,7 @@ const actions = {
     const p = pick && library.palettes[pick.i];
     if (!pick) return;
     if (pick.act === 'save') return actions.liveryColours({ save: true });
-    if (pick.act === 'import') return $('file-palette').click();
+    if (pick.act === 'import') return actions.pickPalette();
     if (pick.act === 'use') return actions.usePaletteSet(p);
     if (pick.act === 'export') {
       download(new Blob([JSON.stringify({ overspray: 'palette', ...p }, null, 2)], { type: 'application/json' }), p.name.replace(/[^\w.-]+/g, '_') + '.palette.json');
@@ -3673,6 +3722,7 @@ const actions = {
     const saved = new Map(); // a colour as it was → its saved colour, as it is now
     res.colors.forEach((r, k) => {
       const was = rows[k];
+      if (was.from) { d.palette.push({ id: 'c' + newId(), ...r, from: was.from }); return; } // imported just now: nothing is in it yet. from: deleting that palette takes it out again
       let c = d.palette.find(x => x.id === was.id) || d.palette.find(x => x.color === was.color);
       if (!c) { c = { id: 'c' + newId() }; d.palette.push(c); }
       Object.assign(c, r);
@@ -3690,6 +3740,7 @@ const actions = {
     const b = saved.get(base);
     if (b) { d.baseColor = b.color; d.baseRef = b.id; }
     for (const r of d.finishRules || []) r.color = now(r.color);
+    if (res.palettes.length) { actions.keepPalettes(res.palettes); for (const p of res.palettes) await paletteFonts(p); }
     change({ now: true });
     if (!save) return;
     // its fonts go with it: those added by name, the built-in Google ones its
@@ -3710,20 +3761,20 @@ const actions = {
       if (c.name.trim().toLowerCase() === BASE_COAT.toLowerCase()) base = saved;
     }
     if (base) { d.baseColor = base.color; d.baseRef = base.id; }
-    let fonts = 0;
-    const f = p.fonts || { google: [], custom: [] };
-    d.googleFonts = d.googleFonts || []; d.customFonts = d.customFonts || [];
-    for (const name of f.google) if (!d.googleFonts.includes(name)) { d.googleFonts.push(name); fonts++; }
-    for (const font of f.custom) {
-      if (d.customFonts.some(x => x.name === font.name)) continue;
-      try { await registerCustomFont(font.name, font.data); d.customFonts.push({ name: font.name, data: font.data }); fonts++; } catch { /* not a usable font: left out */ }
-    }
+    const fonts = await paletteFonts(p);
     change({ now: true });
     ui.say((added ? `${added} colour${added > 1 ? 's' : ''} from "${p.name}" added` : `This livery already has every colour in "${p.name}"`) + (base ? ', base coat set' : '') + (fonts ? `, ${fonts} font${fonts > 1 ? 's' : ''} added` : ''));
   },
+  pickPalette: () => $('file-palette').click(),
+  // for Livery colours: one picked and read, nothing kept yet. → its palettes, or null when cancelled
+  readPaletteFile: () => new Promise((done) => {
+    const i = Object.assign(document.createElement('input'), { type: 'file', accept: $('file-palette').accept });
+    i.onchange = async () => done(i.files[0] ? await palettesIn(i.files[0]) : null);
+    i.oncancel = () => done(null);
+    i.click();
+  }),
   async loadPaletteFile(file) {
-    let list = [];
-    try { list = readPalettes(JSON.parse(await file.text()), file.name.replace(/(\.palette)?\.json$/i, '')); } catch { /* not JSON */ }
+    const list = await palettesIn(file);
     if (!list.length) { ui.say('No colours found in that file', true); return; }
     actions.keepPalettes(list);
     for (const p of list) await actions.usePaletteSet(p); // and straight onto this livery
@@ -3958,7 +4009,7 @@ $('file-map').addEventListener('change', (e) => {
   if (f) actions.loadMapFile(f);
 });
 $('btn-empty-template').addEventListener('click', actions.pickTemplate);
-$('btn-empty-paint').addEventListener('click', actions.pickPaint);
+$('btn-empty-paint').addEventListener('click', () => actions.pickPaint());
 $('btn-empty-livery').addEventListener('click', actions.pickLivery);
 $('btn-news').addEventListener('click', () => ui.whatsNew());
 $('btn-tour').addEventListener('click', () => actions.tour());
@@ -4099,7 +4150,7 @@ async function boot() {
   if (libStuck) ui.say("Your library could not be moved to its new layout, so changes to it are not saved this time. Reload to try again. If this keeps happening, the browser's storage may be full", true);
   if (busy) ui.say('Your last livery is open in another tab, so this tab starts a new one', true);
   else if (missingNote(app.doc)) ui.say(missingNote(app.doc), true);
-  else if ((await within(backupState.now()).catch(() => null))?.paused) ui.say('Backup folder paused: File › Car setup… › Allow starts it again', true);
+  else if ((await within(backupState.now()).catch(() => null))?.paused) ui.say('Backup folder paused: File › Preferences… › Allow starts it again', true);
   tools = initTools(app, {
     screenToDoc, docToScreen, change, requestDraw,
     select: actions.select, setTool: actions.setTool, toolChanged,

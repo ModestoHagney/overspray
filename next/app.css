@@ -231,7 +231,7 @@ body.mapperpage.reviewlist #menus { display: flex !important; }
 /* put away: a strip with the arrow and the cog, so the way back is where it was */
 .dock.hid { width: auto; padding: 8px 6px; }
 .hid .grip { display: none; }
-.hid .panebtns { flex-direction: column-reverse; gap: 6px; }
+.hid .panebtns { flex-direction: column-reverse; align-self: flex-start; gap: 6px; } /* flex-start: side by side, the pane is a row and would stretch them to its foot */
 .panebtns { display: flex; gap: 2px; flex: none; }
 .arrow.back svg { rotate: 180deg; }
 .grip { flex: none; height: 13px; cursor: ns-resize; touch-action: none; display: grid; place-items: center; }
@@ -500,6 +500,10 @@ dialog .dbody { padding: 4px 18px 14px; display: flex; flex-direction: column; g
 dialog .dbody label, dialog .dbody .drow { display: grid; grid-template-columns: 130px minmax(0, 1fr); align-items: center; gap: 10px; }
 dialog .dbody label > span, dialog .dbody .drow > span { color: var(--muted); }
 dialog .dbody .drow .pair b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+dialog .dbody .prefs { display: flex; flex-direction: column; gap: 10px; }
+dialog .dbody .prefs:empty { display: none; }
+dialog .dbody .note.bad { color: var(--bad); }
+dialog .dbody .accs { justify-content: flex-start; }
 dialog .dbody label.off { opacity: .45; } /* Car setup: not for a helmet or suit */
 dialog .dbody label.check { grid-template-columns: auto 1fr; }
 dialog .dbody label.check input { accent-color: var(--main); width: 17px; height: 17px; }

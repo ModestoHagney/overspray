@@ -53,7 +53,7 @@ class Wrong extends Error {} // said back to whoever ran the command
 // app.doc is the livery; env: { colour(i) → { hue, light }, changed(msg), settle(), undo(), save(), show(ids), find(ids), snap(id) → whether it fitted, state() }
 export function initMapCommands(app, env) {
   const map = () => {
-    if (!app.doc.regionMap || !app.doc.template) throw new Wrong("Open a car's blank template first (File › Template)");
+    if (!app.doc.regionMap || !app.doc.template) throw new Wrong("Open a car's blank template first (File › Open blank template…)");
     return app.doc.regionMap;
   };
   const panels = () => map().regions.filter((r) => !r.kind);
