@@ -62,8 +62,6 @@ const I = { // 20x20 line icons
   'lay-top': '<rect x="2.5" y="3" width="15" height="14" rx="1.5"/><path d="M2.5 10h15M5.5 5.8h7M5.5 7.6h7"/>',
   'lay-under': '<rect x="2.5" y="3" width="15" height="14" rx="1.5"/><path d="M2.5 10h15M5.5 12.8h7M5.5 14.6h7"/>',
   'lay-side': '<rect x="2.5" y="3" width="15" height="14" rx="1.5"/><path d="M10 3v14M12.3 6.5h3M12.3 9h3M12.3 11.5h3"/>',
-  rows: '<path d="M4 5h12M4 10h12M4 15h12"/>',
-  squares: '<rect x="3.5" y="3.5" width="5" height="5" rx="1"/><rect x="11.5" y="3.5" width="5" height="5" rx="1"/><rect x="3.5" y="11.5" width="5" height="5" rx="1"/><rect x="11.5" y="11.5" width="5" height="5" rx="1"/>',
   reset: '<path d="M4.5 10a5.5 5.5 0 1 0 1.8-4.1"/><path d="M4 3.5v3.4h3.4"/>',
   // an open hand
   hand: '<path d="M7.2 10.5V5.2a1.15 1.15 0 0 1 2.3 0V9.4m0-.4V3.9a1.15 1.15 0 0 1 2.3 0V9m0 .2V4.9a1.15 1.15 0 0 1 2.3 0v5m0-1.6a1.15 1.15 0 0 1 2.3 0v3.9c0 3-1.9 4.8-4.8 4.8h-.9c-1.9 0-3-.8-4.1-2.5l-2.2-3.4a1.15 1.15 0 0 1 1.9-1.3l.9 1.2"/>',
@@ -161,8 +159,6 @@ const slider = (id, min, max, v, label, title = '', step = 1, off = false) => {
 const curveSlider = (l) => { const f = l.flat || l.img, m = f ? mostBend(f.naturalWidth || f.width, f.naturalHeight || f.height) : 180; return slider('f-curve', -m, m, l.curve || 0, 'Curve', 'Or pull the blue dot under it on the sheet'); };
 const hexOf = (v) => (/^#?[0-9a-f]{6}$/i.test(String(v).trim()) ? '#' + String(v).trim().replace('#', '').toLowerCase() : null);
 
-// black or white words, whichever reads on a colour
-const inkOn = (hex) => { const n = parseInt(hex.slice(1), 16); return (n >> 16) * 0.3 + (n >> 8 & 255) * 0.59 + (n & 255) * 0.11 > 140 ? '#111111' : '#ffffff'; };
 // The bottom bar: the tool's own words (parts between ' · '), each with the mouse
 // button or the key it is about. What every tool can do comes after them (still:
 // not while a shape is drawn, where the sheet is held in place).
@@ -552,12 +548,10 @@ export function initUI(app, actions, version) {
     field('Blend', `<select id="f-blend" title="Multiply darkens what is under it, for a texture such as worn cardboard">${opt('', 'Normal', !l.blend)}${opt('multiply', 'Multiply', l.blend === 'multiply')}</select>`);
   // Repeat: the layer copied in a line, a grid, or scattered, from where it
   // is. `l`: the layer whose settings show (the first, when several are selected).
-  let repRows = false; // the copies' colours as rows
-  try { repRows = localStorage.getItem('next-repcol') === 'rows'; } catch { /* squares */ }
   function repeatHtml(l) {
     const r = l.repeat, way = r && r.way, grid = way === 'grid', scatter = way === 'scatter';
     const across = way === 'across' || grid, down = way === 'down' || grid;
-    const out = (attr, k, what) => `<button type="button" class="${repRows && what === 'colour' ? 'rowx' : 'mx'}" ${attr}="${k}" title="Take this ${what} out" aria-label="Take ${what} ${k + 2} out">${svg('close')}</button>`;
+    const out = (attr, k, what) => `<button type="button" class="mx" ${attr}="${k}" title="Take this ${what} out" aria-label="Take ${what} ${k + 2} out">${svg('close')}</button>`;
     const tile = (sh, k) => `<span class="mwrap"><span class="mtile" title="${esc(sh.kind === 'own' ? sh.name : SHAPES[sh.kind])}">${sh.kind === 'own' ? shapeSvg(sh) : svg(sh.kind)}</span>${out('data-repsdrop', k, 'shape')}</span>`;
     const several = r && (r.colors.length || r.shapes.length);
     // the layer's own colour and shape come first: changed or taken out like the others
@@ -579,14 +573,10 @@ export function initUI(app, actions, version) {
           (down ? slider('f-rep-gapY', -200, 400, r.gapY, grid ? 'Gap down' : 'Gap') : '') +
           slider('f-rep-angle', -180, 180, r.angle, 'Angle')) +
         // more colours, and for a shape more outlines: the copies take turns with the layer's own, or pick by their roll
-        // as squares in a line, or a row each with its code: the button beside the heading swaps them
-        (l.keepColour ? '' : `<div class="field"><span class="xval">Colours<button type="button" class="icon small" data-repcol title="${repRows ? 'Show them as squares' : 'Show them as rows, with their codes'}" aria-label="${repRows ? 'Show the colours as squares' : 'Show the colours as rows'}">${svg(repRows ? 'squares' : 'rows')}</button></span>` +
-          (repRows ? [[-1, ownColour], ...r.colors.map((c, k) => [k, c])].map(([k, c]) => { const id = k < 0 ? 'f-rep-cown' : `f-rep-c${k}`; return `<div class="fillrow" style="--c:${esc(c)};--ink:${inkOn(c)}"><input data-repc="${k}" id="${id}" type="color" value="${esc(c)}" title="${k < 0 ? "The layer's own colour. " : ''}Click to change it" aria-label="Copy colour ${k + 2}"><input class="hex" data-hexfor="${id}" type="text" value="${esc(c.toUpperCase())}" maxlength="7" spellcheck="false" aria-label="Copy colour ${k + 2}: its code">${r.colors.length ? out('data-repcdrop', k, 'colour') : ''}</div>`; }).join('') +
-            (r.colors.length < 6 ? '<button type="button" class="btn" data-act="addRepeatColour" title="Add a colour for the copies to take, along with the layer\'s own">Add a colour</button>' : '')
-          : '<span class="pair wrap">' +
+        (l.keepColour ? '' : `<div class="field"><span>Colours</span><span class="pair wrap">` +
           `<span class="mwrap"><input data-repc="-1" id="f-rep-cown" type="color" value="${esc(ownColour)}" title="The layer's own colour: click to change it" aria-label="The layer's own colour">${r.colors.length ? out('data-repcdrop', -1, 'colour') : ''}</span>` +
           r.colors.map((c, k) => `<span class="mwrap"><input data-repc="${k}" id="f-rep-c${k}" type="color" value="${esc(c)}" title="Click to change this colour" aria-label="Copy colour ${k + 2}">${out('data-repcdrop', k, 'colour')}</span>`).join('') +
-          (r.colors.length < 6 ? `<button type="button" class="addsq" data-act="addRepeatColour" title="Add a colour for the copies to take, along with the layer's own" aria-label="Add a colour for the copies">${svg('plus')}</button>` : '') + '</span>') + '</div>') +
+          (r.colors.length < 6 ? `<button type="button" class="addsq" data-act="addRepeatColour" title="Add a colour for the copies to take, along with the layer's own" aria-label="Add a colour for the copies">${svg('plus')}</button>` : '') + '</span></div>') +
         (l.type !== 'fill' ? '' :
           `<div class="field"><span>Shapes</span><span class="pair wrap"><span class="mwrap"><span class="mtile" title="The layer's own shape">${ownShape}</span>${r.shapes.length ? out('data-repsdrop', -1, 'shape') : ''}</span>${r.shapes.map(tile).join('')}` +
           (r.shapes.length < 6 ? `<span class="addsq" title="Add a shape for the copies to take, along with this one">${svg('plus')}<select id="f-rep-addshape" aria-label="Add a shape for the copies">${opt('', 'Add a shape…', true)}${motifOptions('', null)}</select></span>` : '') +
@@ -1167,9 +1157,8 @@ export function initUI(app, actions, version) {
       if (bar) bar.style.cssText = slVars(+t.value, +t.min, +t.max);
       for (const box of document.querySelectorAll(`.nbox[data-for="${t.id}"]`)) if (document.activeElement !== box) box.value = t.value; // not under a half-typed number
     } else if (t.type === 'color' && t.id) { // its code beside it
-      const box = document.querySelector(`[data-hexfor="${t.id}"]`), row = t.closest('.fillrow');
+      const box = document.querySelector(`[data-hexfor="${t.id}"]`);
       if (box && document.activeElement !== box) box.value = t.value.toUpperCase();
-      if (row) { row.style.setProperty('--c', t.value); row.style.setProperty('--ink', inkOn(t.value)); }
     }
   }, true);
   // What rebuilds a panel waits until the mouse button is up: a click that takes the
@@ -2102,11 +2091,6 @@ export function initUI(app, actions, version) {
     if (t.dataset.tool) return actions.setTool(t.dataset.tool);
     if (t.dataset.pat) return actions.setPattern('id', t.dataset.pat);
     if (t.dataset.font) return actions.setFont(t.dataset.font);
-    if (t.dataset.repcol !== undefined) { // the copies' colours: squares or rows
-      repRows = !repRows;
-      try { localStorage.setItem('next-repcol', repRows ? 'rows' : 'squares'); } catch { /* kept for this visit */ }
-      return refresh();
-    }
     if (t.dataset.pal) return actions.usePalette(t.dataset.pal);
     if (t.dataset.col) return actions.applyColour(t.dataset.col);
     if (t.dataset.kind) return actions.setShapeKind(t.dataset.kind);

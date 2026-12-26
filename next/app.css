@@ -102,7 +102,6 @@ body:is(.workshop, .reviewpage, .mapperpage) .right { margin-left: auto; } /* th
 .right .icon { width: var(--h); height: var(--h); border: 1px solid var(--outline); }
 .icon svg, .tool svg, .eye svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .icon svg { width: 18px; height: 18px; }
-.icon.small { width: 24px; height: 24px; } .icon.small svg { width: 16px; height: 16px; }
 /* Live: its dot and words say how it is doing */
 .pill { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 116px; min-height: var(--h); padding: 0 12px; border: 1px solid var(--outline); white-space: nowrap; }
 .pill:hover { background: var(--hover); }
@@ -413,13 +412,6 @@ input[type="color"]:disabled { opacity: .45; cursor: default; }
 .mx, .tilex { position: absolute; right: -7px; top: -7px; width: 17px; height: 17px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--outline); background: var(--panel); color: var(--text); }
 .mx svg, .tilex svg { width: 9px; height: 9px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
 .mx:hover, .tilex:hover { background: var(--text); color: var(--panel); }
-/* the same colours as rows, the colour itself behind each */
-.fillrow { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 4px; height: var(--h); padding: 0 4px; border: 1px solid var(--outline); border-radius: var(--r); background: var(--c); color: var(--ink); }
-.fillrow input[type="color"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
-.panel .fillrow input.hex { position: relative; flex: none; width: 84px; height: 26px; border-color: transparent; background: none; color: inherit; }
-.panel .fillrow input.hex:is(:hover, :focus) { border-color: currentColor; }
-.fillrow .rowx { position: relative; color: inherit; }
-.fillrow .rowx:hover { background: none; color: inherit; outline: 1px solid; }
 
 /* ---------- pictures to pick from ---------- */
 .ptiles, .finishes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
@@ -584,6 +576,8 @@ dialog .dbody .kitcol { display: flex; align-items: center; justify-content: spa
   .dock { --pane: 264px; }
   .hint { display: none; }
   .modes { margin-inline: 0; }
+  .panel .acts > .btn, .lrow > .grow > .btn { padding-inline: 3px; font-size: 12px; letter-spacing: -.01em; }
+  .lrow > .lb { flex-basis: 68px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
