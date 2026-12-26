@@ -100,7 +100,9 @@ body:is(.workshop, .reviewpage, .mapperpage) .right { margin-left: auto; } /* th
 .icon { width: 30px; height: 30px; display: grid; place-items: center; color: var(--muted); }
 .icon:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
 .right .icon { width: var(--h); height: var(--h); border: 1px solid var(--outline); }
-.icon svg, .tool svg, .eye svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+/* Tabler icons are drawn in a 24 box, our own shapes in a 20 one: --box keeps their lines the same */
+.tb { --box: 1.2; }
+.icon svg, .tool svg, .eye svg { fill: none; stroke: currentColor; stroke-width: calc(1.6px * var(--box, 1)); stroke-linecap: round; stroke-linejoin: round; }
 .icon svg { width: 18px; height: 18px; }
 /* Live: its dot and words say how it is doing */
 .pill { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 116px; min-height: var(--h); padding: 0 12px; border: 1px solid var(--outline); white-space: nowrap; }
@@ -204,14 +206,14 @@ body.mapperpage.reviewlist #menus { display: flex !important; }
 .toast button:hover { text-decoration: underline; text-decoration-thickness: 1px; }
 .badge { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; flex: none; color: var(--on-fill); background: var(--saved); font: 600 12px/1 var(--ui); }
 .badge.warn { background: var(--warning); }
-.badge svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.badge svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: calc(2.4px * var(--box, 1)); stroke-linecap: round; stroke-linejoin: round; }
 /* pointing at anything with something to say about it (see the tips in ui.js) */
 .tip { position: fixed; z-index: 90; max-width: 270px; padding: 5px 10px; background: var(--panel); color: var(--text); border: 1px solid var(--outline); border-radius: var(--r); box-shadow: 0 8px 26px var(--shade); font: 13px/1.4 var(--ui); white-space: pre-line; pointer-events: none; }
 .tip.rich { width: 250px; padding: 10px 12px; font-size: 14px; pointer-events: auto; white-space: normal; }
 .tip.rich b { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-weight: 600; }
 .tip.rich p { margin: 4px 0; color: var(--muted); }
 .tip .pic { display: grid; place-items: center; height: 64px; margin-bottom: 8px; border-radius: 5px; background: var(--page); }
-.tip .pic svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.tip .pic svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: calc(1.2px * var(--box, 1)); stroke-linecap: round; stroke-linejoin: round; }
 
 /* The pane beside the sheet: the list, a bar to drag, and the settings under it (or over it, or
    beside it: .lay-*). --split is the list's share of the height; --pane is one half's width. */
@@ -228,6 +230,15 @@ body.mapperpage.reviewlist #menus { display: flex !important; }
 .lay-side .grip { display: none; }
 .lay-side .panel[data-panel="props"] { border-right: 1px solid var(--track); }
 .lay-side.onleft .panel[data-panel="props"] { border-right: 0; border-left: 1px solid var(--track); }
+/* one half put away: a strip with its name and its arrow */
+.lay-side.half { width: calc(var(--pane) + 41px); }
+.lay-side.half .panel[data-panel] { flex: 1 1 0; }
+.lay-side.half .panel[data-panel].shut { flex: 0 0 41px; }
+.shut > :not(header) { display: none; }
+.shut > header { flex-direction: column-reverse; justify-content: flex-end; gap: 6px; padding: 8px 6px; }
+.shut .panebtns { flex-direction: column-reverse; gap: 6px; }
+.shut h2 { margin: 6px 0 0; writing-mode: vertical-rl; }
+.dock:has([data-panel="layers"].shut) .cog { top: 8px; right: 48px; } .dock.onleft:has([data-panel="layers"].shut) .cog { right: auto; left: 48px; }
 /* put away: a strip with the arrow and the cog, so the way back is where it was */
 .dock.hid { width: auto; padding: 8px 6px; }
 .hid .grip { display: none; }
@@ -241,7 +252,7 @@ body.mapperpage.reviewlist #menus { display: flex !important; }
 .lay-top .grip + .panel > header, .lay-under .panel[data-panel="layers"] > header { min-height: 30px; padding-top: 0; }
 .panel h2 { margin: 0 auto 0 0; min-width: 0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel h2 span { font-weight: 400; }
-.panebtns .icon { width: 28px; height: 28px; }
+.panel > header .icon { width: 28px; height: 28px; }
 .body { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 7px; padding: 4px 2px 12px 10px; overflow: auto; scrollbar-gutter: stable; }
 .panel[data-panel="layers"] > .body { gap: 0; padding: 0 0 6px 8px; }
 .body > * { flex-shrink: 0; } /* a long panel scrolls; its rows keep their height */
@@ -258,7 +269,7 @@ body.mapperpage.reviewlist #menus { display: flex !important; }
 .accs button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--text); }
 .lays { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .lays button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 7px 2px; border: 1px solid var(--track); font-size: 12px; line-height: 1.2; }
-.lays svg { width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 1; stroke-linejoin: round; }
+.lays svg { width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: calc(1px * var(--box, 1)); stroke-linejoin: round; }
 .lays button:hover { background: var(--hover); }
 .lays button[aria-pressed="true"] { background: var(--main); border-color: var(--main); color: var(--on-fill); }
 
@@ -284,20 +295,20 @@ body.mapperpage.reviewlist #menus { display: flex !important; }
 .body > [inert] { opacity: .55; } /* the list, while a job in Properties is not done */
 .row .tags { display: flex; gap: 5px; color: var(--muted); font-size: 13px; font-weight: 400; flex: none; }
 .row .tags i { font-style: normal; }
-.row .tags i svg { width: 16px; height: 16px; display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.row .tags i svg { width: 16px; height: 16px; display: block; fill: none; stroke: currentColor; stroke-width: calc(1.5px * var(--box, 1)); stroke-linecap: round; stroke-linejoin: round; }
 .row .tags.weak { padding: 0 5px; border-radius: 4px; background: var(--warning-bg); color: var(--fg); font-weight: 600; }
 /* the small buttons at a row's end: the same ✕ and eye everywhere, always there */
 .eye, .rowx { width: 24px; height: 24px; display: grid; place-items: center; color: var(--muted); border-radius: 6px; flex: none; }
 .eye:hover, .rowx:hover { background: var(--track); color: var(--fg); }
 .eye svg { width: 18px; height: 18px; }
-.rowx svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.rowx svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: calc(1.8px * var(--box, 1)); stroke-linecap: round; }
 .eye.off { position: relative; }
 .eye.off::after { content: ""; position: absolute; left: 4px; right: 4px; top: 50%; border-top: 1.5px solid currentColor; rotate: -40deg; }
 /* groups: the arrow sits in the gap on the left, and a line marks what is in one */
 .gut .row { padding-left: 32px; }
 .row .twist { position: absolute; left: 4px; width: 24px; height: 24px; display: grid; place-items: center; color: var(--muted); border-radius: 6px; }
 .row .twist:hover { background: var(--track); color: var(--fg); }
-.row .twist svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: rotate .12s; }
+.row .twist svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: calc(2.2px * var(--box, 1)); stroke-linecap: round; stroke-linejoin: round; transition: rotate .12s; }
 .row .twist[aria-expanded="true"] svg { rotate: 90deg; }
 .row.grouped:not(.ghead)::before { content: ""; position: absolute; left: 15px; top: 0; bottom: 0; width: 2px; background: var(--track); }
 .row .name.two { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; }
@@ -310,7 +321,7 @@ body.mapperpage.reviewlist #menus { display: flex !important; }
 .card > summary { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 8px; border-radius: 8px; font-weight: 600; cursor: pointer; list-style: none; user-select: none; }
 .card > summary::-webkit-details-marker { display: none; }
 .card > summary:hover { background: var(--hover); }
-.card > summary > svg { width: 19px; height: 19px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: rotate .12s; }
+.card > summary > svg { width: 19px; height: 19px; flex: none; fill: none; stroke: var(--muted); stroke-width: calc(1.5px * var(--box, 1)); stroke-linecap: round; stroke-linejoin: round; transition: rotate .12s; }
 .card[open] > summary > svg { rotate: 90deg; }
 .card > summary .st { display: flex; align-items: center; gap: 5px; margin-left: auto; max-width: 55%; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card[open] > summary .st { visibility: hidden; }
@@ -399,7 +410,7 @@ input[type="color"]:disabled { opacity: .45; cursor: default; }
 .stop[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--main); z-index: 1; }
 .addsq { border-radius: var(--r); width: var(--sw); height: var(--sw); flex: none; display: grid; place-items: center; border: 1px solid var(--outline); position: relative; }
 .addsq:hover { background: var(--hover); }
-.addsq svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.addsq svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: calc(1.8px * var(--box, 1)); stroke-linecap: round; }
 .addsq select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; } /* the browser's own list, laid unseen over the + */
 /* a repeat's colours and shapes: squares in a line, each with a ✕ at its corner */
 .pair { display: flex; gap: 6px; align-items: center; min-width: 0; }
@@ -407,10 +418,10 @@ input[type="color"]:disabled { opacity: .45; cursor: default; }
 .pair select { flex: 1; min-width: 0; }
 .mwrap { position: relative; display: inline-flex; flex: none; }
 .mtile { width: var(--sw); height: var(--sw); display: grid; place-items: center; border: 1px solid var(--outline); border-radius: var(--r); background: var(--panel); color: var(--fg); }
-.mtile svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.mtile svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: calc(1.6px * var(--box, 1)); stroke-linecap: round; stroke-linejoin: round; }
 .mtile svg path[fill="currentColor"] { stroke: none; }
 .mx, .tilex { position: absolute; right: -7px; top: -7px; width: 17px; height: 17px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--outline); background: var(--panel); color: var(--text); }
-.mx svg, .tilex svg { width: 9px; height: 9px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
+.mx svg, .tilex svg { width: 9px; height: 9px; fill: none; stroke: currentColor; stroke-width: calc(2.6px * var(--box, 1)); stroke-linecap: round; }
 .mx:hover, .tilex:hover { background: var(--text); color: var(--panel); }
 
 /* ---------- pictures to pick from ---------- */
@@ -499,6 +510,9 @@ dialog .dhead { display: flex; align-items: center; justify-content: space-betwe
 dialog .dbody { padding: 4px 18px 14px; display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow: auto; }
 dialog .dbody label, dialog .dbody .drow { display: grid; grid-template-columns: 130px minmax(0, 1fr); align-items: center; gap: 10px; }
 dialog .dbody label > span, dialog .dbody .drow > span { color: var(--muted); }
+dialog .dbody .drow .pair { justify-content: flex-end; } /* a folder's buttons line up at the right, its name at the left */
+dialog .dbody .drow .pair .btn { flex: none; }
+dialog .dbody .drow .pair :is(b, .note) { margin-right: auto; }
 dialog .dbody .drow .pair b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 dialog .dbody .prefs { display: flex; flex-direction: column; gap: 10px; }
 dialog .dbody .prefs:empty { display: none; }
@@ -630,7 +644,7 @@ dialog .dbody i.swatch { display: inline-block; width: 16px; height: 16px; margi
 .cg-edge.r { left: auto; right: -4px; }
 .cgwin header { cursor: move; touch-action: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 9px; }
 .cgwin header > b { font-weight: 600; }
-.cgwin :is(.icon, .addsq, .rowx) svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.cgwin :is(.icon, .addsq, .rowx) svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: calc(1.8px * var(--box, 1)); stroke-linecap: round; }
 .cg-step { flex: 1 1 150px; line-height: 1.25; color: var(--muted); font-size: 13px; }
 .cg-acts { display: flex; align-items: center; gap: 8px; }
 /* the bar and the groups' bars share these columns, so they line up */
@@ -665,7 +679,7 @@ dialog .dbody i.swatch { display: inline-block; width: 16px; height: 16px; margi
 .cg-lines:empty { display: none; }
 .cg-line { align-items: center; }
 .cg-line .icon { width: 16px; height: 16px; justify-self: center; }
-.cg-line .icon svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.cg-line .icon svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: calc(1.8px * var(--box, 1)); }
 .cg-track { position: relative; height: 14px; border: 1px solid var(--line); border-radius: 5px; background: var(--bar); cursor: pointer; }
 .cg-track:hover { border-color: var(--muted); }
 .cg-bar { position: absolute; top: 0; bottom: 0; min-width: 6px; border-radius: 4px; cursor: grab; background: color-mix(in srgb, var(--c) 28%, transparent); }

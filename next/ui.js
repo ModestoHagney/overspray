@@ -20,9 +20,7 @@ export const ACCENTS = [['slate', 'Slate blue'], ['red', 'Red'], ['orange', 'Ora
 
 const $ = (id) => document.getElementById(id);
 
-const I = { // 20x20 line icons
-  select: '<path d="M5 3v12l3.5-3 2.2 5 2-.9-2.2-5H15z"/>',
-  pen: '<path d="M4 15 7 5l9 2-3 9z"/><circle cx="4" cy="15" r="1.4"/><circle cx="7" cy="5" r="1.4"/><circle cx="16" cy="7" r="1.4"/><circle cx="13" cy="16" r="1.4"/>',
+const I = { // 20x20 line icons: the ready-made shapes
   ellipse: '<circle cx="10" cy="10" r="6.5"/>',
   rect: '<rect x="4" y="4.5" width="12" height="11" rx="1"/>',
   triangle: '<path d="M10 4 17 16H3z"/>',
@@ -32,41 +30,38 @@ const I = { // 20x20 line icons
   chevron: '<path d="M4 4h5l6 6-6 6H4l6-6z"/>',
   cross: '<path d="M8 3h4v5h5v4h-5v5H8v-5H3V8h5z"/>',
   round: '<rect x="3.5" y="4.5" width="13" height="11" rx="3.5"/>',
-  // a rubber stamp: handle, neck, pad
-  stamp: '<path d="M8 3.5h4v3.2l-1 3.3h4a1.5 1.5 0 0 1 1.5 1.5V13h-13v-1.5A1.5 1.5 0 0 1 5 10h4L8 6.7z"/><path d="M4 16.5h12"/>',
   edit: '<path d="M4 16h3l8-8-3-3-8 8z"/><path d="m11 6 3 3"/>',
-  band: '<path d="M3 13 13 3M7 17 17 7"/>',
-  text: '<path d="M4 5h12M10 5v11M8 16h4"/>',
-  image: '<rect x="3" y="4" width="14" height="12" rx="2"/><circle cx="7.5" cy="8.5" r="1.3"/><path d="m4 14 4-3.5 3 2.5 2-1.5 3 2.5"/>',
-  // a tipped paint can with a drip
-  piece: '<path d="M8.5 3.5 3.6 8.4a1.6 1.6 0 0 0 0 2.2l4.3 4.3a1.6 1.6 0 0 0 2.2 0l5.4-5.4z"/><path d="M6.2 5.8 9.6 2.4"/><path d="M4 9.6h10.6"/><path d="M16.6 12.6c.8 1.2 1.3 2 1.3 2.7a1.3 1.3 0 0 1-2.6 0c0-.7.5-1.5 1.3-2.7z"/>',
-  mcentre: '<path d="M10 2v3M10 8v4M10 15v3"/><path d="M4 6h3M13 6h3M4 14h3M13 14h3"/>',
-  // two panels either side of the car's middle
-  mpair: '<rect x="2.5" y="5" width="5.5" height="10" rx="1"/><rect x="12" y="5" width="5.5" height="10" rx="1"/><path d="M10 3v2M10 9v2M10 15v2"/>',
-  // two edges that meet: a link of chain
-  mlink: '<path d="M8.5 11.5a3 3 0 0 0 4.2 0l2.6-2.6a3 3 0 0 0-4.2-4.2l-.9.9"/><path d="M11.5 8.5a3 3 0 0 0-4.2 0l-2.6 2.6a3 3 0 0 0 4.2 4.2l.9-.9"/>',
-  // a loose piece and the spot it sits at
-  mplace: '<rect x="2.5" y="11" width="6" height="6" rx="1"/><path d="M11 3h6v6h-6z" stroke-dasharray="2 2"/><path d="m7 9 4.5-4.5M8.5 4.5h3v3"/>',
-  // panels held together
-  mgroup: '<path d="M2.5 6V2.5H6M14 2.5h3.5V6M17.5 14v3.5H14M6 17.5H2.5V14"/><rect x="5.5" y="5.5" width="4" height="9" rx="1"/><rect x="11.5" y="5.5" width="3" height="9" rx="1"/>',
-  // a bar of colour blocks: one fade over the whole car
-  // a toolbox: the car's own colours beyond the paint, such as the pit box's
-  cargrad: '<rect x="2.5" y="6" width="15" height="8" rx="1.5"/><path d="M6.5 6v8M9.5 6v8M11.5 6v8M12.8 6v8"/>',
-  eye: '<path d="M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5z"/><circle cx="10" cy="10" r="2.2"/>',
-  close: '<path d="m5 5 10 10M15 5 5 15"/>',
-  plus: '<path d="M10 4v12M4 10h12"/>',
-  chev: '<path d="m7.5 5 5 5-5 5"/>',
-  tick: '<path d="m4 10.5 4 4 8-9"/>',
-  cog: '<circle cx="10" cy="10" r="2.6"/><path d="M8.6 2.5h2.8l.4 2.1 1.4.8 2.1-.7 1.4 2.5-1.7 1.4v1.6l1.7 1.4-1.4 2.5-2.1-.7-1.4.8-.4 2.1H8.6l-.4-2.1-1.4-.8-2.1.7-1.4-2.5L5 10.8V9.2L3.3 7.8l1.4-2.5 2.1.7 1.4-.8z"/>',
-  // where the two halves of the pane sit, for its settings
-  'lay-top': '<rect x="2.5" y="3" width="15" height="14" rx="1.5"/><path d="M2.5 10h15M5.5 5.8h7M5.5 7.6h7"/>',
-  'lay-under': '<rect x="2.5" y="3" width="15" height="14" rx="1.5"/><path d="M2.5 10h15M5.5 12.8h7M5.5 14.6h7"/>',
-  'lay-side': '<rect x="2.5" y="3" width="15" height="14" rx="1.5"/><path d="M10 3v14M12.3 6.5h3M12.3 9h3M12.3 11.5h3"/>',
-  reset: '<path d="M4.5 10a5.5 5.5 0 1 0 1.8-4.1"/><path d="M4 3.5v3.4h3.4"/>',
-  // an open hand
-  hand: '<path d="M7.2 10.5V5.2a1.15 1.15 0 0 1 2.3 0V9.4m0-.4V3.9a1.15 1.15 0 0 1 2.3 0V9m0 .2V4.9a1.15 1.15 0 0 1 2.3 0v5m0-1.6a1.15 1.15 0 0 1 2.3 0v3.9c0 3-1.9 4.8-4.8 4.8h-.9c-1.9 0-3-.8-4.1-2.5l-2.2-3.4a1.15 1.15 0 0 1 1.9-1.3l.9 1.2"/>',
 };
-I.mpick = I.select;
+// everything else is from Tabler Icons (MIT, icons/TABLER-LICENSE.txt), drawn in a 24x24 box; the
+// name on each line is Tabler's own
+const TABLER = {
+  select: '<path d="M7.904 17.563a1.2 1.2 0 0 0 2.228 .308l2.09 -3.093l4.907 4.907a1.067 1.067 0 0 0 1.509 0l1.047 -1.047a1.067 1.067 0 0 0 0 -1.509l-4.907 -4.907l3.113 -2.09a1.2 1.2 0 0 0 -.309 -2.228l-13.582 -3.904l3.904 13.563"/>', // pointer
+  hand: '<path d="M8 13v-7.5a1.5 1.5 0 0 1 3 0v6.5"/><path d="M11 5.5v-2a1.5 1.5 0 1 1 3 0v8.5"/><path d="M14 5.5a1.5 1.5 0 0 1 3 0v6.5"/><path d="M17 7.5a1.5 1.5 0 0 1 3 0v8.5a6 6 0 0 1 -6 6h-2h.208a6 6 0 0 1 -5.012 -2.7a69.74 69.74 0 0 1 -.196 -.3c-.312 -.479 -1.407 -2.388 -3.286 -5.728a1.5 1.5 0 0 1 .536 -2.022a1.867 1.867 0 0 1 2.28 .28l1.47 1.47"/>', // hand-stop
+  shape: '<path d="M12 3l-4 7h8l-4 -7"/><path d="M14 17a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"/><path d="M4 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4"/>', // triangle-square-circle
+  pen: '<path d="M3 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M17 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M3 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M17 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M5 7l0 10"/><path d="M7 5l10 0"/><path d="M7 19l10 0"/><path d="M19 7l0 10"/>', // shape
+  band: '<g transform="rotate(-45 12 12) translate(12 12) scale(1.15) translate(-12 -12)"><path d="M4 10a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -4"/></g>', // crop-16-9, tilted
+  stamp: '<path d="M21 17.85h-18c0 -4.05 1.421 -4.05 3.79 -4.05c5.21 0 1.21 -4.59 1.21 -6.8a4 4 0 1 1 8 0c0 2.21 -4 6.8 1.21 6.8c2.369 0 3.79 0 3.79 4.05"/><path d="M5 21h14"/>', // rubber-stamp
+  text: '<path d="M4 20l3 0"/><path d="M14 20l7 0"/><path d="M6.9 15l6.9 0"/><path d="M10.2 6.3l5.8 13.7"/><path d="M5 20l6 -16l2 0l7 16"/>', // typography
+  image: '<path d="M7 5.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666"/><path d="M4.012 7.26a2.005 2.005 0 0 0 -1.012 1.737v10c0 1.1 .9 2 2 2h10c.75 0 1.158 -.385 1.5 -1"/><path d="M17 7h.01"/><path d="M7 13l3.644 -3.644a1.21 1.21 0 0 1 1.712 0l3.644 3.644"/><path d="M15 12l1.644 -1.644a1.21 1.21 0 0 1 1.712 0l2.644 2.644"/>', // library-photo
+  piece: '<path d="M5 16l1.465 1.638a2 2 0 1 1 -3.015 .099l1.55 -1.737"/><path d="M13.737 9.737c2.299 -2.3 3.23 -5.095 2.081 -6.245c-1.15 -1.15 -3.945 -.217 -6.244 2.082c-2.3 2.299 -3.231 5.095 -2.082 6.244c1.15 1.15 3.946 .218 6.245 -2.081"/><path d="M7.492 11.818c.362 .362 .768 .676 1.208 .934l6.895 4.047c1.078 .557 2.255 -.075 3.692 -1.512c1.437 -1.437 2.07 -2.614 1.512 -3.692c-.372 -.718 -1.72 -3.017 -4.047 -6.895a6.015 6.015 0 0 0 -.934 -1.208"/>', // bucket-droplet
+  cargrad: '<g fill="currentColor" stroke="none"><path d="M2 5a3 3 0 0 1 3 -3h6v20h-6a3 3 0 0 1 -3 -3v-14zm11 -3h6a3 3 0 0 1 3 3v14a3 3 0 0 1 -3 3h-6v-3.586l7.707 -7.707a1 1 0 0 0 -1.414 -1.414l-6.293 6.293v-2.172l7.207 -7.207a1 1 0 0 0 -1.414 -1.414l-5.793 5.793v-2.172l3.707 -3.707a1 1 0 0 0 -1.414 -1.414l-2.293 2.293v-3.586zm6.293 12.293l-5 5a1 1 0 0 0 1.414 1.414l5 -5a1 1 0 0 0 -1.414 -1.414z"/></g>', // square-half, filled
+  mgroup: '<path d="M7 5a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2l0 -10"/><path d="M17 17v2a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2h2"/>', // box-multiple
+  mcentre: '<path d="M12 4l0 16"/><path d="M8 8l-4 4l4 4"/><path d="M16 16l4 -4l-4 -4"/>', // separator-vertical
+  mpair: '<path d="M20 20h-2a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h2"/><path d="M4 20h2a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2"/><path d="M12 8v8"/>', // spacing-horizontal
+  mlink: '<path d="M9 15l6 -6"/><path d="M11 6l.463 -.536a5 5 0 0 1 7.071 7.072l-.534 .464"/><path d="M13 18l-.397 .534a5.068 5.068 0 0 1 -7.127 0a4.972 4.972 0 0 1 0 -7.071l.524 -.463"/>', // link
+  mplace: '<path d="M4 7h3a1 1 0 0 0 1 -1v-1a2 2 0 0 1 4 0v1a1 1 0 0 0 1 1h3a1 1 0 0 1 1 1v3a1 1 0 0 0 1 1h1a2 2 0 0 1 0 4h-1a1 1 0 0 0 -1 1v3a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-1a2 2 0 0 0 -4 0v1a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1h1a2 2 0 0 0 0 -4h-1a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1"/>', // puzzle
+  eye: '<path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"/><path d="M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6"/>', // eye
+  close: '<path d="M18 6l-12 12"/><path d="M6 6l12 12"/>', // x
+  plus: '<path d="M12 5l0 14"/><path d="M5 12l14 0"/>', // plus
+  chev: '<path d="M9 6l6 6l-6 6"/>', // chevron-right
+  tick: '<path d="M5 12l5 5l10 -10"/>', // check
+  cog: '<path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065"/><path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/>', // settings
+  reset: '<path d="M3.06 13a9 9 0 1 0 .49 -4.087"/><path d="M3 4.001v5h5"/><path d="M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/>', // restore
+  'lay-top': '<path d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12"/><path d="M4 9l16 0"/>', // layout-navbar
+  'lay-under': '<path d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12"/><path d="M4 15l16 0"/>', // layout-bottombar
+  'lay-side': '<path d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12"/><path d="M15 4l0 16"/>', // layout-sidebar-right
+};
+TABLER.mpick = TABLER.select;
 // an outline as SVG path data (a point marked `m` starts a separate piece)
 function pathData(pts, f = (v) => v) {
   let start = 0;
@@ -86,7 +81,7 @@ for (const kind of Object.keys(SHAPES)) {
   const pts = plainOf(kind) ? softened(plainOf(kind), x, y, w, h, 2.3) : solid ? hollowed(solid, x, y, w, h, 3) : boxOutline(kind, x, y, w, h);
   I[kind] = `<path d="${pathData(pts, f)}"/>`;
 }
-const svg = (name) => `<svg viewBox="0 0 20 20">${I[name]}</svg>`;
+const svg = (name) => TABLER[name] ? `<svg class="tb" viewBox="0 0 24 24">${TABLER[name]}</svg>` : `<svg viewBox="0 0 20 20">${I[name]}</svg>`;
 // a shape's own outline, drawn small: { pts, w, h } or a ready-made { shape, w, h }
 const shapeSvg = (it) => {
   const pad = Math.max(it.w, it.h) * 0.06, box = `${-pad} ${-pad} ${it.w + 2 * pad} ${it.h + 2 * pad}`;
@@ -194,8 +189,8 @@ export function initUI(app, actions, version) {
   // The pane beside the sheet: the list (Layers, and what the other tabs have in its place) and
   // the settings of what is picked, with a bar between them to share out the height. Its cog has
   // how it is laid out, kept in this browser. layout: top | under | side; split: the list's share
-  // of the height, null for the usual one.
-  const pane = { layout: 'top', side: 'right', open: 'several', saved: 'card', split: null };
+  // of the height, null for the usual one; shut: the half put away while they are side by side.
+  const pane = { layout: 'top', side: 'right', open: 'several', saved: 'card', split: null, shut: '' };
   try { Object.assign(pane, JSON.parse(localStorage.getItem('next-pane') || '{}')); } catch { /* as it comes */ }
   const keepPane = () => { try { localStorage.setItem('next-pane', JSON.stringify(pane)); } catch { /* kept for this visit */ } };
   const panels = {}, dock = $('dock');
@@ -212,23 +207,44 @@ export function initUI(app, actions, version) {
   const paneBtns = document.createElement('div');
   paneBtns.className = 'panebtns';
   paneBtns.innerHTML = `<button type="button" class="icon" data-cog aria-label="Layout of this pane" title="Layout" aria-expanded="false">${svg('cog')}</button><button type="button" class="icon arrow" data-act="show:pane">${svg('chev')}</button>`;
+  panels.props.querySelector('header').insertAdjacentHTML('beforeend', `<button type="button" class="icon arrow" data-act="half:props">${svg('chev')}</button>`);
   const cog = document.createElement('div');
   cog.className = 'cog';
   cog.hidden = true;
   dock.append(cog);
+  // Side by side, each half can be put away by itself. Properties comes back while a job runs in
+  // it, since its Done and Cancel are there, and a tutorial has both.
+  const aside = () => pane.layout === 'side' && !app.touring;
+  const paneOn = () => app.show.pane || (aside() && !!job());
+  const isShut = (half) => aside() && (half === 'props' ? pane.shut === 'props' && !job() : pane.shut === 'layers' || !app.show.pane);
+  function toggleHalf(half) {
+    const back = isShut(half);
+    if (!back && pane.shut && pane.shut !== half) return run('show:pane'); // the last one open: the whole pane goes, and comes back as it was
+    if (!back) pane.shut = half; else if (pane.shut === half) pane.shut = '';
+    keepPane();
+    if (back && !app.show.pane) return run('show:pane');
+    refresh();
+  }
   // everything about the pane that is not its contents: where things sit, and whether it is there
   function drawPane() {
-    const on = app.show.pane, first = pane.layout === 'under' ? panels.props : panels.layers;
-    dock.className = `dock lay-${pane.layout}${pane.side === 'left' ? ' onleft' : ''}${on ? '' : ' hid'}`;
+    const on = paneOn(), first = pane.layout === 'under' ? panels.props : panels.layers;
+    dock.className = `dock lay-${pane.layout}${pane.side === 'left' ? ' onleft' : ''}${on ? '' : ' hid'}${on && (isShut('layers') || isShut('props')) ? ' half' : ''}`;
     dock.closest('.app').classList.toggle('paneleft', pane.side === 'left');
     if (pane.split) dock.style.setProperty('--split', pane.split + '%'); else dock.style.removeProperty('--split');
-    for (const key of PANELS) panels[key].hidden = !on;
+    for (const key of PANELS) { panels[key].hidden = !on; panels[key].classList.toggle('shut', on && isShut(key)); }
     const home = on ? first.querySelector('header') : dock;
     if (paneBtns.parentElement !== home) home.append(paneBtns);
-    const arrow = paneBtns.querySelector('.arrow');
-    arrow.classList.toggle('back', (pane.side === 'left') === on);
-    if (arrow.dataset.said === undefined) arrow.title = `${on ? 'Hide' : 'Show'} the pane (Tab)`;
-    arrow.setAttribute('aria-label', on ? 'Hide the pane' : 'Show the pane');
+    const point = (arrow, open, what, key = '') => { // which way an arrow points, and what it says
+      arrow.classList.toggle('back', (pane.side === 'left') === open);
+      const says = `${open ? 'Hide' : 'Show'} ${what}`;
+      if (arrow.dataset.said === undefined) arrow.title = says + key;
+      arrow.setAttribute('aria-label', says);
+    };
+    const halves = on && aside(), arrow = paneBtns.querySelector('.arrow'), own = panels.props.querySelector('header > .arrow');
+    arrow.dataset.act = halves ? 'half:layers' : 'show:pane';
+    if (halves) point(arrow, !isShut('layers'), listName()); else point(arrow, on, 'the pane', ' (Tab)');
+    own.hidden = !halves || !!job();
+    point(own, !isShut('props'), 'Properties');
     paneBtns.querySelector('[data-cog]').setAttribute('aria-expanded', !cog.hidden);
     if (cog.hidden) return;
     const pick = (key, title, opts, now) => `<div class="field"><span>${title}</span><div class="seg">${opts.map(([v, name]) => `<button type="button" data-cfg="${key}" data-v="${v}" aria-pressed="${v === now}">${name}</button>`).join('')}</div></div>`;
@@ -400,11 +416,10 @@ export function initUI(app, actions, version) {
       `<button data-mode="${id}"${tip ? ` title="${tip}"` : ''}${bare && (id === 'map' || id === 'parts') ? ' disabled' : ''} aria-pressed="${app.mode === id}">${name}</button>`).join('');
     const strip = app.workshop ? SHAPE_TOOLS : app.mode === 'map' ? MAP_TOOLS : app.mode === 'finish' ? FINISH_TOOLS : app.mode === 'parts' ? (app.board ? BOARD_TOOLS : PART_TOOLS) : TOOLS;
     const attrs = (id) => `data-tool="${id}" aria-label="${TIPS[id][0]}"${bare && PANEL_TOOLS.includes(id) ? ' aria-disabled="true"' : ''} aria-pressed="${id === (actions.groupEditing() && app.tool === 'mpick' ? 'mgroup' : app.tool)}"`;
-    const pic = (id) => svg(id === 'shape' ? app.shapeKind : id);
-    $('tools').innerHTML = strip.map(([name, ids]) => `<div class="tgrp"${name ? ` role="group" aria-label="${name}"` : ''}><div class="tpair">${ids.map((id) => `<button class="tool" ${attrs(id)}>${pic(id)}</button>`).join('')}</div>${name ? `<div class="gname" aria-hidden="true">${name}</div>` : ''}</div>`).join('<hr>');
-    // The tool's own choices are the first card in the pane. Without the pane (hidden, or while a
-    // shape is drawn) they sit beside the strip.
-    const opts = $('toolopts'), own = app.workshop || !app.show.pane ? toolOpts() : '';
+    $('tools').innerHTML = strip.map(([name, ids]) => `<div class="tgrp"${name ? ` role="group" aria-label="${name}"` : ''}><div class="tpair">${ids.map((id) => `<button class="tool" ${attrs(id)}>${svg(id)}</button>`).join('')}</div>${name ? `<div class="gname" aria-hidden="true">${name}</div>` : ''}</div>`).join('<hr>');
+    // The tool's own choices are the first card in the pane. Without Properties (hidden, or while
+    // a shape is drawn) they sit beside the strip.
+    const opts = $('toolopts'), own = app.workshop || !paneOn() || isShut('props') ? toolOpts() : '';
     opts.hidden = !own;
     opts.innerHTML = own;
     const btn = $('tools').querySelector('.tool[aria-pressed="true"]');
@@ -1097,9 +1112,10 @@ export function initUI(app, actions, version) {
     if (part) return part.name;
     return many.length > 1 ? `${many.length} layers` : many.length ? many[0].name : '';
   }
+  const listName = () => (app.mode === 'map' ? (app.tool === 'mpair' ? 'Pairs' : 'Panels') : app.mode === 'finish' ? 'Spec map' : app.mode === 'parts' ? 'Parts' : 'Layers');
   function drawHeads() {
-    const inMap = app.mode === 'map', inFinish = app.mode === 'finish', what = job() ? '' : aboutWhat();
-    panels.layers.querySelector('h2').textContent = inMap ? (app.tool === 'mpair' ? 'Pairs' : 'Panels') : inFinish ? 'Spec map' : app.mode === 'parts' ? 'Parts' : 'Layers';
+    const what = job() || isShut('props') ? '' : aboutWhat();
+    panels.layers.querySelector('h2').textContent = listName();
     panels.props.querySelector('h2').innerHTML = (job() || 'Properties') + (what ? `: <span>${esc(what)}</span>` : '');
   }
   let was = ''; // what the panel was about when it was last built
@@ -2084,7 +2100,7 @@ export function initUI(app, actions, version) {
     return !list.length ? '' : '<div class="sub">Icons in this livery</div>' + list.map((c) =>
       `<div class="note">${esc(c.name)}: ${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.set)}</a>` : esc(c.set)}${c.author ? ' by ' + esc(c.author) : ''}${c.licence ? ', ' + esc(c.licence) : ''}</div>`).join('');
   };
-  const about = () => ask({ title: 'About', ok: 'Close', cancel: null, lightClose: true, body: `<div class="brandname">Overspray</div><div class="note">${esc(version)}</div><div class="note">Originally based on <a href="https://github.com/OblivionsPeak/clearcoat" target="_blank" rel="noopener">Clearcoat by OblivionsPeak</a></div><div class="note">Licence: <a href="https://github.com/ModestoHagney/overspray/blob/main/LICENSE" target="_blank" rel="noopener">AGPL-3.0</a></div>` + credits() });
+  const about = () => ask({ title: 'About', ok: 'Close', cancel: null, lightClose: true, body: `<div class="brandname">Overspray</div><div class="note">${esc(version)}</div><div class="note">Originally based on <a href="https://github.com/OblivionsPeak/clearcoat" target="_blank" rel="noopener">Clearcoat by OblivionsPeak</a></div><div class="note">Licence: <a href="https://github.com/ModestoHagney/overspray/blob/main/LICENSE" target="_blank" rel="noopener">AGPL-3.0</a></div><div class="note">Icons: <a href="https://tabler.io/icons" target="_blank" rel="noopener">Tabler Icons</a>, MIT</div>` + credits() });
 
   // the change notes (CHANGELOG.md, served with the app): ## version, ### New/Fixed, - item
   const GH_NOTES = 'https://github.com/ModestoHagney/overspray/blob/main/CHANGELOG.md';
@@ -2111,6 +2127,7 @@ export function initUI(app, actions, version) {
   const run = (act) => {
     if (!act) return;
     if (act.startsWith('show:')) { const k = act.slice(5); app.show[k] = !app.show[k]; actions.redraw(); actions.saveView(); return; } // a view choice: nothing in the livery changes
+    if (act.startsWith('half:')) return toggleHalf(act.slice(5));
     if (act.startsWith('theme:')) return actions.setTheme(act.slice(6));
     if (act.startsWith('accent:')) return actions.setAccent(act.slice(7));
     if (act.startsWith('pickPaint:')) return actions.pickPaint(act.slice(10));
