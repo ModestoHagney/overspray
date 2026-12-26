@@ -158,7 +158,8 @@ let stop = null;
 export function startTour(app, name = 'setup', showPane) {
   if (stop) stop();
   const steps = TUTORIALS[name](app), wasHidden = !app.show.pane;
-  if (wasHidden) showPane(true);
+  app.touring = true;
+  showPane(true);
   const dim = document.createElement('div'), spot = document.createElement('div'), bubble = document.createElement('div');
   dim.className = 'tour-dim';
   spot.className = 'tour-spot';
@@ -228,6 +229,6 @@ export function startTour(app, name = 'setup', showPane) {
   const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) { e.stopPropagation(); stop(); } };
   bubble.addEventListener('click', onClick);
   addEventListener('keydown', onKey, true);
-  stop = () => { clearInterval(tick); removeEventListener('keydown', onKey, true); dim.remove(); spot.remove(); bubble.remove(); if (wasHidden) showPane(false); stop = null; };
+  stop = () => { clearInterval(tick); removeEventListener('keydown', onKey, true); dim.remove(); spot.remove(); bubble.remove(); app.touring = false; showPane(!wasHidden); stop = null; };
   go(0);
 }

@@ -189,8 +189,8 @@ export function initUI(app, actions, version) {
   // The pane beside the sheet: the list (Layers, and what the other tabs have in its place) and
   // the settings of what is picked, with a bar between them to share out the height. Its cog has
   // how it is laid out, kept in this browser. layout: top | under | side; split: the list's share
-  // of the height, null for the usual one.
-  const pane = { layout: 'top', side: 'right', open: 'several', saved: 'card', split: null };
+  // of the height, null for the usual one; shut: the half put away while they are side by side.
+  const pane = { layout: 'top', side: 'right', open: 'several', saved: 'card', split: null, shut: '' };
   try { Object.assign(pane, JSON.parse(localStorage.getItem('next-pane') || '{}')); } catch { /* as it comes */ }
   const keepPane = () => { try { localStorage.setItem('next-pane', JSON.stringify(pane)); } catch { /* kept for this visit */ } };
   const panels = {}, dock = $('dock');
@@ -207,23 +207,44 @@ export function initUI(app, actions, version) {
   const paneBtns = document.createElement('div');
   paneBtns.className = 'panebtns';
   paneBtns.innerHTML = `<button type="button" class="icon" data-cog aria-label="Layout of this pane" title="Layout" aria-expanded="false">${svg('cog')}</button><button type="button" class="icon arrow" data-act="show:pane">${svg('chev')}</button>`;
+  panels.props.querySelector('header').insertAdjacentHTML('beforeend', `<button type="button" class="icon arrow" data-act="half:props">${svg('chev')}</button>`);
   const cog = document.createElement('div');
   cog.className = 'cog';
   cog.hidden = true;
   dock.append(cog);
+  // Side by side, each half can be put away by itself. Properties comes back while a job runs in
+  // it, since its Done and Cancel are there, and a tutorial has both.
+  const aside = () => pane.layout === 'side' && !app.touring;
+  const paneOn = () => app.show.pane || (aside() && !!job());
+  const isShut = (half) => aside() && (half === 'props' ? pane.shut === 'props' && !job() : pane.shut === 'layers' || !app.show.pane);
+  function toggleHalf(half) {
+    const back = isShut(half);
+    if (!back && pane.shut && pane.shut !== half) return run('show:pane'); // the last one open: the whole pane goes, and comes back as it was
+    if (!back) pane.shut = half; else if (pane.shut === half) pane.shut = '';
+    keepPane();
+    if (back && !app.show.pane) return run('show:pane');
+    refresh();
+  }
   // everything about the pane that is not its contents: where things sit, and whether it is there
   function drawPane() {
-    const on = app.show.pane, first = pane.layout === 'under' ? panels.props : panels.layers;
-    dock.className = `dock lay-${pane.layout}${pane.side === 'left' ? ' onleft' : ''}${on ? '' : ' hid'}`;
+    const on = paneOn(), first = pane.layout === 'under' ? panels.props : panels.layers;
+    dock.className = `dock lay-${pane.layout}${pane.side === 'left' ? ' onleft' : ''}${on ? '' : ' hid'}${on && (isShut('layers') || isShut('props')) ? ' half' : ''}`;
     dock.closest('.app').classList.toggle('paneleft', pane.side === 'left');
     if (pane.split) dock.style.setProperty('--split', pane.split + '%'); else dock.style.removeProperty('--split');
-    for (const key of PANELS) panels[key].hidden = !on;
+    for (const key of PANELS) { panels[key].hidden = !on; panels[key].classList.toggle('shut', on && isShut(key)); }
     const home = on ? first.querySelector('header') : dock;
     if (paneBtns.parentElement !== home) home.append(paneBtns);
-    const arrow = paneBtns.querySelector('.arrow');
-    arrow.classList.toggle('back', (pane.side === 'left') === on);
-    if (arrow.dataset.said === undefined) arrow.title = `${on ? 'Hide' : 'Show'} the pane (Tab)`;
-    arrow.setAttribute('aria-label', on ? 'Hide the pane' : 'Show the pane');
+    const point = (arrow, open, what, key = '') => { // which way an arrow points, and what it says
+      arrow.classList.toggle('back', (pane.side === 'left') === open);
+      const says = `${open ? 'Hide' : 'Show'} ${what}`;
+      if (arrow.dataset.said === undefined) arrow.title = says + key;
+      arrow.setAttribute('aria-label', says);
+    };
+    const halves = on && aside(), arrow = paneBtns.querySelector('.arrow'), own = panels.props.querySelector('header > .arrow');
+    arrow.dataset.act = halves ? 'half:layers' : 'show:pane';
+    if (halves) point(arrow, !isShut('layers'), listName()); else point(arrow, on, 'the pane', ' (Tab)');
+    own.hidden = !halves || !!job();
+    point(own, !isShut('props'), 'Properties');
     paneBtns.querySelector('[data-cog]').setAttribute('aria-expanded', !cog.hidden);
     if (cog.hidden) return;
     const pick = (key, title, opts, now) => `<div class="field"><span>${title}</span><div class="seg">${opts.map(([v, name]) => `<button type="button" data-cfg="${key}" data-v="${v}" aria-pressed="${v === now}">${name}</button>`).join('')}</div></div>`;
@@ -396,9 +417,9 @@ export function initUI(app, actions, version) {
     const strip = app.workshop ? SHAPE_TOOLS : app.mode === 'map' ? MAP_TOOLS : app.mode === 'finish' ? FINISH_TOOLS : app.mode === 'parts' ? (app.board ? BOARD_TOOLS : PART_TOOLS) : TOOLS;
     const attrs = (id) => `data-tool="${id}" aria-label="${TIPS[id][0]}"${bare && PANEL_TOOLS.includes(id) ? ' aria-disabled="true"' : ''} aria-pressed="${id === (actions.groupEditing() && app.tool === 'mpick' ? 'mgroup' : app.tool)}"`;
     $('tools').innerHTML = strip.map(([name, ids]) => `<div class="tgrp"${name ? ` role="group" aria-label="${name}"` : ''}><div class="tpair">${ids.map((id) => `<button class="tool" ${attrs(id)}>${svg(id)}</button>`).join('')}</div>${name ? `<div class="gname" aria-hidden="true">${name}</div>` : ''}</div>`).join('<hr>');
-    // The tool's own choices are the first card in the pane. Without the pane (hidden, or while a
-    // shape is drawn) they sit beside the strip.
-    const opts = $('toolopts'), own = app.workshop || !app.show.pane ? toolOpts() : '';
+    // The tool's own choices are the first card in the pane. Without Properties (hidden, or while
+    // a shape is drawn) they sit beside the strip.
+    const opts = $('toolopts'), own = app.workshop || !paneOn() || isShut('props') ? toolOpts() : '';
     opts.hidden = !own;
     opts.innerHTML = own;
     const btn = $('tools').querySelector('.tool[aria-pressed="true"]');
@@ -1091,9 +1112,10 @@ export function initUI(app, actions, version) {
     if (part) return part.name;
     return many.length > 1 ? `${many.length} layers` : many.length ? many[0].name : '';
   }
+  const listName = () => (app.mode === 'map' ? (app.tool === 'mpair' ? 'Pairs' : 'Panels') : app.mode === 'finish' ? 'Spec map' : app.mode === 'parts' ? 'Parts' : 'Layers');
   function drawHeads() {
-    const inMap = app.mode === 'map', inFinish = app.mode === 'finish', what = job() ? '' : aboutWhat();
-    panels.layers.querySelector('h2').textContent = inMap ? (app.tool === 'mpair' ? 'Pairs' : 'Panels') : inFinish ? 'Spec map' : app.mode === 'parts' ? 'Parts' : 'Layers';
+    const what = job() || isShut('props') ? '' : aboutWhat();
+    panels.layers.querySelector('h2').textContent = listName();
     panels.props.querySelector('h2').innerHTML = (job() || 'Properties') + (what ? `: <span>${esc(what)}</span>` : '');
   }
   let was = ''; // what the panel was about when it was last built
@@ -2105,6 +2127,7 @@ export function initUI(app, actions, version) {
   const run = (act) => {
     if (!act) return;
     if (act.startsWith('show:')) { const k = act.slice(5); app.show[k] = !app.show[k]; actions.redraw(); actions.saveView(); return; } // a view choice: nothing in the livery changes
+    if (act.startsWith('half:')) return toggleHalf(act.slice(5));
     if (act.startsWith('theme:')) return actions.setTheme(act.slice(6));
     if (act.startsWith('accent:')) return actions.setAccent(act.slice(7));
     if (act.startsWith('pickPaint:')) return actions.pickPaint(act.slice(10));
