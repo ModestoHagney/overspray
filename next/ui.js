@@ -2,7 +2,7 @@
 // the panel cards, dialogs, the right-click menu and the toast. It reads the
 // app state and calls back into `actions`; it holds no livery state itself.
 
-import { pieces, hue, pairList, partName, PAIR_COLOURS } from './map.js';
+import { pieces, hue, linkColours, pairList, partName, PAIR_COLOURS } from './map.js';
 import { SHAPES, PLAIN_SHAPES, roundedOf, plainOf, hollowOf, hollowed, softened, boxOutline, aspect, hasInner } from '../js/shapes.js';
 import { PATTERNS, PATTERN_LIMITS, patternKind, patternPicture } from '../js/patterns.js';
 import { PARTS, isBoard, onCar, theBoard, boardOf } from '../js/pieces.js';
@@ -504,9 +504,17 @@ export function initUI(app, actions, version) {
       aimHtml(l));
   }
   // A pattern layer's Properties, and what shows while its panels are being
-  // picked. l: null until the first panel is. The Finish panel has the same
-  // parts for a pattern that is only in the shine.
-  const pickingHtml = () => '<div class="note">Click panels to put the pattern on. Click one again to take it off.</div><div class="acts"><button class="btn" data-act="allPanels" title="Every panel with a linked edge">All panels</button><button class="btn main" data-act="endPicking" title="Esc does the same">Done</button></div>';
+  // picked: that is a job (see job()), so nothing else is there until it is done.
+  const pickingHtml = () => {
+    const l = app.doc.layers.find((x) => x.id === app.picking.layer && x.pattern);
+    return '<div class="note">Click panels to put the pattern on. Click one again to take it off.</div>' + howMany(l ? l.pattern.panels.length : 0) +
+      '<div class="acts"><button class="btn" data-act="allPanels" title="Every panel with a linked edge">All panels</button></div>' + jobBtns('cancelPicking', 'endPicking', 'Its panels go back to what they were (Esc)');
+  };
+  // A job with steps takes over Properties until it is done, and the list above waits: choosing a pattern's
+  // panels, making or changing a group, placing a part. → what it is called, or ''
+  const job = () => (app.picking ? 'Choose panels' : app.mode !== 'map' ? '' : actions.groupEditing() ? (actions.groupEditing().was ? 'Change group' : 'New group') : app.tool === 'mplace' ? 'Place a part' : '');
+  const howMany = (n) => `<b>${n ? `${n} panel${n > 1 ? 's' : ''} picked` : 'No panels picked yet'}</b>`;
+  const jobBtns = (cancel, done, tip) => `<div class="acts"><button class="btn" data-act="${cancel}" title="${tip}">Cancel</button><button class="btn main" data-act="${done}" title="Enter does the same">Done</button></div>`;
   const choosePanels = (l) => `<div class="acts"><button class="btn full" data-act="choosePanels" title="Click panels on the sheet to add them or take them out"${l.locked ? ' disabled' : ''}>Choose panels · ${l.pattern.panels.length}</button></div>`;
   // every pattern as a small picture; the pictures are drawn once, as they are first wanted
   const patPics = new Map();
@@ -534,9 +542,7 @@ export function initUI(app, actions, version) {
   const shineFade = (l) => `<label class="switch" title="This finish wears off into the one under it">Fade out<input id="f-fade" type="checkbox"${l.fillType !== 'solid' ? ' checked' : ''}></label>` +
     (l.fillType === 'solid' ? '' : fadeWay(l) + aimHtml(l));
   function patternHtml(l) {
-    if (!l) return pickingHtml() + colourCard(null); // its layer comes with the first panel
-    return (app.picking ? pickingHtml() : '') +
-      fold('f-patc', 'Pattern', (app.picking ? '' : choosePanels(l)) + patternKinds(l) + patternSliders(l), esc(patternKind(l.pattern.id).name)) +
+    return fold('f-patc', 'Pattern', choosePanels(l) + patternKinds(l) + patternSliders(l), esc(patternKind(l.pattern.id).name)) +
       colourCard(l) + fold('f-place', 'Place', panelEdge(l)) + fold('f-look', 'Look', lookTail(l), pct(l));
   }
   // what every kind of layer has: how strong it is, and how it is laid over what is under it
@@ -729,7 +735,7 @@ export function initUI(app, actions, version) {
         (app.mode === 'parts' ? '' : repeatHtml(many.find((x) => x.repeat) || many[0]));
     }
     const l = app.doc.layers.find((x) => x.id === app.sel);
-    if (app.picking || (l && l.pattern)) return patternHtml(l && l.pattern ? l : null);
+    if (l && l.pattern) return patternHtml(l);
     if (!l) return PAINTERS.includes(app.tool) ? colourCard(null) : '<div class="note">Click a layer, or something on the car, to change it.</div>';
     if (l.car) { // one fade over the whole car: its colours and car lines are set in its own window
       // Every car gradient on the car shares its groups of panels: which one paints which only matters with
@@ -802,8 +808,9 @@ export function initUI(app, actions, version) {
       slider('f-fontSize', 40, 400, l.fontSize || 160, 'Size');
   }
   // the folds left open stay open while the panel is redrawn, and next visit
-  const openFolds = new Set(['f-tool', 'f-colour', 'f-textc', 'f-patc', 'f-place']);
+  const openFolds = new Set(['f-tool', 'f-colour', 'f-textc', 'f-patc', 'f-place', 'm-panel', 'm-show']);
   try { const kept = JSON.parse(localStorage.getItem('next-cards')); if (Array.isArray(kept)) { openFolds.clear(); kept.forEach((id) => openFolds.add(id)); } } catch { /* the usual ones open */ }
+  const openCard = (c) => { c.open = true; openFolds.add(c.id); }; // kept at once: its toggle event comes too late when the panel is drawn twice in a row
   const trimCount = (l) => (Array.isArray(l.clip) ? l.clip.length : 0);
   // Trim keeps its name: lit while panels are being picked, with how many it is trimmed to
   function trimButtons(l) {
@@ -886,7 +893,7 @@ export function initUI(app, actions, version) {
         (f.carbon.weave ? '' : `<label class="switch" title="On: the weave runs on from panel to panel over their linked edges. Off: each panel looks like a piece of its own.">Weave across panels<input id="fn-c-across" type="checkbox"${f.carbon.across ? ' checked' : ''}></label>`));
   function finishHtml() {
     const t = app.ftarget, d = app.doc;
-    if (!t) return app.picking ? pickingHtml() : '<div class="note">Click a colour or a layer on the sheet</div>';
+    if (!t) return '<div class="note">Click a colour or a layer on the sheet</div>';
     const layer = t.kind === 'colour' ? null : d.layers.find((l) => l.id === t.id);
     const now = actions.finishNow() || { material: 'gloss', params: null };
     const f = readFinish(now.material, now.params), preset = presetOf(f);
@@ -908,16 +915,16 @@ export function initUI(app, actions, version) {
     const same = !others.length ? '' : field('Same as', `<select id="fn-same" title="Take the finish another colour or layer has, exactly">${opt('', 'Choose…', true)}${others.map((o) =>
       opt(`${o.kind}:${o.kind === 'colour' ? o.colour : o.id}`, `${o.kind === 'colour' ? o.colour.toUpperCase() : o.name} · ${finishLabel(o.material, o.params)}`, false)).join('')}</select>`);
     const pattern = lone && layer.pattern ? layer : null, onPanels = held.length > 0 && held.every((l) => l.pattern); // a pattern's place is the panels it is on
-    return (app.picking ? pickingHtml() + '<hr class="rule">' : '') + (words ? textHtml(layer) + slider('f-outlineWidth', 0, 30, layer.outlineWidth || 0, 'Outline', 'Thickens the letters') + '<hr class="rule">' : '') +
+    return (words ? textHtml(layer) + slider('f-outlineWidth', 0, 30, layer.outlineWidth || 0, 'Outline', 'Thickens the letters') + '<hr class="rule">' : '') +
       '<div class="ftile"><canvas id="f-tile" width="330" height="330" aria-hidden="true"></canvas></div>' +
       `<div class="ftarget"><span id="f-target">${label}</span><b id="f-label"></b></div>` + scope +
       finishTiles(!under && preset) +
       (onPart ? `<div class="acts"><button class="btn full" data-under aria-pressed="${under}" title="The finish that is under it stays. Only the carbon or sparkle below is added">Same as the paint</button></div>` : '') +
       same +
       (under ? '' : finishSliders(f, preset)) + sparkleHtml(f, noBright && NOT_PAINT) + carbonHtml(f, areas && !onPart && NOT_PAINT) +
-      (!pattern ? '' : '<hr class="rule"><div class="sub">Pattern</div>' + (app.picking ? '' : choosePanels(pattern)) + patternKinds(pattern) + shineFade(pattern) + patternSliders(pattern)) +
+      (!pattern ? '' : '<hr class="rule"><div class="sub">Pattern</div>' + choosePanels(pattern) + patternKinds(pattern) + shineFade(pattern) + patternSliders(pattern)) +
       // where it shows on the car, at the bottom so the finishes stay put
-      (areas && layer && held.length === many && !app.picking ? '<hr class="rule"><div class="sub">Place</div>' + (onPanels ? panelEdge(held.find((x) => trimCount(x)) || layer) : onCarHtml(held, layer, lone && layer.type === 'image' ? partsBtn() : '')) : '');
+      (areas && layer && held.length === many ? '<hr class="rule"><div class="sub">Place</div>' + (onPanels ? panelEdge(held.find((x) => trimCount(x)) || layer) : onCarHtml(held, layer, lone && layer.type === 'image' ? partsBtn() : '')) : '');
   }
 
   // ---------- Map mode's two panels ----------
@@ -933,25 +940,15 @@ export function initUI(app, actions, version) {
   }
   // Pair panels: the twins suggested, to check one by one; then the panels
   // with no suggestion, the pairs made, and the panels checked as having none.
-  // A row opens (its panels go pink, on the car too) to name, confirm or change it.
+  // The row clicked is in Properties (its panels go pink, on the car too) to name, confirm or change.
   function pairsHtml(list) {
     const m = app.doc.regionMap, { pairs, none } = pairList(m), o = app.pairOpen;
     const nameOf = (id) => (list.find((r) => r.id === id) || { name: id }).name;
-    const box = () => {
-      const [a, b] = o.ids.map((id) => list.find((r) => r.id === id)), together = a && b && a.mirror === b.id;
-      if (!a) return '';
-      const btn = (act, label, title = '') => `<button class="btn" data-act="${act}"${title ? ` title="${title}"` : ''}>${label}</button>`;
-      return '<div class="pairbox">' + [a, b].filter(Boolean).map((r, i) => `<label class="pname"><span class="sw" style="background:${PAIR_COLOURS[i]}"></span><input type="text" data-rname="${esc(r.id)}" value="${esc(r.name)}" aria-label="Name of the ${i ? 'blue' : 'pink'} panel"></label>`).join('') +
-        '<div class="acts">' + (together ? btn('pairUnpair', 'Unpair')
-          : a.noPair ? btn('pairHasPair', 'Has a pair', 'Puts it back in the list to pair')
-          : (b ? btn('pairConfirm', 'Confirm', 'These two are twins') : '') + btn('pairNone', 'No pair', b ? 'Neither of these has a twin' : 'It has no twin')) + '</div>' +
-        (together || a.noPair ? '' : `<div class="note">${b ? 'Wrong one? Click its pair on the sheet' : 'Click its pair on the sheet'}</div>`) + '</div>';
-    };
     // label: one name, or a pair's two: the first at the left, the second at the right, ⇄ between
     const row = (key, label, tag = '', weak = false) => {
       const on = o && o.key === key;
       const names = Array.isArray(label) ? `<span class="name two"><span>${esc(label[0])}</span><i>⇄</i><span>${esc(label[1])}</span></span>` : `<span class="name">${esc(label)}</span>`;
-      return `<div class="row${on ? ' sel' : ''}" data-pairrow="${esc(key)}">${names}<span class="tags${weak ? ' weak' : ''}">${tag}</span></div>` + (on ? box() : '');
+      return `<div class="row${on ? ' sel' : ''}" data-pairrow="${esc(key)}">${names}<span class="tags${weak ? ' weak' : ''}">${tag}</span></div>`;
     };
     const twins = list.filter((r) => r.mirror && list.findIndex((x) => x.id === r.mirror) > list.indexOf(r));
     const singles = list.filter((r) => r.noPair);
@@ -961,6 +958,16 @@ export function initUI(app, actions, version) {
       part('No match found', none.map((r) => row(r.id, r.name))) +
       part('Paired', twins.map((r) => row(`${r.id}|${r.mirror}`, [r.name, nameOf(r.mirror)]))) +
       part('No pair', singles.map((r) => row(r.id, r.name)));
+  }
+  const openPair = () => (app.mode === 'map' && app.tool === 'mpair' && app.pairOpen ? app.pairOpen.ids.map((id) => pieces(app.doc.regionMap).find((r) => r.id === id)).filter(Boolean) : []);
+  function pairHtml([a, b]) {
+    const together = b && a.mirror === b.id;
+    const btn = (act, label, title = '', cls = '') => `<button class="btn${cls}" data-act="${act}"${title ? ` title="${title}"` : ''}>${label}</button>`;
+    return [a, b].filter(Boolean).map((r, i) => `<label class="pname"><span class="sw" style="background:${PAIR_COLOURS[i]}"></span><input type="text" data-rname="${esc(r.id)}" value="${esc(r.name)}" aria-label="Name of the ${i ? 'blue' : 'pink'} panel"></label>`).join('') +
+      '<div class="acts">' + (together ? btn('pairUnpair', 'Unpair')
+        : a.noPair ? btn('pairHasPair', 'Has a pair', 'Puts it back in the list to pair')
+        : (b ? btn('pairConfirm', 'Confirm', 'These two are twins', ' main') : '') + btn('pairNone', 'No pair', b ? 'Neither of these has a twin' : 'It has no twin')) + '</div>' +
+      (together || a.noPair ? '' : `<div class="note">${b ? 'Wrong one? Click its pair on the sheet.' : 'Click its pair on the sheet.'}</div>`);
   }
   // the shared map library: browse and share for everyone; review for admins
   // (see maplib.js), on a page of its own (?review)
@@ -1010,51 +1017,67 @@ export function initUI(app, actions, version) {
   // a group being picked: its name, how many panels, and any that come from another group
   function groupEditHtml(m, g) {
     const from = g.ids.map((id) => m.regions.find((r) => r.id === id)).filter((r) => r && r.group && r.group !== g.was);
-    return `<div class="sub">${g.was ? 'Change group' : 'New group'}</div>` + field('Name', `<input id="m-groupname" type="text" maxlength="80" placeholder="Mirrors" value="${esc(g.name)}">`) +
-      `<div class="note">${g.ids.length ? `${g.ids.length} panel${g.ids.length > 1 ? 's' : ''} picked` : 'Click panels to pick them'}</div>` +
+    return field('Name', `<input id="m-groupname" type="text" maxlength="80" placeholder="Mirrors" value="${esc(g.name)}">`) +
+      '<div class="note">Click panels to pick them. Panels in a group are filled together.</div>' + howMany(g.ids.length) +
       [...new Set(from.map((r) => r.group))].map((o) => `<div class="note">${esc(from.filter((r) => r.group === o).map((r) => panelLabel(r.name).text).join(', '))} will move here from ${esc(o)}</div>`).join('') +
-      `<div class="acts"><button class="btn main" data-act="groupDone">Done</button><button class="btn" data-act="groupCancel">Cancel</button></div>`;
+      jobBtns('groupCancel', 'groupDone', 'Leaves it as it was (Esc)');
   }
   // something the panel has, with the × that takes it off
   const removable = (label, value, act, tip) => field(label, `<span class="xval"><span>${esc(value)}</span><button class="rowx" data-act="${act}" title="${tip}" aria-label="${tip}">${svg('close')}</button></span>`);
   const groupRows = (m) => groupNames(m).map((g) => `<div class="row" data-editgroup="${esc(g)}" title="See its panels, add some or take some out"><span class="name">${esc(g)}</span><button class="rowx" data-delgroup="${esc(g)}" title="Delete the group. Its panels stay" aria-label="Delete ${esc(g)}">${svg('close')}</button><span class="tags">${inGroup(m, g).length}</span></div>`).join('');
-  const groupsList = (m) => '<div class="sub">Groups</div>' + groupRows(m) +
+  const groupsList = (m) => `<div>${groupRows(m) || '<div class="note">Panels in a group are filled together.</div>'}</div>` +
     '<div class="acts"><button class="btn" data-act="groupStartNew" title="Panels in a group are filled together">New group</button></div>';
+  // the links of one panel, by the panel each one meets
+  function linksList(m, r, mine) {
+    const cols = linkColours(m), name = (id) => (m.regions.find((x) => x.id === id) || { name: id }).name;
+    return `<div>${mine.map((l) => {
+      const i = m.links.indexOf(l), to = name(l.a.region === r.id ? l.b.region : l.a.region);
+      return `<div class="row still" data-link="${i}"><span class="sdot" style="--c:${cols[i]}"></span><span class="name">${esc(to)}</span><button class="rowx" data-droplink="${i}" title="Remove this link, and its twin on the other side" aria-label="Remove the link to ${esc(to)}">${svg('close')}</button></div>`;
+    }).join('') || '<div class="note">Linked edges carry paint from one panel to the next.</div>'}</div>` +
+      `<div class="acts"><button class="btn" data-act="linkStart" title="Link edges: click an edge, then the edge it meets">${mine.length ? 'Link another edge' : 'Link an edge'}</button></div>`;
+  }
   // Place a part: which of its three steps this is
   function layHtml(m, r) {
     const step = actions.layStep(), pl = r && (m.places || []).find((x) => x.piece.region === r.id), on = pl && m.regions.find((x) => x.id === pl.at.region);
-    return step === 'pick' ? '<div class="sub">Place a part</div><div class="note">Click a part on the sheet: a wing, a door handle, a bonnet trim. Click one already placed to change it.</div>'
-      : step === 'place' ? `<div class="sub">Placing ${esc(partName(r))}</div><div class="note">Click where it sits on the car</div><div class="acts"><button class="btn" data-act="layCancel">Cancel</button></div>`
-        : `<div class="sub">Adjusting ${esc(partName(r))}</div>` + removable('Placed over', on ? on.name : '', 'unplace', 'Take it off the car') +
-          `<div class="acts"><button class="btn" data-act="snapPlace" title="${SNAP_TIP}">Snap to lines</button></div><div class="acts"><button class="btn main" data-act="layDone">Done</button><button class="btn" data-act="layCancel" title="Back to how it was">Cancel</button></div>`;
+    return step === 'pick' ? '<div class="note">Click a part on the sheet: a wing, a door handle, a bonnet trim. Click one already placed to change it.</div><div class="acts"><button class="btn" data-act="layCancel" title="Back to Select (Esc)">Done</button></div>'
+      : step === 'place' ? `<b>${esc(partName(r))}</b><div class="note">Now click where it sits on the car.</div><div class="acts"><button class="btn" data-act="layCancel" title="Pick another part (Esc)">Cancel</button></div>`
+        : `<b>${esc(partName(r))}</b>` + removable('Placed over', on ? on.name : '', 'unplace', 'Take it off the car') + '<div class="note">Drag it into place on the sheet.</div>' +
+          `<div class="acts"><button class="btn" data-act="snapPlace" title="${SNAP_TIP}">Snap to lines</button></div>` + jobBtns('layCancel', 'layDone', 'Back to how it was (Esc)');
   }
   const SNAP_TIP = 'Fit its outline to the lines drawn on the panel. Put it roughly in place first';
+  // nothing has been done to this map yet: someone else's is worth a look first
+  const noMapYet = (m) => !!m && !(m.links || []).length && !(m.places || []).length && !pieces(m).some((r) => r.group || r.center || r.mirror || r.noPair);
+  function panelHtml(m, r, list) {
+    const pl = (m.places || []).find((x) => x.piece.region === r.id), on = pl && list.find((x) => x.id === pl.at.region); // a loose piece placed where it sits on the car
+    return field('Name', `<input id="m-name" type="text" value="${esc(r.name)}">`) +
+      field('Twin', `<select id="m-pair">${opt('', 'None', !r.mirror)}${list.filter((x) => x !== r).map((x) => opt(x.id, x.name, x.id === r.mirror)).join('')}</select>`) +
+      (r.mirror ? field('Flip', `<select id="m-flip" title="How the twin lies on the sheet compared with this panel">${Object.entries(MIRROR_NAMES).map(([k, v]) => opt(k, v, k === (r.mirrorKind || 'flip'))).join('')}</select>`) : '') +
+      (r.group ? field('Group', `<span>${esc(r.group)}</span>`) : '') +
+      (!pl ? '' : removable('Placed over', on ? on.name : '', 'unplace', 'Take it off the car') + `<div class="acts"><button class="btn" data-act="snapPlace" title="${SNAP_TIP}">Snap to lines</button></div>`) +
+      (r.center ? removable('Centreline', 'Set', 'centreRemove', 'Remove the centreline') : '<div class="acts"><button class="btn" data-act="centreStart" title="Two matching corners, one each side">Set centreline</button></div>');
+  }
+  const showMapHtml = () => '<div class="maptable"><span></span><span class="col" title="The sheet on this screen">Sheet</span><span class="col" title="The car in iRacing. C turns it all on or off">Sim</span>' +
+    [['Panel colours', 'colours', 'carColours', '1', 'Each panel in its own colour, with its name, so you can tell them apart', ''],
+      ['Linked edges', 'links', 'carLinks', '2', 'Linked edges in their colours', ' (always shown while Link edges is in use)'],
+      ['Centrelines', 'centres', 'carCentres', '3', 'Centrelines, dashed yellow', ' (always shown while Set centreline is in use)']].map(([name, k, car, key, tip, sheet]) =>
+      `<span class="name">${name}</span><label class="switch" title="${tip}, on the sheet${sheet}"><input id="m-${k}" type="checkbox" aria-label="${name} on the sheet"${app.mapShow[k] ? ' checked' : ''}></label>` +
+      `<label class="switch" title="${tip}, on the car (${key}). ${SIM_TIP}"><input id="m-${car}" type="checkbox" aria-label="${name} in the sim"${actions.carOn(car) ? ' checked' : ''}></label>`).join('') + '</div>' +
+    `<div id="m-carnote" class="note"${carNote() ? '' : ' hidden'}>${carNote()}</div>`;
   function pieceHtml() {
-    const m = app.doc.regionMap, list = pieces(m);
+    const m = app.doc.regionMap, list = pieces(m), pair = openPair();
     if (!list.length) return '<div class="note">Open a blank template to get a map</div>' + libraryHtml();
+    if (actions.groupEditing()) return groupEditHtml(m, actions.groupEditing());
     const r = list.find((x) => x.id === app.piece);
-    const edit = actions.groupEditing();
-    const laying = app.tool === 'mplace';
-    const top = edit ? groupEditHtml(m, edit) : laying ? layHtml(m, r) : !r ? '<div class="note">Click a panel</div>'
-      : field('Name', `<input id="m-name" type="text" value="${esc(r.name)}">`) +
-        field('Twin', `<select id="m-pair">${opt('', 'None', !r.mirror)}${list.filter((x) => x !== r).map((x) => opt(x.id, x.name, x.id === r.mirror)).join('')}</select>`) +
-        (r.mirror ? field('Flip', `<select id="m-flip" title="How the twin lies on the sheet compared with this panel">${Object.entries(MIRROR_NAMES).map(([k, v]) => opt(k, v, k === (r.mirrorKind || 'flip'))).join('')}</select>`) : '') +
-        (r.group ? field('Group', `<span>${esc(r.group)}</span>`) : '') +
-        (() => { // a loose piece placed where it sits on the car
-          const pl = (m.places || []).find((x) => x.piece.region === r.id), on = pl && list.find((x) => x.id === pl.at.region);
-          return !pl ? '' : removable('Placed over', on ? on.name : '', 'unplace', 'Take it off the car') + `<div class="acts"><button class="btn" data-act="snapPlace" title="${SNAP_TIP}">Snap to lines</button></div>`;
-        })() +
-        (r.center ? removable('Centreline', 'Set', 'centreRemove', 'Remove the centreline') : '<div class="acts"><button class="btn" data-act="centreStart" title="Two matching corners, one each side">Set centreline</button></div>');
-    return top + '<hr class="rule">' + (edit || laying ? '' : groupsList(m) + '<hr class="rule">') +
-      `<div class="maptable"><span class="sub">Show the map</span><span class="col" title="The sheet on this screen">Sheet</span><span class="col" title="The car in iRacing. C turns it all on or off">Sim</span>` +
-      [['Panel colours', 'colours', 'carColours', '1', 'Each panel in its own colour, with its name, so you can tell them apart', ''],
-        ['Linked edges', 'links', 'carLinks', '2', 'Linked edges in their colours', ' (always shown while Link edges is in use)'],
-        ['Centrelines', 'centres', 'carCentres', '3', 'Centrelines, dashed yellow', ' (always shown while Set centreline is in use)']].map(([name, k, car, key, tip, sheet]) =>
-        `<span class="name">${name}</span><label class="switch" title="${tip}, on the sheet${sheet}"><input id="m-${k}" type="checkbox" aria-label="${name} on the sheet"${app.mapShow[k] ? ' checked' : ''}></label>` +
-        `<label class="switch" title="${tip}, on the car (${key}). ${SIM_TIP}"><input id="m-${car}" type="checkbox" aria-label="${name} in the sim"${actions.carOn(car) ? ' checked' : ''}></label>`).join('') + '</div>' +
-      `<div id="m-carnote" class="note"${carNote() ? '' : ' hidden'}>${carNote()}</div>` +
-      '<div class="acts"><button class="btn" data-act="pickMapFile" title="A map saved as a file">Load map…</button><button class="btn" data-act="saveMap" title="Download this map as a file">Save map…</button></div>' +
-      '<hr class="rule">' + (app.mapperPage ? mapsHtml() + '<hr class="rule">' : '') + libraryHtml();
+    if (app.tool === 'mplace') return layHtml(m, r);
+    if (pair.length) return pairHtml(pair);
+    const mine = r ? (m.links || []).filter((l) => l.a.region === r.id || l.b.region === r.id) : [], groups = groupNames(m).length;
+    return (r ? fold('m-panel', 'Panel', panelHtml(m, r, list))
+      : `<div class="note">${app.tool === 'mpair' ? 'Click a pair in the list to check it, or click a panel, then its pair on the sheet.' : 'Click a panel to name it, or to see what it meets.'}</div>`) +
+      fold('m-groups', 'Groups', groupsList(m), groups || '') +
+      (r ? fold('m-edges', 'Linked edges', linksList(m, r, mine), mine.length || '') : '') +
+      fold('m-show', 'Show the map', showMapHtml()) +
+      fold('m-file', 'Map file', '<div class="acts"><button class="btn" data-act="pickMapFile" title="A map saved as a file">Load map…</button><button class="btn" data-act="saveMap" title="Download this map as a file">Save map…</button></div>' + (app.review ? '' : libraryHtml())) +
+      (app.mapperPage ? `<div class="under">${mapsHtml()}</div>` : '') + (app.review ? `<div class="under">${libraryHtml()}</div>` : '');
   }
   // colours in use; `max`: how many, for the swatches
   function usedColours(max = 14) {
@@ -1072,17 +1095,17 @@ export function initUI(app, actions, version) {
   }
   // what the settings below are about, for their heading
   function aboutWhat() {
-    if (app.mode === 'map') { const r = pieces(app.doc.regionMap).find((x) => x.id === app.piece); return r && !actions.groupEditing() && app.tool !== 'mplace' ? r.name : ''; }
+    if (app.mode === 'map') { const r = pieces(app.doc.regionMap).find((x) => x.id === app.piece); return openPair().map((x) => x.name).join(' and ') || (r ? r.name : ''); }
     if (app.mode === 'finish') return '';
     if (app.sel === 'base') return 'Base coat';
     const part = actions.swatchAt(app.sel), many = actions.selectedLayers();
     if (part) return part.name;
-    return many.length > 1 ? `${many.length} layers` : many.length ? many[0].name : app.picking ? patternKind(app.picking.id).name : '';
+    return many.length > 1 ? `${many.length} layers` : many.length ? many[0].name : '';
   }
   function drawHeads() {
-    const inMap = app.mode === 'map', inFinish = app.mode === 'finish', what = aboutWhat();
-    panels.layers.querySelector('h2').textContent = inMap ? 'Panels' : inFinish ? 'Spec map' : app.mode === 'parts' ? 'Parts' : 'Layers';
-    panels.props.querySelector('h2').innerHTML = (inMap ? 'Panel' : inFinish ? 'Finish' : 'Properties') + (what ? `: <span>${esc(what)}</span>` : '');
+    const inMap = app.mode === 'map', inFinish = app.mode === 'finish', what = job() ? '' : aboutWhat();
+    panels.layers.querySelector('h2').textContent = inMap ? (app.tool === 'mpair' ? 'Pairs' : 'Panels') : inFinish ? 'Spec map' : app.mode === 'parts' ? 'Parts' : 'Layers';
+    panels.props.querySelector('h2').innerHTML = (job() || (inFinish ? 'Finish' : 'Properties')) + (what ? `: <span>${esc(what)}</span>` : '');
   }
   let was = ''; // what the panel was about when it was last built
   const SCROLLS = ['.fonts', '.ptiles'];
@@ -1094,13 +1117,18 @@ export function initUI(app, actions, version) {
     if (!same) { was = about; fontQ = ''; }
     drawHeads();
     panels.layers.querySelector('.body').innerHTML = inMap ? piecesHtml() : inFinish ? finishesHtml() : app.mode === 'parts' ? partsListHtml() : layersHtml();
-    props.innerHTML = inMap ? pieceHtml() : toolCard() + (inFinish ? finishHtml() : propsHtml());
+    for (const el of panels.layers.querySelector('.body').children) el.inert = !!job(); // the list waits for the job, but still scrolls
+    props.innerHTML = inMap ? pieceHtml() : app.picking ? pickingHtml() : toolCard() + (inFinish ? finishHtml() : propsHtml());
     // something else picked, and none of its cards is one left open: its first one opens
     const cards = [...props.querySelectorAll(':scope > .card')];
-    if (!same && cards.length && !cards.some((c) => c.open)) cards[0].open = true;
+    if (inMap) { // a panel picked shows its own settings; with none, a car with no map yet shows where to find one
+      const own = [$('m-panel'), $('m-edges')].filter(Boolean);
+      if (!same && own.length && !own.some((c) => c.open)) openCard(own[0]);
+      else if (!same && !own.length && $('m-file') && noMapYet(app.doc.regionMap)) openCard($('m-file'));
+    } else if (!same && cards.length && !cards.some((c) => c.open)) openCard(cards[0]);
     if (!same) props.scrollTop = 0;
     const bar = panels.props.querySelector('.savedbar');
-    bar.hidden = pane.saved !== 'always' || (app.mode !== 'paint' && app.mode !== 'parts');
+    bar.hidden = pane.saved !== 'always' || !!job() || (app.mode !== 'paint' && app.mode !== 'parts');
     bar.innerHTML = bar.hidden ? '' : '<b>Saved colours</b>' + savedHtml(colourNow().linked);
     if (fontQ) findFonts();
     SCROLLS.forEach((q, i) => {
@@ -1391,13 +1419,16 @@ export function initUI(app, actions, version) {
     e.preventDefault(); e.stopPropagation();
     e.key === 'Enter' ? actions.groupDone() : actions.groupCancel();
   });
-  // the pairing list: the row under the pointer lights its panels; a name box renames its panel
+  // the pairing list: the row under the pointer lights its panels; a name box in Properties renames its panel
   panels.layers.addEventListener('pointerover', (e) => {
     const row = e.target.closest && e.target.closest('[data-pairrow]');
     actions.pairHover(row ? row.dataset.pairrow.split('|') : null);
   });
   panels.layers.addEventListener('pointerleave', () => actions.pairHover(null));
-  panels.layers.addEventListener('change', (e) => {
+  // a panel's links: the row under the pointer shows on the sheet
+  panels.props.addEventListener('pointerover', (e) => { const row = e.target.closest('[data-link]'); actions.linkHover(row ? +row.dataset.link : null); });
+  panels.props.addEventListener('pointerleave', () => actions.linkHover(null));
+  panels.props.addEventListener('change', (e) => {
     if (e.target.dataset.rname) actions.pairRename(e.target.dataset.rname, e.target.value.trim());
   });
   panels.layers.addEventListener('dragend', () => { dragId = null; dropMark(null); });
@@ -2056,6 +2087,7 @@ export function initUI(app, actions, version) {
     if (t.dataset.repcdrop !== undefined) return actions.dropRepeatColour(+t.dataset.repcdrop);
     if (t.dataset.fstopdrop !== undefined) return actions.dropFadeColour(+t.dataset.fstopdrop);
     if (t.dataset.piece) return actions.pickPiece(t.dataset.piece);
+    if (t.dataset.droplink) return actions.linkRemove(+t.dataset.droplink);
     if (t.dataset.delgroup) return actions.groupDelete(t.dataset.delgroup);
     if (t.dataset.editgroup) return actions.groupStart(t.dataset.editgroup);
     if (t.dataset.pairrow) return actions.pairOpen(t.dataset.pairrow);

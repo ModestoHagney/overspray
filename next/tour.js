@@ -29,6 +29,8 @@ const around = (...els) => {
 };
 // a tool's options (Shape's shapes, Band's width, Stamp's shape and size): its card in the pane, or the tool with its box beside it
 const withOpts = (id) => () => shown($('f-tool')) || around(tool(id)(), $('toolopts'));
+// a card of the pane, opened: what a step points at in it is not there while it is shut
+const card = (id) => () => { const c = $(id); if (c) c.open = true; };
 const doThen = (...fs) => () => fs.forEach((f) => f());
 
 const TUTORIALS = {
@@ -80,9 +82,9 @@ const TUTORIALS = {
         text: '<b>Open blank template…</b> (File › Template) The map is made from your car\'s template, so open it first.',
         done: () => !!app.doc.template, skip: () => !!app.doc.template },
       { at: () => q('[data-mode="map"]'), text: '<b>Map tab.</b> Where you tell Overspray how the panels fit together on the car.', done: () => app.mode === 'map' },
-      { at: () => q('[data-act="browseMaps"]'), start: toMap, text: '<b>Browse maps…</b> Someone may have mapped this car already. Look here first: if there is one, load it and you are done.' },
+      { at: () => q('[data-act="browseMaps"]'), start: doThen(toMap, card('m-file')), text: '<b>Browse maps…</b> Someone may have mapped this car already. Look here first: if there is one, load it and you are done.' },
       { at: () => q('.maptable'),
-        start: toMap, text: '<b>Show the map.</b> Panel colours, linked edges and centrelines, each with two switches: <b>Sheet</b> is this screen, <b>Sim</b> is the car in iRacing, so you can tell which panel is which. C turns the map on the car on or off; keys 1, 2 and 3 switch its three parts.' },
+        start: doThen(toMap, card('m-show')), text: '<b>Show the map.</b> Panel colours, linked edges and centrelines, each with two switches: <b>Sheet</b> is this screen, <b>Sim</b> is the car in iRacing, so you can tell which panel is which. C turns the map on the car on or off; keys 1, 2 and 3 switch its three parts.' },
       { at: tool('mpair'), start: toMap, text: '<b>Pair panels.</b> Click a panel, then its twin on the other side of the car. Mirrored paints both.' },
       { at: tool('mcentre'), start: toMap, text: '<b>Centreline.</b> For a panel that crosses the middle, like the bonnet or roof. Click two matching corners, one each side.' },
       { at: tool('mlink'), start: toMap, text: '<b>Link edges.</b> Where two panels meet on the car, so paint carries across. Click an edge, then the edge it meets on the other panel. Drag an end to fine-tune it, or a handle where two of its colours do not meet on the car.' },

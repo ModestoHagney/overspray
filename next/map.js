@@ -85,6 +85,7 @@ function blockColours(map, i, keys, list) {
   return bandsFor(keys[i], map.links.filter((l, j) => keys[j] === keys[i]).flatMap(l => [at(l.a.region), at(l.b.region)]));
 }
 let bandCache = new Map(); // a link side's trimmed bands on the car → { sc, x0, y0 }, see guideCanvas
+export const linkColours = (m) => linkKeys(m).map((k) => linkHue(k)); // each link's colour on the sheet, for the list of a panel's links
 const linkHue = (i) => `hsl(${(i * 137.5 + 40) % 360} 95% 62%)`;
 
 // Pair panels: the twins the map could still have (see suggestPairs), worked
@@ -436,6 +437,11 @@ export function initMap(app, env) {
     picked = pickedMid = null;
     return twin;
   }
+  function removeLink(link) {
+    const twin = dropLink(map(), link);
+    seam = null;
+    env.mapChanged(twin ? 'Link removed, and its twin on the other side' : 'Link removed');
+  }
   function linkClick(p, remove, one) {
     const m = map();
     if (remove) {
@@ -451,9 +457,7 @@ export function initMap(app, env) {
       }
       const hit = matchPoint(m, p.x, p.y, 12 / app.view.zoom);
       if (!hit) { env.say('No link there to remove'); return; }
-      const twin = dropLink(m, m.links[hit.index]);
-      seam = null;
-      env.mapChanged(twin ? 'Link removed, and its twin on the other side' : 'Link removed');
+      removeLink(m.links[hit.index]);
       return;
     }
     const n = ends.length;
@@ -773,11 +777,11 @@ export function initMap(app, env) {
     if (!map()) return 'Open a blank template to get a map';
     const takeBack = ' · Delete or Backspace takes one back';
     if (app.tool === 'mcentre') return (pending ? 'Click the matching corner on the other side' : 'Click a corner, then its match on the other side') + (app.centreFor ? '' : takeBack);
-    if (app.tool === 'mpair' && app.pairOpen) return `Click a panel to pair ${nameOf(app.pairOpen.ids[0])} with it instead · Esc closes the row`;
+    if (app.tool === 'mpair' && app.pairOpen) return `Click a panel to pair ${nameOf(app.pairOpen.ids[0])} with it instead · Esc lets go of it`;
     if (app.tool === 'mpair') return (pairFirst ? `Now click the pair of ${nameOf(pairFirst)}` : 'Click a panel, then its pair on the other side of the car') + (!pairFirst && sel() && sel().mirror ? ' · F tries the next flip' : '') + takeBack;
     if (app.tool === 'mplace') {
       const step = layStep();
-      return step === 'pick' ? 'Click a part to place it, or one already placed to change it'
+      return step === 'pick' ? 'Click a part to place it, or one already placed to change it · Esc when done'
         : step === 'place' ? `Click where ${partName(sel())} sits on the car · Esc puts it back`
           : `Drag ${partName(sel())} into position · corners resize it · the round handle turns it · arrows nudge it (Shift: 10 px) · Delete takes it off · Enter when done`;
     }
@@ -878,22 +882,22 @@ export function initMap(app, env) {
       }
     });
     ctx.lineCap = 'butt';
+    // both edges of a link, pink and blue, 1 on the ends that meet
+    const twoEdges = (link) => ['a', 'b'].forEach((side, k) => {
+      if (!link[side]) return;
+      const pts = linkPoints(m, link, side);
+      if (!pts.length) return;
+      ctx.beginPath(); pts.forEach((q, j) => { const a = S(q); j ? ctx.lineTo(a.x, a.y) : ctx.moveTo(a.x, a.y); });
+      ctx.lineCap = 'round'; ctx.strokeStyle = '#101114'; ctx.lineWidth = 10; ctx.stroke();
+      ctx.strokeStyle = PAIR_COLOURS[k]; ctx.lineWidth = 6; ctx.stroke(); ctx.lineCap = 'butt';
+      dot(pts[0], 8, PAIR_COLOURS[k]);
+      const a = S(pts[0]);
+      ctx.font = '700 11px "IBM Plex Mono", monospace'; ctx.fillStyle = '#ffffff'; ctx.fillText('1', a.x, a.y + 0.5);
+    });
+    if (app.linkHover && (m.links || []).includes(app.linkHover)) twoEdges(app.linkHover); // the row under the pointer in the panel's list of links
     if (app.tool === 'mlink') {
-      // the link being made: the edge picked first, and the one a click would pick now, pink and blue, 1 on the ends that meet
-      const sug = hover || (first && { a: first.side });
-      if (sug) {
-        ['a', 'b'].forEach((side, k) => {
-          if (!sug[side]) return;
-          const pts = linkPoints(m, sug, side);
-          if (!pts.length) return;
-          ctx.beginPath(); pts.forEach((q, j) => { const a = S(q); j ? ctx.lineTo(a.x, a.y) : ctx.moveTo(a.x, a.y); });
-          ctx.lineCap = 'round'; ctx.strokeStyle = '#101114'; ctx.lineWidth = 10; ctx.stroke();
-          ctx.strokeStyle = PAIR_COLOURS[k]; ctx.lineWidth = 6; ctx.stroke(); ctx.lineCap = 'butt';
-          dot(pts[0], 8, PAIR_COLOURS[k]);
-          const a = S(pts[0]);
-          ctx.font = '700 11px "IBM Plex Mono", monospace'; ctx.fillStyle = '#ffffff'; ctx.fillText('1', a.x, a.y + 0.5);
-        });
-      }
+      const sug = hover || (first && { a: first.side }); // the link being made: the edge picked first, and the one a click would pick now
+      if (sug) twoEdges(sug);
       if (seam) { // this spot, and where it meets the other panel
         const a = S(seam.at), b = S(seam.partner);
         ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
@@ -978,5 +982,5 @@ export function initMap(app, env) {
     }
   }
 
-  return { down, move, up, key, cancel, hint, drawOverlay, snapPlace, layStep };
+  return { down, move, up, key, cancel, hint, drawOverlay, snapPlace, layStep, removeLink };
 }

@@ -77,7 +77,7 @@ export const app = {
   bandWidth: 60,                      // px on the sheet
   stamp: { key: 'star', size: 120 },  // what the Stamp tool places: a shape's key (see motifOf) and its size on the sheet
   trimming: false,                    // clicks on the sheet choose the selected layer's panels
-  picking: null,                      // …or a pattern's: { id: which pattern, layer: its layer's id, once it has one }
+  picking: null,                      // …or a pattern's: { id: which pattern, layer: its layer's id, once it has one, was: how its layer was, for Cancel }
   board: null,                        // Parts tab: the pitboard or name plate picked, or the one with what is picked on it: { p (its swatch), had (layer ids then) }; what is added since goes on it
   partWas: null,                      // what was picked on the Parts tab when it was last left
   piece: null,                        // Map mode: the selected panel's id
@@ -87,6 +87,7 @@ export const app = {
   mapShow: { colours: true, links: true, centres: true, carColours: true, carLinks: true, carCentres: true }, // Map mode: what shows on the sheet, and on the car with the guide on
   pairOpen: null,                     // Pair panels: the list's open row, { key, ids (one panel, or the two being checked) }
   looseHover: null,                   // Parts tab: the row under the pointer, as app.sel would name it
+  linkHover: null,                    // Map mode: the link whose row is under the pointer
   pairHover: null,                    // Pair panels: ids of the row under the pointer
   font: 'Arial Black',                // what the next new text is set in
   // Finish mode: what the next finish applies to —
@@ -2011,9 +2012,17 @@ const actions = {
   openAlong() { const l = actions.selected(); if (l && l.pattern && !l.locked && canChange() && !needTemplate()) { if (app.picking || app.trimming || app.tool !== 'select') actions.setTool('select'); carGrad.open(l.id); } },
   openCarGradient() { const l = actions.selected(); if (l && l.car) { actions.endTrim(); carGrad.open(l.id); } },
   layStep: () => mapTools.layStep(),
-  // Place a part: on to the next one, or back to how this one was when it was picked
+  // a panel's links, in Properties: the one under the pointer shows on the sheet; its ✕ takes it off, its twin too
+  linkHover(i) {
+    const l = i === null ? null : app.doc.regionMap.links[i];
+    if (l !== app.linkHover) { app.linkHover = l; requestDraw(); }
+  },
+  linkRemove(i) { app.linkHover = null; mapTools.removeLink(app.doc.regionMap.links[i]); },
+  linkStart: () => actions.setTool('mlink'),
+  // Place a part: on to the next one, or back to how this one was when it was picked. With none picked, it is over
   layDone: () => actions.pickPiece(null),
   layCancel() {
+    if (actions.layStep() === 'pick') return actions.setTool('mpick');
     const m = app.doc.regionMap, r = regionById(m, app.piece), changed = JSON.stringify(m.places || []) !== layWas;
     if (changed) m.places = JSON.parse(layWas);
     actions.pickPiece(null);
@@ -2544,10 +2553,34 @@ const actions = {
     if (app.picking) return actions.endPicking();
     if (!l || !l.pattern || l.locked || app.mode === 'map' || !canChange() || needTemplate()) return;
     actions.setTool('select');
-    app.picking = { id: l.pattern.id, layer: l.id };
+    app.picking = { id: l.pattern.id, layer: l.id, was: {
+      layer: structuredClone(l), at: app.doc.layers.indexOf(l),
+      group: structuredClone((app.doc.groups || []).find(g => g.id === l.groupId) || null), // and who is in it: with no panels left the layer goes, and a group of one with it
+      members: l.groupId ? app.doc.layers.filter(x => x.groupId === l.groupId).map(x => x.id) : [],
+    } };
     toolChanged(); requestDraw(); ui.refresh();
   },
   endPicking() { if (!app.picking) return; app.picking = null; toolChanged(); requestDraw(); ui.refresh(); },
+  // Cancel: its panels are what they were when picking began, and a pattern that was new is gone
+  cancelPicking() {
+    if (!app.picking) return;
+    const d = app.doc, { layer, was } = app.picking, now = d.layers.find(x => x.id === layer), same = was ? !!now && JSON.stringify(now) === JSON.stringify(was.layer) : !now;
+    app.picking = null;
+    toolChanged();
+    if (same) { requestDraw(); ui.refresh(); return; }
+    d.layers = d.layers.filter(x => x !== now);
+    if (was) {
+      d.layers.splice(was.at, 0, was.layer);
+      if (was.group) {
+        for (const x of d.layers) if (was.members.includes(x.id)) x.groupId = was.group.id;
+        if (!d.groups.some(g => g.id === was.group.id)) d.groups.push(was.group);
+      }
+    }
+    pruneGroups();
+    app.sel = was ? was.layer.id : null; app.sels = [];
+    app.ftarget = was && app.mode === 'finish' ? { kind: 'area', id: was.layer.id } : null; app.fmore = [];
+    change({ now: true });
+  },
   // the panel clicked joins the pattern, or leaves it
   pickPanel(id) {
     const l = app.doc.layers.find(x => x.id === app.picking.layer && x.pattern), had = l ? l.pattern.panels : [];
@@ -4057,7 +4090,7 @@ async function boot() {
     screenToDoc, docToScreen, change, requestDraw,
     select: actions.select, setTool: actions.setTool, toolChanged,
     say: ui.say, refreshChrome: ui.refreshChrome,
-    endTrim: actions.endTrim, endPicking: actions.endPicking, pickPanel: actions.pickPanel, addText: actions.addText,
+    endTrim: actions.endTrim, endPicking: actions.endPicking, cancelPicking: actions.cancelPicking, pickPanel: actions.pickPanel, addText: actions.addText,
     selectedLayers, selectMany: actions.selectMany,
     looseSet: looseAt, // the part of a row on the Parts tab
     listed, partAt: actions.partAt, toBoard: actions.toBoard,

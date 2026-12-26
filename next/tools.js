@@ -731,7 +731,8 @@ export function initTools(app, env) {
       }
     }
     if (app.trimming && (e.key === 'Escape' || e.key === 'Enter')) { env.endTrim(); return true; }
-    if (app.picking && (e.key === 'Escape' || e.key === 'Enter')) { env.endPicking(); return true; }
+    if (app.picking && e.key === 'Enter') { env.endPicking(); return true; }
+    if (app.picking && e.key === 'Escape') { env.cancelPicking(); return true; }
     if (e.key === 'Escape' && ['shape', 'band', 'stamp', 'piece', 'text'].includes(app.tool)) {
       if (band) { band = null; requestDraw(); }
       else env.setTool('select');
@@ -749,7 +750,7 @@ export function initTools(app, env) {
     if (app.tool === 'hand') return 'Drag to move the sheet · wheel zooms · H or Esc puts it down';
     if (app.trimming) return 'Click panels to show it in · click again to take one out · Enter or click off the sheet when done';
     if (env.arrowStep()) return env.arrowStep(); // the fade's window is open
-    if (app.picking) return 'Click panels to put the pattern on · click again to take one off · Esc when done';
+    if (app.picking) return 'Click panels to put the pattern on · click again to take one off · Enter when done · Esc cancels';
     if (app.mode === 'finish') {
       if (app.tool === 'piece') return 'Click panels to give them a finish · they share one area · Alt+click picks one panel of a group by itself · G starts a new one';
       if (app.tool === 'pen') return draft && draft.length ? 'Enter to finish the area · Backspace undoes a point' : 'Click points round the area · Shift holds 45°';
