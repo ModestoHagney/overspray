@@ -765,7 +765,7 @@ export function initTools(app, env) {
     if (app.tool === 'pen') return draft && draft.length ? 'Enter to finish · Backspace undoes a point · Shift holds 45°' : 'Click points to draw · Shift holds 45°';
     if (selShape()) return (pointsShow(selShape()) ? 'Points and dots reshape it' : app.workshop ? 'Too many points to show here' : 'Zoom in to move its points') + ' · white corners resize · the round handle turns · Shift keeps it even';
     if (app.workshop) return 'Draw with the tools on the left · Ctrl+S saves the shape';
-    return 'Space-drag to pan · wheel to zoom';
+    return 'Click something to select it · Space-drag moves the sheet';
   };
 
   // What only changes the shine paints nothing, so it is shown here in one

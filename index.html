@@ -58,16 +58,17 @@ setTimeout(() => {
       <button class="btn tour" id="btn-tour" title="A short walk through setting up: the tabs, a template, Live and your first painted panel">Start tutorial</button>
       <p class="small">No template yet? <a href="https://www.tradingpaints.com/cartemplates" target="_blank" rel="noopener">Download one from Trading Paints</a></p>
     </div>
-    <div class="foot"><div class="zoom"><button id="btn-zoom-out" title="Zoom out (−)" aria-label="Zoom out">−</button><span id="zoom-readout">Fit</span><button id="btn-zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button><button id="btn-fit" title="Fit to screen (F)" aria-label="Fit to screen">⤢</button></div>
-    <div class="pos" id="pos" hidden title="Where the selection's top-left corner is on the sheet, in pixels. Type a number to move it there."><label>X<input id="pos-x" type="number" step="1"></label><label>Y<input id="pos-y" type="number" step="1"></label></div>
-    <div class="hint" id="hint"></div></div>
     <div class="shapebox" id="shapebox" hidden><header><b>Draw a shape</b><span>Everything drawn here becomes one shape</span><span class="gap"></span><button class="btn" id="sb-wrap" data-act="wrap" title="One shape pulled tight round the selected ones, like a rubber band: two circles become a slot" disabled>Wrap</button><button class="btn" id="sb-split" data-act="split" title="One shape for each piece again" disabled>Split</button><button class="btn" id="sb-fillIn" data-act="fillIn" title="Make it solid: its holes are filled" disabled>Fill in</button><i class="sep"></i><button class="btn" data-act="cancelShape" title="Throw this drawing away and go back to the livery">Cancel</button><button class="btn main" data-act="saveDrawnShape" title="Join everything drawn into one shape and keep it in Your shapes (Ctrl+S)">Save to library</button></header></div>
     <div class="toasts" id="toasts" role="status"></div>
     <div class="toolopts" id="toolopts" hidden></div>
     <aside class="dock" id="dock"></aside>
   </main>
+  <footer class="foot"><div class="hint" id="hint"></div>
+    <div class="pos" id="pos" hidden title="Where the selection's top-left corner is on the sheet, in pixels. Type a number to move it there."><label>X<input id="pos-x" type="number" step="1"></label><label>Y<input id="pos-y" type="number" step="1"></label></div>
+    <div class="zoom"><button id="btn-zoom-out" title="Zoom out (−)" aria-label="Zoom out">−</button><span id="zoom-readout">Fit</span><button id="btn-zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button><button id="btn-fit" title="Fit to screen (F)" aria-label="Fit to screen">⤢</button></div>
+  </footer>
 </div>
-<dialog id="dlg"><form method="dialog"><h3 id="dlg-title"></h3><div class="dbody" id="dlg-body"></div><footer><button type="button" class="btn" id="dlg-cancel">Cancel</button><button class="btn main" id="dlg-ok" value="ok">OK</button></footer></form></dialog>
+<dialog id="dlg"><form method="dialog"><div class="dhead"><h3 id="dlg-title"></h3><button type="button" class="icon" id="dlg-x" title="Close (Esc)" aria-label="Close"><svg viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15"/></svg></button></div><div class="dbody" id="dlg-body"></div><footer><button type="button" class="btn" id="dlg-cancel">Cancel</button><button class="btn main" id="dlg-ok" value="ok">OK</button></footer></form></dialog>
 <input type="file" id="file-template" accept=".psd,.xcf,image/*" hidden>
 <input type="file" id="file-map" accept=".json,application/json" hidden>
 <input type="file" id="file-palette" accept=".json,application/json" hidden>

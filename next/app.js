@@ -2528,6 +2528,7 @@ const actions = {
       const l = actions.selected() || {};
       return [...stops.slice(0, k), { color: nextMix([l.color, ...stops.map(o => o.color), String(l.color2 || '').slice(0, 7)]), at: (ats[k] + ats[k + 1]) / 2 }, ...stops.slice(k)];
     });
+    ui.pickStop(k); // its row shows
     setTimeout(() => { const box = $(`f-stop-c${k}`); if (box) box.click(); }, 0);
   },
   fadeColour(k, part) { actions.setFadeStops((stops) => stops.map((o, i) => (i === k ? { ...o, ...part } : o)), false); },
@@ -3607,20 +3608,6 @@ const actions = {
     if (!list.length) { ui.say('No colours found in that file', true); return; }
     actions.keepPalettes(list);
     for (const p of list) await actions.usePaletteSet(p); // and straight onto this livery
-  },
-  // the selection's colour, named from Properties: its saved colour is renamed,
-  // or it is saved under that name and what is selected is set to it
-  nameColour(name) {
-    const d = app.doc, sel = actions.selected(), color = String(actions.currentColour()).toLowerCase();
-    name = String(name).trim().slice(0, 40);
-    const ref = app.sel === 'base' ? d.baseRef : swatchAt(app.sel) ? swatchAt(app.sel).ref : sel ? sel.colorRef : null;
-    let c = d.palette.find(x => x.id === ref) || d.palette.find(x => x.color === color);
-    if (!name) { ui.refresh(); return; }
-    if (c && c.id === ref) { c.name = name; change({ now: true }); return; }
-    if (c) c.name = name;
-    else d.palette.push(c = { id: 'c' + newId(), name, color });
-    actions.applyColour(c.color, { ref: c.id }); // what is selected now follows it
-    if (!sel && !fixedSel()) change();
   },
   async editColour(id) {
     const d = app.doc, c = d.palette.find(x => x.id === id);

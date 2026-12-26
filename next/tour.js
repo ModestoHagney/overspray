@@ -64,7 +64,7 @@ const TUTORIALS = {
     { at: tool('piece'), start: () => { if (app.doc.template) pick('piece', app)(); }, text: '<b>Fill panel (G).</b> Click a panel to fill it. The next panels you click join the same layer. Press G again to start a new one.' + NEEDS },
     { at: tool('cargrad'), text: '<b>Car gradient.</b> A fade along the whole car, matching on both sides.' + NEEDS },
     { at: tool('extras'), text: '<b>Car extras.</b> The car\'s own parts, such as mirrors and door handles, then the pit box, colour squares and pitboard.' + NEEDS },
-    { at: () => $('c-pick'), start: doThen(toPaint, pick('select', app)), text: '<b>Colour.</b> Click the box to pick a colour for what is selected. The dots under it are colours already in this livery: click one to use it again.' },
+    { at: () => shown($('f-colour'), $('c-pick'), q('[data-panel="props"]')), start: doThen(toPaint, pick('select', app)), text: '<b>Colour.</b> Click the square to pick a colour for what is selected, or type its code. The squares under it are colours already in this livery: click one to use it again.' },
     { skip: noSpec, at: () => q('[data-mode="finish"]'), text: '<b>Spec tab.</b> This is where parts get their finish.', done: () => app.mode === 'finish' },
     { skip: noSpec, at: () => q('[data-panel="layers"]'), start: toMode('finish'), text: '<b>Spec map.</b> Click a colour on the sheet, or a layer, to pick it. This list shows everything that has a finish of its own; the rest is gloss.' },
     { skip: noSpec, at: () => q('.finishes') || q('[data-panel="props"]'), start: doThen(toMode('finish'), () => { const base = q('[data-fin]'); if (!app.ftarget && base) base.click(); }), // nothing picked: the Base coat (first in the list), so the whole panel shows
@@ -188,9 +188,9 @@ export function startTour(app, name = 'setup', save) {
   const draw = () => {
     const s = steps[k], last = k === steps.length - 1, names = Object.keys(TUTORIAL_NAMES), more = names[names.indexOf(name) + 1];
     const wait = away || (armed && !s.free && !passed.has(k)); // Next stays off until it is done
-    bubble.innerHTML = `<p>${away ? s.need.text : s.text}</p><footer><span>${k + 1} / ${steps.length}</span>${last ? '' : '<button class="btn" data-t="skip">Skip</button>'}` +
-      `<button class="btn" data-t="back"${k ? '' : ' disabled'}>Back</button><button class="btn tour" data-t="next"${wait ? ' disabled title="Do this step first. Skip ends the tutorial."' : ''}>${last ? 'Done' : 'Next'}</button></footer>` +
-      (last && more ? `<footer><button class="btn tour" data-t="more">Next tutorial: ${TUTORIAL_NAMES[more]}</button></footer>` : '');
+    bubble.innerHTML = `<p>${(away ? s.need.text : s.text).replace(/^(<b>[^<]*?)\.<\/b>/, '$1</b>')}</p><footer><span>${k + 1} of ${steps.length}</span>${last ? '' : '<button class="btn quiet" data-t="skip">Skip</button>'}` +
+      `<button class="btn" data-t="back"${k ? '' : ' disabled'}>Back</button><button class="btn main" data-t="next"${wait ? ' disabled title="Do this step first. Skip ends the tutorial."' : ''}>${last ? 'Done' : 'Next'}</button></footer>` +
+      (last && more ? `<footer><button class="btn main" data-t="more">Next tutorial: ${TUTORIAL_NAMES[more]}</button></footer>` : '');
     at = null;
     place();
   };
