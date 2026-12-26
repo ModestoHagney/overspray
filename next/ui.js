@@ -52,13 +52,15 @@ const I = { // 20x20 line icons
   extras: '<rect x="3" y="7" width="14" height="9" rx="1.5"/><path d="M7.5 7V5h5v2M3 11h14"/>',
   cargrad: '<rect x="2.5" y="6" width="15" height="8" rx="1.5"/><path d="M6.5 6v8M9.5 6v8M11.5 6v8M12.8 6v8"/>',
   eye: '<path d="M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5z"/><circle cx="10" cy="10" r="2.2"/>',
-  float: '<rect x="4" y="4" width="9" height="9" rx="1.5"/><path d="M8 16h8V8"/>',
-  dock: '<rect x="3" y="4" width="14" height="12" rx="1.5"/><path d="M12 4v12"/>',
-  fold: '<path d="m5 8 5 5 5-5"/>',
   close: '<path d="m5 5 10 10M15 5 5 15"/>',
   plus: '<path d="M10 4v12M4 10h12"/>',
   chev: '<path d="m7.5 5 5 5-5 5"/>',
   tick: '<path d="m4 10.5 4 4 8-9"/>',
+  cog: '<circle cx="10" cy="10" r="2.6"/><path d="M8.6 2.5h2.8l.4 2.1 1.4.8 2.1-.7 1.4 2.5-1.7 1.4v1.6l1.7 1.4-1.4 2.5-2.1-.7-1.4.8-.4 2.1H8.6l-.4-2.1-1.4-.8-2.1.7-1.4-2.5L5 10.8V9.2L3.3 7.8l1.4-2.5 2.1.7 1.4-.8z"/>',
+  // where the two halves of the pane sit, for its settings
+  'lay-top': '<rect x="2.5" y="3" width="15" height="14" rx="1.5"/><path d="M2.5 10h15M5.5 5.8h7M5.5 7.6h7"/>',
+  'lay-under': '<rect x="2.5" y="3" width="15" height="14" rx="1.5"/><path d="M2.5 10h15M5.5 12.8h7M5.5 14.6h7"/>',
+  'lay-side': '<rect x="2.5" y="3" width="15" height="14" rx="1.5"/><path d="M10 3v14M12.3 6.5h3M12.3 9h3M12.3 11.5h3"/>',
   rows: '<path d="M4 5h12M4 10h12M4 15h12"/>',
   squares: '<rect x="3.5" y="3.5" width="5" height="5" rx="1"/><rect x="11.5" y="3.5" width="5" height="5" rx="1"/><rect x="3.5" y="11.5" width="5" height="5" rx="1"/><rect x="11.5" y="11.5" width="5" height="5" rx="1"/>',
   carbon: '<path fill="currentColor" stroke="none" d="M2.25 2h6v3h-6zM10.5 2h6v3h-6zM5 6.2h6v3h-6zM13.25 6.2h4.75v3h-4.75zM2 10.4h3.5v3h-3.5zM7.75 10.4h6v3h-6zM16 10.4h2v3h-2zM2.25 14.6h6v3h-6zM10.5 14.6h6v3h-6z"/>', // twill: blocks that step along a row at a time
@@ -123,14 +125,18 @@ const FINISH_LINES = {
   select: 'Click a colour or a layer to choose its finish.', pen: 'Click points round an area to give it a finish of its own.', shape: 'Drag out an area to give it a finish of its own.',
   text: 'Words that only show in the shine.', image: 'Logos, pictures and shapes that only show in the shine.', piece: 'Click a panel to give it a finish of its own. Panels you click share one.',
 };
-const TOOLS = ['select', 'hand', 'pen', 'shape', 'band', 'stamp', 'text', 'image', 'piece', 'cargrad', 'extras'];
+// The strip on the left: [name, its tools]. The first few of a group show (two, or as many as
+// the third entry says); clicking its name lists them all.
+const TOOLS = [['', ['select', 'hand']], ['Draw', ['shape', 'pen', 'band', 'stamp']], ['Add', ['text', 'image']], ['Fill', ['piece', 'cargrad', 'extras']]];
 // Finish mode: the same drawing tools, but what they draw is an area
-const FINISH_TOOLS = ['select', 'hand', 'pen', 'shape', 'text', 'image', 'piece'];
+const FINISH_TOOLS = [['', ['select', 'hand']], ['Draw', ['shape', 'pen']], ['Add', ['text', 'image']], ['Fill', ['piece']]];
 // tools and Properties controls that need the template's panels: greyed out without one
 const NEEDS = 'Open a blank template first';
 const PANEL_TOOLS = ['piece', 'cargrad', 'extras'];
 const PANEL_CONTROLS = '[data-act="separate"], [data-act="trim"], [data-act="trimClear"], #f-continues, #f-mirrorFlip, #f-mirrored';
-const MAP_TOOLS = ['mpick', 'hand', 'mcentre', 'mpair', 'mlink', 'mplace'];
+const MAP_TOOLS = [['', ['mpick', 'hand']], ['Match', ['mpair', 'mcentre', 'mlink'], 3], ['Parts', ['mplace']]];
+// drawing a shape: text is a picture and there are no panels to fill, so those are put away
+const SHAPE_TOOLS = [['', ['select']], ['Draw', ['shape', 'pen', 'band', 'stamp']], ['Add', ['image']]];
 const PANELS = ['layers', 'props'];
 const FINISH_TIPS = { gloss: 'Shiny, like new paint', satin: 'A soft sheen, between Gloss and Matte', matte: 'Dull, with a little shine', flat: 'No shine at all', metallic: 'Shiny, with a metal glint', pearl: 'Metallic with a softer glow', candy: 'Deep and glossy, half metal', chrome: 'A mirror: it reflects everything', velvet: 'Metal with a soft, dusty sheen' };
 const WEIGHT_NAMES = { 100: 'Thin', 200: 'Extra light', 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'Semi bold', 700: 'Bold', 800: 'Extra bold', 900: 'Black' };
@@ -188,24 +194,74 @@ async function showFont(f) {
 }
 
 export function initUI(app, actions, version) {
-  const panels = {};
+  // The pane beside the sheet: the list (Layers, and what the other tabs have in its place) and
+  // the settings of what is picked, with a bar between them to share out the height. Its cog has
+  // how it is laid out, kept in this browser. layout: top | under | side; split: the list's share
+  // of the height, null for the usual one.
+  const pane = { layout: 'top', side: 'right', open: 'several', saved: 'card', split: null };
+  try { Object.assign(pane, JSON.parse(localStorage.getItem('next-pane') || '{}')); } catch { /* as it comes */ }
+  const keepPane = () => { try { localStorage.setItem('next-pane', JSON.stringify(pane)); } catch { /* kept for this visit */ } };
+  const panels = {}, dock = $('dock');
   for (const key of PANELS) {
     const p = document.createElement('section');
     p.className = 'panel';
     p.dataset.panel = key;
-    p.innerHTML = `<header><h2></h2><button class="icon" data-p="float" title="Float" aria-label="Float">${svg('float')}</button><button class="icon" data-p="fold" title="Fold" aria-label="Fold">${svg('fold')}</button><button class="icon" data-p="close" title="Hide" aria-label="Hide">${svg('close')}</button></header><div class="body"></div>`;
+    p.innerHTML = '<header><h2></h2></header><div class="body"></div>';
     panels[key] = p;
-    $('dock').append(p);
+    dock.append(p);
   }
-  // the Layers list is made taller or shorter by its bottom edge
-  panels.layers.insertAdjacentHTML('beforeend', '<div class="grip" title="Drag to make the list taller or shorter" aria-hidden="true"></div>');
-  panels.layers.lastChild.addEventListener('pointerdown', (e) => {
-    const body = panels.layers.querySelector('.body'), y0 = e.clientY, h0 = body.offsetHeight;
-    const most = $('stage').clientHeight - 200; // Properties keeps some room
-    const move = (ev) => { body.style.maxHeight = Math.max(60, Math.min(most, h0 + ev.clientY - y0)) + 'px'; };
-    e.target.setPointerCapture(e.pointerId);
-    e.target.addEventListener('pointermove', move);
-    e.target.addEventListener('pointerup', () => e.target.removeEventListener('pointermove', move), { once: true });
+  panels.props.insertAdjacentHTML('beforeend', '<div class="savedbar" hidden></div>');
+  panels.layers.insertAdjacentHTML('afterend', '<div class="grip" title="Drag to share out the height" aria-hidden="true"></div>');
+  const paneBtns = document.createElement('div');
+  paneBtns.className = 'panebtns';
+  paneBtns.innerHTML = `<button type="button" class="icon" data-cog aria-label="Settings of this pane" title="Settings" aria-expanded="false">${svg('cog')}</button><button type="button" class="icon arrow" data-act="show:pane">${svg('chev')}</button>`;
+  const cog = document.createElement('div');
+  cog.className = 'cog';
+  cog.hidden = true;
+  dock.append(cog);
+  // everything about the pane that is not its contents: where things sit, and whether it is there
+  function drawPane() {
+    const on = app.show.pane, first = pane.layout === 'under' ? panels.props : panels.layers;
+    dock.className = `dock lay-${pane.layout}${pane.side === 'left' ? ' onleft' : ''}${on ? '' : ' hid'}`;
+    dock.closest('.app').classList.toggle('paneleft', pane.side === 'left');
+    if (pane.split) dock.style.setProperty('--split', pane.split + '%'); else dock.style.removeProperty('--split');
+    for (const key of PANELS) panels[key].hidden = !on;
+    const home = on ? first.querySelector('header') : dock;
+    if (paneBtns.parentElement !== home) home.append(paneBtns);
+    const arrow = paneBtns.querySelector('.arrow');
+    arrow.classList.toggle('back', (pane.side === 'left') === on);
+    if (arrow.dataset.said === undefined) arrow.title = `${on ? 'Hide' : 'Show'} the pane (Tab)`;
+    arrow.setAttribute('aria-label', on ? 'Hide the pane' : 'Show the pane');
+    paneBtns.querySelector('[data-cog]').setAttribute('aria-expanded', !cog.hidden);
+    if (cog.hidden) return;
+    const pick = (key, title, opts, now) => `<div class="field"><span>${title}</span><div class="seg">${opts.map(([v, name]) => `<button type="button" data-cfg="${key}" data-v="${v}" aria-pressed="${v === now}">${name}</button>`).join('')}</div></div>`;
+    cog.innerHTML = pick('theme', 'Theme', [['light', 'Light'], ['dark', 'Dark'], ['system', 'Match system']], app.theme) +
+      `<div class="field"><span>Accent colour</span><div class="accs">${ACCENTS.map(([k, name]) => `<button type="button" data-cfg="accent" data-v="${k}" data-accent="${k}" title="${name}" aria-label="${name}" aria-pressed="${app.accent === k}"></button>`).join('')}</div></div>` +
+      `<div class="field"><span>Layout</span><div class="lays">${[['top', 'Layers on top'], ['under', 'Properties on top'], ['side', 'Side by side']].map(([v, name]) => `<button type="button" data-cfg="layout" data-v="${v}" aria-pressed="${pane.layout === v}">${svg('lay-' + v)}${name}</button>`).join('')}</div></div>` +
+      pick('side', 'Side of the screen', [['left', 'Left'], ['right', 'Right']], pane.side) +
+      pick('open', 'Open cards', [['one', 'One at a time'], ['several', 'Several']], pane.open) +
+      pick('saved', 'Saved colours', [['card', 'In the Colour card'], ['always', 'Always showing']], pane.saved);
+  }
+  function setPane(key, v) {
+    if (key === 'theme') return actions.setTheme(v);
+    if (key === 'accent') return actions.setAccent(v);
+    pane[key] = v;
+    if (key === 'layout') pane.split = null;
+    if (key === 'open' && v === 'one') { // the first one open stays
+      const first = panels.props.querySelector('.card[open]');
+      openFolds.clear();
+      if (first) openFolds.add(first.id);
+    }
+    keepPane();
+    refresh();
+  }
+  // the bar between the two halves
+  dock.querySelector('.grip').addEventListener('pointerdown', (e) => {
+    const g = e.target, y = e.clientY, h = panels.layers.offsetHeight, all = dock.clientHeight, way = pane.layout === 'under' ? -1 : 1;
+    g.setPointerCapture(e.pointerId);
+    const move = (m) => { pane.split = Math.round(Math.max(90, Math.min(all - 180, h + (m.clientY - y) * way)) / all * 1000) / 10; dock.style.setProperty('--split', pane.split + '%'); };
+    g.addEventListener('pointermove', move);
+    g.addEventListener('lostpointercapture', () => { g.removeEventListener('pointermove', move); keepPane(); }, { once: true });
   });
 
   // ---------- menus ----------
@@ -284,7 +340,7 @@ export function initUI(app, actions, version) {
       ['Ungroup', 'Ctrl+Shift+G', 'ungroup', { off: !actions.selectedLayers().some((l) => l.groupId) }],
     ],
     View: [
-      ['Layers', '', 'show:layers', { tick: app.show.layers }], ['Properties', '', 'show:props', { tick: app.show.props }], 0,
+      ['Layers and Properties', 'Tab', 'show:pane', { tick: app.show.pane }], 0,
       ['Panel outlines', '', 'show:outlines', { tick: app.show.outlines, needs: 1 }], ['Template lines', '', 'show:lines', { tick: app.show.lines, needs: 1 }], ['Mesh', '', 'show:mesh', { tick: app.show.mesh, needs: 1 }], 0,
       ['Exclusion zone', '', '', { sub: [
         ['Show', '', 'toggleZone', { tick: actions.zoneOn(), needs: 1, tip: 'Shows where a league\'s broadcast decals go, so you can keep your paint clear of them' }],
@@ -325,6 +381,17 @@ export function initUI(app, actions, version) {
   const closeMenus = () => document.querySelectorAll('.menu.open').forEach((m) => { m.classList.remove('open'); m.querySelector('.drop').hidden = true; });
 
   // ---------- the strip, modes, hint ----------
+  let openGrp = null; // the tool group whose list is open
+  // what the armed tool draws with, or '' for a tool with nothing to choose
+  function toolOpts() {
+    // the plain shapes in a row, under each one its round-cornered version,
+    // and under that its hollow version (a gap where there is none)
+    const pick = (k) => (k ? `<button type="button" class="tool" data-kind="${k}" title="${SHAPES[k]}" aria-label="${SHAPES[k]}" aria-pressed="${app.shapeKind === k}">${svg(k)}</button>` : '<span></span>');
+    if (app.tool === 'shape') return `<div class="shapes" style="grid-template-columns:repeat(${PLAIN_SHAPES.length}, 1fr)">${[PLAIN_SHAPES, PLAIN_SHAPES.map(roundedOf), PLAIN_SHAPES.map(hollowOf)].map((row) => row.map(pick).join('')).join('')}</div>`;
+    if (app.tool === 'band') return slider('f-band', 4, 300, app.bandWidth, 'Width', 'How wide the band is, in pixels');
+    if (app.tool === 'stamp') return field('Shape', `<select id="f-stamp" title="What each click stamps">${motifOptions(app.stamp.key)}</select>`) + slider('f-stamp-size', 10, 600, app.stamp.size, 'Size', 'How big each stamp is, in pixels');
+    return '';
+  }
   function drawChrome() {
     drawMenus();
     const why = $('m-carnote'); // Live came on, went off or paused: only this line of the Map panel follows
@@ -335,35 +402,29 @@ export function initUI(app, actions, version) {
     const bare = !app.doc.template;
     $('modes').innerHTML = [['map', 'Map', bare ? NEEDS : 'Map: which panel is which, their twins and where they meet. Mirrored uses it'], ['paint', 'Paint', 'Paint: shapes, text and logos'], ['finish', 'Spec', 'Spec map: Gloss, Matte, Chrome']].filter(([id]) => id !== 'finish' || app.doc.target === 'car').map(([id, name, tip]) =>
       `<button data-mode="${id}"${tip ? ` title="${tip}"` : ''}${bare && id === 'map' ? ' disabled' : ''} aria-pressed="${app.mode === id}">${name}</button>`).join('');
-    // drawing a shape: text is a picture and there are no panels to fill, so those two tools are put away
-    const strip = app.workshop ? ['select', 'pen', 'shape', 'band', 'stamp', 'image'] : app.mode === 'map' ? MAP_TOOLS : app.mode === 'finish' ? FINISH_TOOLS : TOOLS;
-    $('tools').innerHTML = strip.map((id) => {
-      const off = bare && PANEL_TOOLS.includes(id);
-      return `<button class="tool" data-tool="${id}" aria-label="${TIPS[id][0]}"${off ? ' aria-disabled="true"' : ''} aria-pressed="${id === 'extras' ? !!actions.swatchAt(app.sel) : app.tool === id}">${svg(id === 'shape' ? app.shapeKind : id)}</button>`;
-    }).join('');
-    // the armed tool's own choices sit right beside the strip
-    const opts = $('toolopts');
-    if (app.tool === 'shape' && app.shapeMenu) {
-      // the plain shapes in a row, under each one its round-cornered version,
-      // and under that its hollow version (a gap where there is none)
-      const pick = (k, up) => (k ? `<button class="tool${up ? ' up' : ''}" data-kind="${k}" title="${SHAPES[k]}" aria-label="${SHAPES[k]}" aria-pressed="${app.shapeKind === k}">${svg(k)}</button>` : '<span></span>');
-      opts.innerHTML = PLAIN_SHAPES.map((k) => pick(k, true)).join('') + PLAIN_SHAPES.map((k) => pick(roundedOf(k), false)).join('') + PLAIN_SHAPES.map((k) => pick(hollowOf(k), false)).join('');
-      opts.style.gridTemplateColumns = `repeat(${PLAIN_SHAPES.length}, auto)`;
-    } else if (app.tool === 'band') {
-      opts.innerHTML = slider('f-band', 4, 300, app.bandWidth, 'Width', 'How wide the band is, in pixels');
-    } else if (app.tool === 'stamp') {
-      opts.innerHTML = field('Shape', `<select id="f-stamp" title="What each click stamps">${motifOptions(app.stamp.key)}</select>`) + slider('f-stamp-size', 10, 600, app.stamp.size, 'Size', 'How big each stamp is, in pixels');
-    }
-    // drawing a shape: its window's own buttons follow what is selected
-    if (app.workshop) { const can = shapeCan(); for (const k of ['wrap', 'split', 'fillIn']) $('sb-' + k).disabled = !can[k]; }
-    opts.classList.toggle('grid', app.tool === 'shape');
-    opts.hidden = !(app.tool === 'shape' && app.shapeMenu) && app.tool !== 'band' && app.tool !== 'stamp';
-    // level with the button it belongs to
+    const strip = app.workshop ? SHAPE_TOOLS : app.mode === 'map' ? MAP_TOOLS : app.mode === 'finish' ? FINISH_TOOLS : TOOLS;
+    const attrs = (id) => `data-tool="${id}" aria-label="${TIPS[id][0]}"${bare && PANEL_TOOLS.includes(id) ? ' aria-disabled="true"' : ''} aria-pressed="${id === 'extras' ? !!actions.swatchAt(app.sel) : app.tool === id}"`;
+    const pic = (id) => svg(id === 'shape' ? app.shapeKind : id);
+    $('tools').innerHTML = strip.map(([name, ids, n = 2]) => {
+      // the tool in use takes the last place when it is one of those kept in the list
+      const top = ids.slice(0, n), rest = ids.slice(n);
+      if (rest.includes(app.tool)) top[n - 1] = app.tool;
+      return `<div class="tgrp"><div class="tpair">${top.map((id) => `<button class="tool" ${attrs(id)}>${pic(id)}</button>`).join('')}</div>` +
+        (!name ? '' : `<button type="button" class="gname" data-grp="${name}" aria-expanded="${openGrp === name}" title="All of them, with their names and keys">${name}${svg('chev')}</button>` +
+          `<div class="tpop"${openGrp === name ? '' : ' hidden'}>${ids.map((id) => `<button type="button" class="ptool" ${attrs(id)}>${pic(id)}<span>${TIPS[id][0]}</span><kbd>${TIPS[id][1]}</kbd></button>`).join('')}</div>`) + '</div>';
+    }).join('<hr>');
+    // The tool's own choices are the first card in the pane. Without the pane (hidden, or while a
+    // shape is drawn) they sit beside the strip.
+    const opts = $('toolopts'), own = app.workshop || !app.show.pane ? toolOpts() : '';
+    opts.hidden = !own;
+    opts.innerHTML = own;
     const btn = $('tools').querySelector('.tool[aria-pressed="true"]');
-    if (btn && !opts.hidden) {
+    if (btn && own) { // level with the button it belongs to
       const r = btn.getBoundingClientRect();
       opts.style.top = Math.max(4, r.top + r.height / 2 - $('stage').getBoundingClientRect().top - opts.offsetHeight / 2) + 'px';
     }
+    // drawing a shape: its window's own buttons follow what is selected
+    if (app.workshop) { const can = shapeCan(); for (const k of ['wrap', 'split', 'fillIn']) $('sb-' + k).disabled = !can[k]; }
     $('hint').innerHTML = hintHtml(actions.hint(), !!app.workshop);
     const live = $('btn-live');
     live.setAttribute('aria-pressed', app.live);
@@ -375,9 +436,7 @@ export function initUI(app, actions, version) {
     live.title = paused ? 'Click to reconnect to the iRacing paints folder'
       : outside ? `Another app (Trading Paints, maybe) changed ${outside.names.join(' and ')}. Live put Overspray's back at ${outside.at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
       : 'Send every change to the car in iRacing';
-    for (const key of PANELS) panels[key].hidden = !app.show[key];
-
-    $('dock').hidden = ![...$('dock').children].some((p) => !p.hidden);
+    drawPane();
   }
 
   // ---------- panels ----------
@@ -562,7 +621,7 @@ export function initUI(app, actions, version) {
         l ? `<label class="pct" title="How strong it is: 0 is see-through"><input class="nbox" data-for="f-opacity" type="number" min="0" max="100" value="${Math.round((l.opacity ?? 1) * 100)}" aria-label="Opacity"></label>` : '') +
       (l && l.type === 'fill' ? fadeHtml(l) : '') +
       (used.length ? `<div class="field"><span>Colours in use</span><div class="sws">${used.map((c) => square(c, `data-col="${c}"`, c.toUpperCase(), c === cur)).join('')}</div></div>` : '') +
-      `<div class="field"><span>Saved colours</span>${savedHtml(linked)}</div>`,
+      (pane.saved === 'always' ? '' : `<div class="field"><span>Saved colours</span>${savedHtml(linked)}</div>`),
       `<i class="sdot" style="--c:${esc(cur)}"></i>${esc(named ? named.name : cur.toUpperCase())}`);
   }
   const savedHtml = (linked) => (app.doc.palette.length ? `<div class="sws">${app.doc.palette.map((c) => `<button type="button" data-pal="${esc(c.id)}" class="${c.id === linked ? 'on' : ''}" style="--c:${esc(c.color)}" title="${esc(`${c.name} · ${c.color.toUpperCase()}\nWhat is set to it changes when it does. Right-click to rename or change it.`)}" aria-label="${esc(c.name)}"></button>`).join('')}</div>` : '') +
@@ -608,6 +667,9 @@ export function initUI(app, actions, version) {
       (f.carbon || f.sparkle ? `<div class="acts"><button class="btn full" data-act="partSettings" title="Its size, strength and the rest, on the Spec tab">${f.carbon ? 'Carbon' : 'Sparkle'} settings</button></div>` : '');
   }
   const paintOverHtml = (l) => `<label class="switch" title="Off: it looks fitted after the car was painted, and nothing running across the panel covers it. On: what is above Parts in the Layers list goes over it. A logo put on the part itself always shows.">Livery on top<input id="f-paintover" type="checkbox"${l.paintOver ? ' checked' : ''}></label>`;
+  // nothing is selected: a tool that paints shows the colour it will use
+  const PAINTERS = ['shape', 'pen', 'band', 'stamp', 'text', 'piece'];
+  const toolCard = () => { const html = toolOpts(); return html && fold('f-tool', app.tool === 'shape' ? 'Shape to draw' : TIPS[app.tool][0], html); };
   function propsHtml() {
     if (app.sel === 'base') return colourCard(null);
     if (actions.swatchAt(app.sel)) { // Car extras: the pit box, colour squares, pitboard and name plate, one at a time
@@ -645,7 +707,7 @@ export function initUI(app, actions, version) {
     }
     const l = app.doc.layers.find((x) => x.id === app.sel);
     if (app.picking || (l && l.pattern)) return patternHtml(l && l.pattern ? l : null);
-    if (!l) return colourCard(null);
+    if (!l) return PAINTERS.includes(app.tool) ? colourCard(null) : '<div class="note">Click a layer, or something on the car, to change it.</div>';
     if (l.car) { // one fade over the whole car: its colours and car lines are set in its own window
       return `<div class="cgsw" style="background:${carCss(l.car.blocks)}"></div>` +
         `<div class="acts"><button class="btn" data-act="openCarGradient" title="Its colours along the car, and which stretch of the car each panel is">Edit gradient…</button></div>` +
@@ -711,7 +773,7 @@ export function initUI(app, actions, version) {
       slider('f-fontSize', 40, 400, l.fontSize || 160, 'Size');
   }
   // the folds left open stay open while the panel is redrawn, and next visit
-  const openFolds = new Set(['f-colour', 'f-textc', 'f-patc', 'f-place']);
+  const openFolds = new Set(['f-tool', 'f-colour', 'f-textc', 'f-patc', 'f-place']);
   try { const kept = JSON.parse(localStorage.getItem('next-cards')); if (Array.isArray(kept)) { openFolds.clear(); kept.forEach((id) => openFolds.add(id)); } } catch { /* the usual ones open */ }
   const trimCount = (l) => (Array.isArray(l.clip) ? l.clip.length : 0);
   // Trim keeps its name: lit while panels are being picked, with how many it is trimmed to
@@ -992,17 +1054,20 @@ export function initUI(app, actions, version) {
   const SCROLLS = ['.fonts', '.ptiles'];
   function drawPanels() {
     const inMap = app.mode === 'map', inFinish = app.mode === 'finish';
-    const props = panels.props.querySelector('.body'), about = JSON.stringify([app.mode, app.sel, app.ftarget, app.piece]), same = about === was;
+    const props = panels.props.querySelector('.body'), about = JSON.stringify([app.mode, app.tool, app.sel, app.ftarget, app.piece]), same = about === was;
     // lists stay where they were scrolled to, and the font search keeps the cursor
     const at = same ? SCROLLS.map((q) => (props.querySelector(q) || {}).scrollTop) : [], hold = document.activeElement && document.activeElement.id === 'f-fontq';
     if (!same) { was = about; fontQ = ''; }
     drawHeads();
     panels.layers.querySelector('.body').innerHTML = inMap ? piecesHtml() : inFinish ? finishesHtml() : layersHtml();
-    props.innerHTML = inMap ? pieceHtml() : inFinish ? finishHtml() : propsHtml();
+    props.innerHTML = inMap ? pieceHtml() : toolCard() + (inFinish ? finishHtml() : propsHtml());
     // something else picked, and none of its cards is one left open: its first one opens
     const cards = [...props.querySelectorAll(':scope > .card')];
     if (!same && cards.length && !cards.some((c) => c.open)) cards[0].open = true;
     if (!same) props.scrollTop = 0;
+    const bar = panels.props.querySelector('.savedbar'), sel = actions.selected();
+    bar.hidden = pane.saved !== 'always' || app.mode !== 'paint';
+    bar.innerHTML = bar.hidden ? '' : '<b>Saved colours</b>' + savedHtml(app.sel === 'base' ? app.doc.baseRef : sel ? sel.colorRef : null);
     if (fontQ) findFonts();
     SCROLLS.forEach((q, i) => {
       const box = props.querySelector(q), on = box && box.querySelector('[aria-pressed="true"]');
@@ -1191,11 +1256,10 @@ export function initUI(app, actions, version) {
       actions.change({ panels: false });
     }
   });
-  $('toolopts').addEventListener('input', (e) => {
-    if (e.target.id === 'f-stamp-size') { actions.setStamp({ size: +e.target.value }); return; }
-    if (e.target.id === 'f-stamp') { actions.setStamp({ key: e.target.value }); return; }
-    if (e.target.id !== 'f-band') return;
-    actions.setBandWidth(+e.target.value);
+  document.addEventListener('input', (e) => { // the armed tool's own choices, in the pane or beside the strip
+    if (e.target.id === 'f-stamp-size') actions.setStamp({ size: +e.target.value });
+    else if (e.target.id === 'f-stamp') actions.setStamp({ key: e.target.value });
+    else if (e.target.id === 'f-band') actions.setBandWidth(+e.target.value);
   });
   // Layers list: drag a row up or down to change what is in front of what.
   // The top of the list is the front of the sheet.
@@ -1328,6 +1392,10 @@ export function initUI(app, actions, version) {
   });
   panels.props.addEventListener('toggle', (e) => {
     if (!e.target.classList.contains('card')) return;
+    if (e.target.open && pane.open === 'one') { // the others close
+      openFolds.clear();
+      for (const c of panels.props.querySelectorAll('.card[open]')) if (c !== e.target) c.open = false;
+    }
     if (e.target.open) openFolds.add(e.target.id); else openFolds.delete(e.target.id);
     try { localStorage.setItem('next-cards', JSON.stringify([...openFolds])); } catch { /* kept for this visit */ }
   }, true);
@@ -1839,7 +1907,7 @@ export function initUI(app, actions, version) {
       ['Text', ['T']], ['Fill panel', ['G']],
     ]],
     ['View', [
-      ['Pan', ['Space', 'Drag'], ['Middle-drag']], ['Zoom', ['Scroll']], ['Zoom in', ['+']], ['Zoom out', ['−']], ['Fit to screen', ['F']],
+      ['Pan', ['Space', 'Drag'], ['Middle-drag']], ['Zoom', ['Scroll']], ['Zoom in', ['+']], ['Zoom out', ['−']], ['Fit to screen', ['F']], ['Show or hide the side pane', ['Tab']],
       ['Map in sim', ['C']], ['Panel colours in sim', ['1']], ['Linked edges in sim', ['2']], ['Centrelines in sim', ['3']],
     ]],
     ['Selection', [
@@ -1917,6 +1985,16 @@ export function initUI(app, actions, version) {
   };
   document.addEventListener('click', (e) => {
     document.querySelector('.ctx')?.remove();
+    const cogBtn = e.target.closest('[data-cog]'), grp = e.target.closest('[data-grp]');
+    if (cogBtn || (!cog.hidden && !cog.contains(e.target))) { cog.hidden = !cogBtn || !cog.hidden; drawPane(); }
+    if (cogBtn) return closeMenus();
+    if (grp || openGrp) { // a tool group's list: opened by its name, shut by any click
+      openGrp = grp && openGrp !== grp.dataset.grp ? grp.dataset.grp : null;
+      for (const g of $('tools').querySelectorAll('[data-grp]')) { g.setAttribute('aria-expanded', g.dataset.grp === openGrp); g.nextElementSibling.hidden = g.dataset.grp !== openGrp; }
+      if (grp) return closeMenus();
+    }
+    const cfg = e.target.closest('[data-cfg]');
+    if (cfg) { setPane(cfg.dataset.cfg, cfg.dataset.v); return drawPane(); }
     const menuBtn = e.target.closest('.menu > button');
     if (menuBtn) {
       const m = menuBtn.parentElement, on = !m.classList.contains('open');
@@ -1984,13 +2062,6 @@ export function initUI(app, actions, version) {
       // a layer's own row is that layer alone, even in a group; the group's row is the group
       return actions.select(t.dataset.layer, e.ctrlKey || e.metaKey || e.shiftKey, !t.dataset.group && panels.layers.contains(t));
     }
-    if (t.dataset.p) {
-      const p = t.closest('.panel'), key = p.dataset.panel;
-      if (t.dataset.p === 'fold') p.querySelector('.body').hidden = !p.querySelector('.body').hidden;
-      if (t.dataset.p === 'close') { app.show[key] = false; actions.saveView(); } // kept straight away, so a hidden panel stays hidden
-      if (t.dataset.p === 'float') setFloat(key, !p.classList.contains('float'));
-      refresh();
-    }
   });
 
   // a submenu that would run off the right of the window opens to the left instead
@@ -2005,15 +2076,14 @@ export function initUI(app, actions, version) {
   const openCtx = (e, items) => {
     e.preventDefault();
     document.querySelector('.ctx')?.remove();
-    const m = document.createElement('div'), box = $('stage').getBoundingClientRect();
+    const m = document.createElement('div');
     m.className = 'drop ctx';
     m.innerHTML = items.map(itemHtml).join('');
-    $('stage').append(m);
-    m.style.left = Math.max(4, Math.min(e.clientX - box.left, box.width - m.offsetWidth - 4)) + 'px';
-    m.style.top = Math.max(4, Math.min(e.clientY - box.top, box.height - m.offsetHeight - 4)) + 'px';
+    document.body.append(m);
+    m.style.left = Math.max(4, Math.min(e.clientX, innerWidth - m.offsetWidth - 4)) + 'px';
+    m.style.top = Math.max(4, Math.min(e.clientY, innerHeight - m.offsetHeight - 4)) + 'px';
   };
   $('stage').addEventListener('contextmenu', (e) => {
-    if (e.target.closest('.panel')) return;
     openCtx(e, app.mode === 'map' ? [['Fit to screen', 'F', 'fit']] : ctxItems(0, ['Fit to screen', 'F', 'fit'])); // the Map tab has no layers to act on
   });
   panels.layers.addEventListener('contextmenu', (e) => {
@@ -2026,55 +2096,16 @@ export function initUI(app, actions, version) {
     openCtx(e, ctxItems());
   });
 
-  function setFloat(key, floating) {
-    const p = panels[key], t = p.querySelector('[data-p="float"]'), n = PANELS.indexOf(key);
-    p.classList.toggle('float', floating);
-    t.innerHTML = svg(floating ? 'dock' : 'float');
-    t.title = floating ? 'Dock' : 'Float';
-    t.setAttribute('aria-label', t.title);
-    if (floating) { $('stage').append(p); p.style.left = 24 + n * 24 + 'px'; p.style.top = 20 + n * 150 + 'px'; }
-    else {
-      p.style.left = p.style.top = '';
-      const next = PANELS.slice(n + 1).map((k) => panels[k]).find((q) => q.parentElement === $('dock'));
-      next ? next.before(p) : $('dock').append(p);
-    }
-  }
-  // where the cards are, for the next visit (app.js keeps it with the other view choices)
-  const layout = () => Object.fromEntries(PANELS.map((k) => {
-    const p = panels[k], body = p.querySelector('.body');
-    return [k, { float: p.classList.contains('float'), left: parseFloat(p.style.left), top: parseFloat(p.style.top), folded: body.hidden, height: body.style.maxHeight }];
-  }));
-  function setLayout(saved) {
-    const st = $('stage');
-    for (const k of PANELS) {
-      const s = saved && saved[k], p = panels[k], body = p.querySelector('.body');
-      if (!s) continue;
-      body.hidden = !!s.folded;
-      if (/^\d+(\.\d+)?px$/.test(s.height || '')) body.style.maxHeight = s.height;
-      if (!s.float) continue;
-      setFloat(k, true);
-      // the window may be smaller this time: keep the header where it can be grabbed
-      if (Number.isFinite(s.left)) p.style.left = Math.max(0, Math.min(st.clientWidth - 60, s.left)) + 'px';
-      if (Number.isFinite(s.top)) p.style.top = Math.max(0, Math.min(st.clientHeight - 30, s.top)) + 'px';
-    }
-  }
-
-  // floating panels move by their header
-  let drag = null;
-  document.addEventListener('pointerdown', (e) => {
-    const h = e.target.closest('.panel.float > header');
-    if (!h || e.target.closest('button')) return;
-    const p = h.parentElement;
-    drag = { p, dx: e.clientX - p.offsetLeft, dy: e.clientY - p.offsetTop };
-    h.setPointerCapture(e.pointerId);
-  });
-  document.addEventListener('pointermove', (e) => {
-    if (!drag) return;
-    const st = $('stage');
-    drag.p.style.left = Math.max(0, Math.min(st.clientWidth - 60, e.clientX - drag.dx)) + 'px';
-    drag.p.style.top = Math.max(0, Math.min(st.clientHeight - 30, e.clientY - drag.dy)) + 'px';
-  });
-  document.addEventListener('pointerup', () => { drag = null; });
+  // Esc shuts what is open over the screen before it means anything else
+  window.addEventListener('keydown', (e) => {
+    const ctx = document.querySelector('.ctx'), menu = document.querySelector('.menu.open');
+    if (e.key !== 'Escape' || (cog.hidden && !openGrp && !ctx && !menu)) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    cog.hidden = true; openGrp = null;
+    if (ctx) ctx.remove();
+    closeMenus();
+    drawChrome();
+  }, true);
 
   // ---------- tips ----------
   // Whatever has a title says it in the app's own look, a moment after the pointer
@@ -2100,8 +2131,8 @@ export function initUI(app, actions, version) {
       if (more) more.onclick = () => { tipOff(); actions.tour(learn); };
     } else tipBox.textContent = words;
     (el.closest('dialog') || document.body).append(tipBox);
-    const r = el.getBoundingClientRect(), w = tipBox.offsetWidth, h = tipBox.offsetHeight, beside = !!el.closest('.tools');
-    const x = beside ? r.right + 8 : r.left + r.width / 2 - w / 2, y = beside ? r.top : r.bottom + 7 + h < innerHeight ? r.bottom + 7 : r.top - h - 7;
+    const r = el.getBoundingClientRect(), w = tipBox.offsetWidth, h = tipBox.offsetHeight, beside = !!el.closest('.tools'), left = r.left > innerWidth / 2;
+    const x = beside ? (left ? r.left - w - 8 : r.right + 8) : r.left + r.width / 2 - w / 2, y = beside ? r.top : r.bottom + 7 + h < innerHeight ? r.bottom + 7 : r.top - h - 7;
     tipBox.style.left = Math.max(6, Math.min(innerWidth - w - 6, x)) + 'px';
     tipBox.style.top = Math.max(6, Math.min(innerHeight - h - 6, y)) + 'px';
   };
@@ -2130,5 +2161,5 @@ export function initUI(app, actions, version) {
 
   // put the cursor in a Properties box, ready to type over what is there
   const focusField = (id) => { const el = $(id); if (el) { el.focus(); if (el.select) el.select(); } };
-  return { pickStop, layout, setLayout, refresh, refreshChrome, say, ask, askText, zoneSubmit, pictureParts, pickList, oldItems, pickProject, carSetup, shortcuts, whatsNew, editColour, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
+  return { pickStop, refresh, refreshChrome, say, ask, askText, zoneSubmit, pictureParts, pickList, oldItems, pickProject, carSetup, shortcuts, whatsNew, editColour, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
 }

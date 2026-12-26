@@ -28,6 +28,7 @@
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 /* Accent colour: only the main colour changes. White words stay on every one. */
+[data-accent="slate"] { --main: #55749A; --main-hover: #476181; }
 [data-accent="red"] { --main: #D53C46; --main-hover: #B43139; --link-dark: #FE8A88; }
 [data-accent="orange"] { --main: #EC620E; --main-hover: #CC530A; --link-light: #B34707; --link-dark: #FF9560; }
 [data-accent="lime"] { --main: #47A01A; --main-hover: #3B8813; --link-light: #31740F; --link-dark: #7FD155; }
@@ -56,7 +57,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 1px
 ::-webkit-scrollbar-thumb:hover { border-width: 1px; }
 @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: var(--outline) transparent; } }
 
-.app { height: 100%; display: grid; grid-template: "bar bar" auto "tools stage" minmax(0, 1fr) "foot foot" auto / auto minmax(0, 1fr); }
+.app { height: 100%; display: grid; grid-template: "bar bar bar" auto "tools stage dock" minmax(0, 1fr) "foot foot foot" auto / auto minmax(0, 1fr) auto; }
+.app.paneleft { grid-template: "bar bar bar" auto "dock stage tools" minmax(0, 1fr) "foot foot foot" auto / auto minmax(0, 1fr) auto; }
 
 /* top bar */
 .bar { grid-area: bar; display: flex; align-items: center; gap: 4px 14px; flex-wrap: wrap; padding: 6px 14px; background: var(--bar); border-bottom: 1px solid var(--line); }
@@ -113,7 +115,25 @@ body:is(.workshop, .reviewpage, .mapperpage) .right { margin-left: auto; } /* th
 .pill.bad i { background: var(--bad); }
 
 /* tool strip */
-.tools { grid-area: tools; display: flex; flex-direction: column; gap: 2px; padding: 6px; background: var(--panel); border-right: 1px solid var(--track); }
+.tools { grid-area: tools; position: relative; z-index: 8; display: flex; flex-direction: column; gap: 2px; padding: 6px; background: var(--panel); border-right: 1px solid var(--track); }
+.paneleft .tools { border-right: 0; border-left: 1px solid var(--track); }
+.tools hr { width: 100%; border: 0; border-top: 1px solid var(--track); margin: 5px 0; }
+/* tools in groups: two to a row, the group's name under them opens the list of all of them */
+.tgrp { position: relative; }
+.tpair { display: grid; grid-template-columns: repeat(2, 38px); gap: 2px; }
+.gname { display: flex; align-items: center; justify-content: center; gap: 1px; width: 100%; min-height: 24px; margin-top: 2px; color: var(--muted); font-size: 12px; }
+.gname:hover, .gname[aria-expanded="true"] { background: var(--hover); color: var(--fg); }
+.gname svg { width: 13px; height: 13px; rotate: 90deg; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tpop { position: absolute; z-index: 20; top: 0; left: calc(100% + 10px); min-width: 196px; padding: 5px; background: var(--panel); border: 1px solid var(--outline); border-radius: 9px; box-shadow: 0 8px 24px var(--shade); }
+.paneleft .tpop { left: auto; right: calc(100% + 10px); }
+.ptool { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 0 10px; text-align: left; white-space: nowrap; }
+.ptool svg { width: 21px; height: 21px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.ptool span { flex: 1; }
+.ptool kbd { color: var(--muted); font: 12px var(--mono); }
+.ptool:hover { background: var(--hover); }
+.ptool[aria-pressed="true"] { background: var(--main); color: var(--on-fill); }
+.ptool[aria-pressed="true"] kbd { color: inherit; }
+.ptool[aria-disabled="true"] { color: var(--muted); }
 .tool { position: relative; width: 38px; height: 38px; display: grid; place-items: center; }
 .tool:hover:not(:disabled) { background: var(--hover); }
 .tool[aria-pressed="true"], .tool[aria-pressed="true"]:hover:not(:disabled) { background: var(--main); color: var(--on-fill); }
@@ -207,27 +227,54 @@ body.mapperpage.reviewlist #menus { display: flex !important; }
 .tip .pic { display: grid; place-items: center; height: 64px; margin-bottom: 8px; border-radius: 5px; background: var(--page); }
 .tip .pic svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
 
-/* panels: cards anchored to the right edge, canvas showing around them */
-/* Each card is only as tall as what is in it. When they would run off the
-   bottom, Layers keeps its height (30% of the screen, or what its bottom edge
-   was dragged to) and Properties takes the rest and scrolls inside itself. */
-.dock { position: absolute; top: 12px; right: 12px; width: 318px; max-height: calc(100% - 24px); display: flex; flex-direction: column; gap: 10px; overflow: hidden; padding: 2px; }
-.dock > .panel[data-panel="props"] { flex: 0 1 auto; min-height: 0; }
-.dock > .panel[data-panel="props"] > .body { flex: 1 1 auto; min-height: 0; max-height: none; }
-.panel[data-panel="layers"] > .body { max-height: 30vh; gap: 0; }
+/* The pane beside the sheet: the list, a bar to drag, and the settings under it (or over it, or
+   beside it: .lay-*). --split is the list's share of the height; --pane is one half's width. */
+.dock { --pane: 318px; --split: 46%; grid-area: dock; position: relative; z-index: 7; display: flex; flex-direction: column; width: var(--pane); min-height: 0; background: var(--panel); border-left: 1px solid var(--track); }
+.dock.onleft { border-left: 0; border-right: 1px solid var(--track); }
+@media (max-height: 760px) { .dock { --split: 34%; } } /* a laptop: the settings need the room more */
+.panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.panel[data-panel="layers"] { flex: 0 0 var(--split); }
+.panel[data-panel="props"] { flex: 1 1 0; }
+.lay-under .panel[data-panel="layers"] { order: 3; } .lay-under .grip { order: 2; }
+.lay-side { flex-direction: row-reverse; width: calc(var(--pane) * 2); }
+.lay-side.onleft { flex-direction: row; }
+.lay-side .panel[data-panel="layers"], .lay-side .panel[data-panel="props"] { flex: 0 0 50%; }
+.lay-side .grip { display: none; }
+.lay-side .panel[data-panel="props"] { border-right: 1px solid var(--track); }
+.lay-side.onleft .panel[data-panel="props"] { border-right: 0; border-left: 1px solid var(--track); }
+/* put away: a strip with the arrow and the cog, so the way back is where it was */
+.dock.hid { width: auto; padding: 8px 6px; }
+.hid .grip { display: none; }
+.hid .panebtns { flex-direction: column-reverse; gap: 6px; }
+.panebtns { display: flex; gap: 2px; flex: none; }
+.arrow.back svg { rotate: 180deg; }
 .grip { flex: none; height: 13px; cursor: ns-resize; touch-action: none; display: grid; place-items: center; }
 .grip::after { content: ""; width: 40px; height: 4px; border-radius: 2px; background: var(--outline); }
 .grip:hover::after { background: var(--main); }
-.panel { display: flex; flex-direction: column; flex: none; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
-.panel.float { position: absolute; z-index: 10; width: 318px; box-shadow: 0 12px 34px var(--shade); }
-.panel > header { display: flex; align-items: center; gap: 2px; min-height: 40px; padding: 4px 8px 4px 14px; }
-.panel.float > header { cursor: grab; background: var(--hover); touch-action: none; }
+.panel > header { flex: none; display: flex; align-items: center; gap: 2px; min-height: 40px; padding: 4px 8px 4px 14px; }
+.lay-top .grip + .panel > header, .lay-under .panel[data-panel="layers"] > header { min-height: 30px; padding-top: 0; }
 .panel h2 { margin: 0 auto 0 0; min-width: 0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel h2 span { font-weight: 400; }
-.panel header .icon { width: 24px; height: 24px; }
-.panel header .icon svg { width: 15px; height: 15px; }
-.body { padding: 4px 2px 12px 10px; display: flex; flex-direction: column; gap: 7px; max-height: 46vh; overflow: auto; scrollbar-gutter: stable; }
+.panebtns .icon { width: 28px; height: 28px; }
+.body { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 7px; padding: 4px 2px 12px 10px; overflow: auto; scrollbar-gutter: stable; }
+.panel[data-panel="layers"] > .body { gap: 0; padding: 0 0 6px 8px; }
 .body > * { flex-shrink: 0; } /* a long panel scrolls; its rows keep their height */
+/* the closed cards after the last open one wait at the foot of the pane, always in the same place */
+.body > .card[open]:not(:has(~ .card[open])) + .card { margin-top: auto; }
+.savedbar { flex: none; display: flex; flex-direction: column; gap: 7px; padding: 9px 12px 12px; border-top: 1px solid var(--track); }
+/* the cog's menu: how the screen looks and is laid out */
+.cog { position: absolute; z-index: 9; top: 40px; right: 8px; width: 302px; max-width: calc(100vw - 60px); display: flex; flex-direction: column; gap: 12px; padding: 12px; background: var(--panel); border: 1px solid var(--outline); border-radius: 9px; box-shadow: 0 10px 28px var(--shade); }
+.onleft .cog { right: auto; left: 8px; }
+.hid .cog { top: 8px; right: calc(100% + 8px); } .hid.onleft .cog { right: auto; left: calc(100% + 8px); }
+.cog .seg button { flex: 1 1 auto; padding: 0 6px; white-space: nowrap; }
+.accs { display: flex; justify-content: center; gap: 12px; padding: 4px 0; }
+.accs button { width: 30px; height: 30px; background: var(--main); }
+.accs button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--text); }
+.lays { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.lays button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 7px 2px; border: 1px solid var(--track); font-size: 12px; line-height: 1.2; }
+.lays svg { width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 1; stroke-linejoin: round; }
+.lays button:hover { background: var(--hover); }
+.lays button[aria-pressed="true"] { background: var(--main); border-color: var(--main); color: var(--on-fill); }
 
 /* ---------- rows in a list: layers, finishes, panels, pairs ---------- */
 .row { position: relative; display: flex; align-items: center; gap: 7px; width: 100%; min-height: 38px; padding: 0 5px 0 9px; font-weight: 600; text-align: left; cursor: pointer; }
@@ -420,8 +467,11 @@ input[type="color"]:disabled { opacity: .45; cursor: default; }
 .tsw.none { background: linear-gradient(135deg, transparent 47%, var(--bad) 47% 53%, transparent 53%), #fff; }
 .tname { flex: 1; margin: 0 -3px; padding: 4px 0 2px; line-height: 1.15; overflow-wrap: anywhere; display: flex; justify-content: center; }
 .toolopts { position: absolute; left: 8px; top: 10px; z-index: 5; display: flex; flex-direction: column; gap: var(--gap); width: 280px; padding: 10px; background: var(--panel); border: 1px solid var(--track); border-radius: 9px; box-shadow: 0 4px 14px var(--shade); }
-.toolopts.grid, .shapes { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 3px; }
-.toolopts.grid { gap: 3px; }
+.toolopts:has(.shapes) { width: 400px; }
+.paneleft .toolopts { left: auto; right: 8px; }
+.shapes { display: grid; gap: 2px; }
+.shapes .tool { width: auto; height: 32px; }
+.shapes .tool svg { width: 19px; height: 19px; }
 .note { color: var(--muted); font-size: 13px; }
 .panel[data-panel="layers"] .note { padding-inline: 4px; }
 button.link { all: unset; color: var(--link); cursor: pointer; }
@@ -447,7 +497,7 @@ button.link:focus-visible { outline: 2px solid var(--text); outline-offset: 1px;
 .btn.quiet:hover:not(:disabled) { background: var(--hover); border-color: transparent; }
 .btn:disabled { opacity: 1; cursor: default; background: var(--track); border-color: var(--track); color: var(--text-quiet); }
 
-.ctx { position: absolute; z-index: 40; top: 0; left: 0; }
+.ctx { position: fixed; z-index: 40; top: 0; left: 0; }
 /* the colour pop-up (picker.js) */
 .cpick { position: fixed; z-index: 45; width: 244px; display: flex; flex-direction: column; gap: var(--gap); padding: 10px; background: var(--panel); border: 1px solid var(--outline); border-radius: 9px; box-shadow: 0 10px 28px var(--shade); }
 .cpick[hidden], .cpick [hidden] { display: none; }
@@ -549,7 +599,7 @@ dialog .dbody .kitcol { display: flex; align-items: center; justify-content: spa
 
 @media (max-width: 760px) {
   .tools { padding: 6px 3px; }
-  .dock { width: min(268px, calc(100% - 24px)); }
+  .dock { --pane: 264px; }
   .hint { display: none; }
   .modes { margin-inline: 0; }
 }
@@ -557,8 +607,6 @@ dialog .dbody .kitcol { display: flex; align-items: center; justify-content: spa
 
 #lib-only { flex-wrap: wrap; } /* each filter as wide as its name and count */
 #lib-only button { flex: none; white-space: nowrap; }
-/* floating, Properties stops short of the bottom of the screen */
-.panel.float[data-panel="props"] > .body { max-height: 70vh; }
 
 .dot.big { width: 34px; height: 34px; }
 .dot.big:hover { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--text); }

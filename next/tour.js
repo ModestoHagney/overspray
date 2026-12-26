@@ -9,15 +9,15 @@
 const $ = (id) => document.getElementById(id);
 const seen = (el) => el && el.getClientRects().length > 0;
 const q = (sel) => document.querySelector(sel);
-const tool = (id) => () => q(`[data-tool="${id}"]`);
+const tool = (id) => () => { const all = [...document.querySelectorAll(`#tools [data-tool="${id}"]`)]; return all.find(seen) || all[0]; }; // one kept in a group's list is there, but not on screen
 const NEEDS = ' Opens once a template is in.';
 // Paint mode's own strip: the tools steps point at are only there
 const noSpec = () => !q('[data-mode="finish"]'); // a helmet or a suit has no Spec tab
 const toMode = (m) => () => { const b = q(`[data-mode="${m}"]`); if (b && b.getAttribute('aria-pressed') !== 'true') b.click(); };
 const toPaint = toMode('paint');
 const shown = (...els) => els.find(seen) || null; // the first of them on screen
-// a tool picked, as its button would: Shape opens its row of shapes again
-const pick = (id, app) => () => { const b = tool(id)(); if (b && (b.getAttribute('aria-pressed') !== 'true' || (id === 'shape' && !app.shapeMenu))) b.click(); };
+// a tool picked, as its button would
+const pick = (id) => () => { const b = tool(id)(); if (b && b.getAttribute('aria-pressed') !== 'true') b.click(); };
 // several elements as one spot: the box round all of them on screen
 const around = (...els) => {
   const on = els.filter(seen);
@@ -27,8 +27,10 @@ const around = (...els) => {
     return { left, top, right, bottom, width: right - left, height: bottom - top };
   } };
 };
-// a tool and its options box beside it (Shape's shapes, Band's width, Stamp's shape and size)
-const withOpts = (id) => () => around(tool(id)(), $('toolopts'));
+// a tool's options (Shape's shapes, Band's width, Stamp's shape and size): its card in the pane, or the tool with its box beside it
+const withOpts = (id) => () => shown($('f-tool')) || around(tool(id)(), $('toolopts'));
+// a tool group's list opened, for a tool that is kept in it
+const openGroup = (name) => () => setTimeout(() => { const b = q(`[data-grp="${name}"]`); if (b && b.getAttribute('aria-expanded') !== 'true') b.click(); }); // after the click on Next, which would shut it again
 const doThen = (...fs) => () => fs.forEach((f) => f());
 
 const TUTORIALS = {
@@ -47,24 +49,24 @@ const TUTORIALS = {
       { at: () => null, text: '<b>Open the car in iRacing.</b> In iRacing, go to My Content › My Licensed Cars, select (or search for) the car your template is for, click View Car, then click the Car Model tab. It shows the car in 3D with your paint on it. Keep it open.' },
       { at: () => document.querySelector('[data-tool="piece"]'),
         text: '<b>Fill panel (G).</b> Pick it, then click a panel on the sheet.',
-        start: () => { toPaint(); pick('select', app)(); layers = app.doc.layers.length; }, done: () => app.doc.layers.length > layers },
+        start: () => { toPaint(); pick('select')(); layers = app.doc.layers.length; }, done: () => app.doc.layers.length > layers },
       { at: () => $('btn-live'), text: '<b>Look at the car in iRacing.</b> The panel you filled should now be painted. Every change you make goes to the car like this while Live is on.' },
       { at: () => null, text: '<b>You are set up.</b> Hover any button to see what it does, and F1 lists the keys.' },
     ];
   },
   painting: (app) => [
-    { at: tool('select'), start: doThen(toPaint, pick('select', app)), text: '<b>Select (V).</b> Click something on the sheet to pick it, then drag to move it. Its settings show in Properties on the right.' },
-    { at: tool('hand'), start: pick('hand', app), text: '<b>Hand (H).</b> Drag to move around the sheet. Holding Space does the same with any tool, and the mouse wheel zooms.' },
-    { at: tool('pen'), start: pick('pen', app), text: '<b>Pen (P).</b> Click points to draw your own shape. Enter finishes it.' },
-    { at: withOpts('shape'), start: pick('shape', app), text: '<b>Shape (U).</b> Ready-made shapes. Pick one beside the tool, then drag on the sheet to size it. Each one is a layer of its own.' },
-    { at: withOpts('band'), start: pick('band', app), text: '<b>Band (B).</b> A straight stripe. Click where it starts, then where it ends. It snaps to panel edges. Its width is beside the tool.' },
-    { at: withOpts('stamp'), start: pick('stamp', app), text: '<b>Stamp (S).</b> Pick a shape and a size beside the tool, then each click drops another copy, all the same size. The copies go in one Stamps layer, so they move and change colour together.' },
-    { at: tool('text'), start: pick('text', app), text: '<b>Text (T).</b> Click where the text goes, then type. The font is in Properties.' },
+    { at: tool('select'), start: doThen(toPaint, pick('select')), text: '<b>Select (V).</b> Click something on the sheet to pick it, then drag to move it. Its settings show in Properties on the right.' },
+    { at: tool('hand'), start: pick('hand'), text: '<b>Hand (H).</b> Drag to move around the sheet. Holding Space does the same with any tool, and the mouse wheel zooms.' },
+    { at: tool('pen'), start: pick('pen'), text: '<b>Pen (P).</b> Click points to draw your own shape. Enter finishes it.' },
+    { at: withOpts('shape'), start: pick('shape'), text: '<b>Shape (U).</b> Ready-made shapes. Pick one here, then drag on the sheet to size it. Each one is a layer of its own.' },
+    { at: withOpts('band'), start: pick('band'), text: '<b>Band (B).</b> A straight stripe. Click where it starts, then where it ends. It snaps to panel edges. This is its width.' },
+    { at: withOpts('stamp'), start: pick('stamp'), text: '<b>Stamp (S).</b> Pick a shape and a size here, then each click drops another copy, all the same size. The copies go in one Stamps layer, so they move and change colour together.' },
+    { at: tool('text'), start: pick('text'), text: '<b>Text (T).</b> Click where the text goes, then type. The font is in Properties.' },
     { at: tool('image'), text: '<b>Library.</b> Logos, pictures and the shapes you have saved. The Library tutorial shows it.' },
-    { at: tool('piece'), start: () => { if (app.doc.template) pick('piece', app)(); }, text: '<b>Fill panel (G).</b> Click a panel to fill it. The next panels you click join the same layer. Press G again to start a new one.' + NEEDS },
+    { at: tool('piece'), start: () => { if (app.doc.template) pick('piece')(); }, text: '<b>Fill panel (G).</b> Click a panel to fill it. The next panels you click join the same layer. Press G again to start a new one.' + NEEDS },
     { at: tool('cargrad'), text: '<b>Car gradient.</b> A fade along the whole car, matching on both sides.' + NEEDS },
-    { at: tool('extras'), text: '<b>Car extras.</b> The car\'s own parts, such as mirrors and door handles, then the pit box, colour squares and pitboard.' + NEEDS },
-    { at: () => shown($('f-colour'), $('c-pick'), q('[data-panel="props"]')), start: doThen(toPaint, pick('select', app)), text: '<b>Colour.</b> Click the square to pick a colour for what is selected, or type its code. The squares under it are colours already in this livery: click one to use it again.' },
+    { at: tool('extras'), start: openGroup('Fill'), text: '<b>Car extras.</b> The car\'s own parts, such as mirrors and door handles, then the pit box, colour squares and pitboard.' + NEEDS },
+    { at: () => shown($('f-colour'), $('c-pick'), q('[data-panel="props"]')), start: doThen(toPaint, pick('select'), () => { const base = q('.row[data-layer="base"]'); if (!app.sel && base) base.click(); }), text: '<b>Colour.</b> Click the square to pick a colour for what is selected, or type its code. The squares under it are colours already in this livery: click one to use it again.' },
     { skip: noSpec, at: () => q('[data-mode="finish"]'), text: '<b>Spec tab.</b> This is where parts get their finish.', done: () => app.mode === 'finish' },
     { skip: noSpec, at: () => q('[data-panel="layers"]'), start: toMode('finish'), text: '<b>Spec map.</b> Click a colour on the sheet, or a layer, to pick it. This list shows everything that has a finish of its own; the rest is gloss.' },
     { skip: noSpec, at: () => q('.finishes') || q('[data-panel="props"]'), start: doThen(toMode('finish'), () => { const base = q('[data-fin]'); if (!app.ftarget && base) base.click(); }), // nothing picked: the Base coat (first in the list), so the whole panel shows
@@ -87,7 +89,7 @@ const TUTORIALS = {
       { at: tool('mlink'), start: toMap, text: '<b>Link edges.</b> Where two panels meet on the car, so paint carries across. Click an edge, then the edge it meets on the other panel. Drag an end to fine-tune it, or a handle where two of its colours do not meet on the car.' },
       { at: tool('mplace'), start: toMap, text: '<b>Place a part.</b> For a small part drawn on its own, like a door handle. Click it, click where it sits on the car, drag the copy into position, then press Done. It then matches the paint there, or gets its own colour in Car extras, under Parts.' },
       { at: () => q('[data-mode="paint"]'), text: '<b>Paint tab.</b> Now see what the map does.', done: () => app.mode === 'paint' },
-      { at: tool('piece'), start: () => { toPaint(); pick('select', app)(); layers = app.doc.layers.length; }, text: '<b>Fill panel (G).</b> Pick it, then click a panel that has a twin, so there is something to mirror.', done: () => app.doc.layers.length > layers },
+      { at: tool('piece'), start: () => { toPaint(); pick('select')(); layers = app.doc.layers.length; }, text: '<b>Fill panel (G).</b> Pick it, then click a panel that has a twin, so there is something to mirror.', done: () => app.doc.layers.length > layers },
       { at: () => shown(q('.switch:has(#f-mirrored)'), q('[data-panel="props"]')), start: toPaint, text: '<b>Mirrored (Ctrl+M).</b> Switch it on in Properties. The panel you filled gets painted on its twin too, or across the centreline.' },
       { at: () => null, text: '<b>That is maps.</b> Share map… sends yours to the shared library, so the next person with this car can use it.' },
     ];
@@ -134,9 +136,9 @@ const TUTORIALS = {
     return [
       { at: tool('image'), start: toPaint, text: '<b>Library.</b> Open it, click <b>Your shapes</b>, then <b>Draw a shape</b>.', done: drawing },
       { need: again, at: () => $('shapebox'), text: '<b>Draw a shape.</b> A blank page. Everything drawn here becomes one shape for your library.' },
-      { need: again, at: tool('pen'), start: pick('pen', app), text: '<b>Pen (P).</b> Click points round your shape, then press Enter. Backspace takes back a point, and Shift holds 45°.' },
-      { need: again, at: withOpts('shape'), start: pick('shape', app), text: '<b>Shape (U).</b> Ready-made shapes work here too. Draw them over each other to build one shape out of several.' },
-      { need: again, at: () => $('sb-wrap'), start: pick('select', app), text: '<b>Wrap.</b> Select shapes first. One shape is pulled tight round them, like a rubber band: two circles become a slot.' },
+      { need: again, at: tool('pen'), start: pick('pen'), text: '<b>Pen (P).</b> Click points round your shape, then press Enter. Backspace takes back a point, and Shift holds 45°.' },
+      { need: again, at: withOpts('shape'), start: pick('shape'), text: '<b>Shape (U).</b> Ready-made shapes work here too. Draw them over each other to build one shape out of several.' },
+      { need: again, at: () => $('sb-wrap'), start: pick('select'), text: '<b>Wrap.</b> Select shapes first. One shape is pulled tight round them, like a rubber band: two circles become a slot.' },
       { need: again, at: () => $('sb-split'), text: '<b>Split.</b> Makes each piece a shape of its own again.' },
       { need: again, at: () => $('sb-fillIn'), text: '<b>Fill in.</b> Makes it solid: its holes are filled.' },
       { at: () => q('[data-act="saveDrawnShape"]'), text: '<b>Save to library</b> (Ctrl+S). Joins everything into one shape, names it and keeps it in Your shapes. <b>Cancel</b> throws the drawing away.' },
@@ -149,22 +151,11 @@ export const TUTORIAL_NAMES = { setup: 'Getting set up', painting: 'Painting', m
 
 let stop = null;
 
-// Layers and Properties shown and unfolded for the tutorial (its steps point
-// into them), then put back as they were
-const openBoxes = (app, save) => {
-  const was = ['layers', 'props'].map((k) => { const p = q(`[data-panel="${k}"]`), b = p.querySelector('.body'); return [k, p, b, app.show[k], b.hidden]; });
-  for (const [k, p, b] of was) { app.show[k] = true; p.hidden = b.hidden = false; }
-  $('dock').hidden = false;
-  return () => {
-    for (const [k, p, b, show, folded] of was) { app.show[k] = show; p.hidden = !show; b.hidden = folded; }
-    $('dock').hidden = !was.some(([k]) => app.show[k]);
-    if (save) save(); // a save while it ran kept them open
-  };
-};
-
-export function startTour(app, name = 'setup', save) {
+// The pane is shown for the tutorial (its steps point into it), then put back as it was
+export function startTour(app, name = 'setup', showPane) {
   if (stop) stop();
-  const steps = TUTORIALS[name](app), shut = openBoxes(app, save);
+  const steps = TUTORIALS[name](app), wasHidden = !app.show.pane;
+  if (wasHidden) showPane(true);
   const dim = document.createElement('div'), spot = document.createElement('div'), bubble = document.createElement('div');
   dim.className = 'tour-dim';
   spot.className = 'tour-spot';
@@ -228,12 +219,12 @@ export function startTour(app, name = 'setup', save) {
     if (!t) return;
     if (t.dataset.t === 'next') return k === steps.length - 1 ? stop() : go(k + 1);
     if (t.dataset.t === 'back') return go(k - 1);
-    if (t.dataset.t === 'more') { const names = Object.keys(TUTORIAL_NAMES); return startTour(app, names[names.indexOf(name) + 1], save); }
+    if (t.dataset.t === 'more') { const names = Object.keys(TUTORIAL_NAMES); return startTour(app, names[names.indexOf(name) + 1], showPane); }
     stop();
   };
   const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) { e.stopPropagation(); stop(); } };
   bubble.addEventListener('click', onClick);
   addEventListener('keydown', onKey, true);
-  stop = () => { clearInterval(tick); removeEventListener('keydown', onKey, true); dim.remove(); spot.remove(); bubble.remove(); shut(); stop = null; };
+  stop = () => { clearInterval(tick); removeEventListener('keydown', onKey, true); dim.remove(); spot.remove(); bubble.remove(); if (wasHidden) showPane(false); stop = null; };
   go(0);
 }

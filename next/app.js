@@ -58,7 +58,7 @@ export const app = {
   sels: [],                           // every selected layer's id when there are several (it includes sel)
   // the template's own linework already draws every piece's border, so the
   // computed piece outlines start off here; they are Map mode's to show
-  show: { layers: true, props: true, outlines: false, lines: true, mesh: true, kitDecals: false, kitBoxes: false },
+  show: { pane: true, outlines: false, lines: true, mesh: true, kitDecals: false, kitBoxes: false },
   kitSet: 0, // which of the kit's decal sets View › Kit decals shows (see kitSet())
   custid: '',
   live: false,
@@ -72,7 +72,6 @@ export const app = {
   colour: '#111214',                  // what the next new shape is filled with
   clipboard: null,                    // a copied layer
   shapeKind: 'ellipse',               // which ready-made shape the Shape tool draws
-  shapeMenu: false,                   // its row of shapes is open: from its button until one is picked or drawn
   bandWidth: 60,                      // px on the sheet
   stamp: { key: 'star', size: 120 },  // what the Stamp tool places: a shape's key (see motifOf) and its size on the sheet
   trimming: false,                    // clicks on the sheet choose the selected layer's panels
@@ -197,6 +196,8 @@ function newDoc() {
 const screenToDoc = (sx, sy) => ({ x: sx / app.view.zoom - app.view.x, y: sy / app.view.zoom - app.view.y });
 const docToScreen = (dx, dy) => ({ x: (dx + app.view.x) * app.view.zoom, y: (dy + app.view.y) * app.view.zoom });
 
+let fitted = null; // the view Fit left: while it is still that, the sheet keeps fitting as the window or the pane changes
+const isFitted = () => !!fitted && ['zoom', 'x', 'y'].every(k => fitted[k] === app.view[k]);
 function fit() {
   const w = cv.clientWidth, h = cv.clientHeight;
   if (!w || !h) return;
@@ -205,6 +206,7 @@ function fit() {
   app.view.zoom = Math.min(w / SIZE, (h - top) / SIZE) * (app.workshop ? 0.84 : 0.9);
   app.view.x = (w / app.view.zoom - SIZE) / 2;
   app.view.y = (top + (h - top - SIZE * app.view.zoom) / 2) / app.view.zoom;
+  fitted = { ...app.view };
   if (app.workshop) {
     const st = $('stage').style;
     st.setProperty('--sx', app.view.x * app.view.zoom + 'px');
@@ -226,9 +228,7 @@ function setZoom(z, cx = cv.clientWidth / 2, cy = cv.clientHeight / 2) {
 function showPanels(ids) {
   app.mapMark = ids.length ? ids : null;
   const rs = ids.map(id => regionById(app.doc.regionMap, id)).filter(Boolean), h = cv.clientHeight;
-  // the part of the stage the panels on the right leave clear
-  const left = cv.getBoundingClientRect().left, dock = [...$('dock').children].map(el => el.getBoundingClientRect()).filter(r => r.width && r.left > innerWidth / 2);
-  const w = Math.min(cv.clientWidth, ...dock.map(r => r.left - left));
+  const w = cv.clientWidth;
   if (rs.length && w && h) {
     const x0 = Math.min(...rs.map(r => r.x)), y0 = Math.min(...rs.map(r => r.y)), x1 = Math.max(...rs.map(r => r.x + r.w)), y1 = Math.max(...rs.map(r => r.y + r.h));
     const z = app.view.zoom = Math.max(0.05, Math.min(8, 0.75 * Math.min(w / Math.max(1, x1 - x0), h / Math.max(1, y1 - y0))));
@@ -1427,7 +1427,7 @@ const actions = {
   },
 
   pickTemplate: () => $('file-template').click(),
-  tour: (name) => startTour(app, name, saveView), // saveView: the boxes it opened are put back and kept so
+  tour: (name) => startTour(app, name, (on) => { app.show.pane = on; ui.refresh(); saveView(); }), // the pane is shown while it runs, then put back
   // where the cars' template files are: Trading Paints lists them all, free, no login
   getTemplate() { const tab = window.open('https://www.tradingpaints.com/cartemplates', '_blank'); if (tab) tab.opener = null; else ui.say('Allow pop-ups for this site, or open tradingpaints.com/cartemplates', true); },
   async loadTemplateFile(file) {
@@ -2586,12 +2586,11 @@ const actions = {
       layStart();
     }
     app.tool = id;
-    if (id === 'shape') app.shapeMenu = true;
     toolChanged();
     requestDraw();
     ui.refresh();
   },
-  setShapeKind(kind) { app.shapeKind = kind; app.shapeMenu = false; requestDraw(); ui.refreshChrome(); },
+  setShapeKind(kind) { app.shapeKind = kind; requestDraw(); ui.refresh(); },
   setStamp(part) { Object.assign(app.stamp, part); requestDraw(); },
 
   // ---- repeat: copies of a layer in a line or a grid ----
@@ -3742,6 +3741,8 @@ window.addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey, k = (e.key || '').toLowerCase();
   // in a box you type in, only the keys that have nothing to do with typing work
   if ($('dlg').open || (typing() && !(mod && (k === 's' || k === 'm')))) return;
+  // Tab: the pane away and back, unless the keyboard is being used to get about
+  if (e.key === 'Tab' && !mod && !e.shiftKey && !e.altKey && !app.workshop && !(document.activeElement && document.activeElement.matches(':focus-visible'))) { e.preventDefault(); app.show.pane = !app.show.pane; ui.refresh(); saveView(); return; }
   if (e.code === 'Space') { spaceHeld = true; handCursor(); e.preventDefault(); return; }
   if (app.tool === 'hand' && k === 'escape') { actions.setTool('hand'); return; } // put down: back to the tool it came from
   if (!mod && carGrad && carGrad.key(e)) { e.preventDefault(); return; }
@@ -3849,7 +3850,7 @@ $('btn-live').addEventListener('click', actions.toggleLive);
 $('btn-zoom-in').addEventListener('click', () => actions.zoomBy(1.25));
 $('btn-zoom-out').addEventListener('click', () => actions.zoomBy(0.8));
 $('btn-fit').addEventListener('click', fit);
-new ResizeObserver(() => (app.workshop || !$('empty').hidden ? fit() : requestDraw())).observe($('stage')); // the shape's window follows the stage, and the start screen's sheet its words
+new ResizeObserver(() => (app.workshop || isFitted() || !$('empty').hidden ? fit() : requestDraw())).observe($('stage')); // the shape's window follows the stage, and the start screen's sheet its words
 
 // ---------- view choices ----------
 // What is shown, where the sheet sits and where the cards are: kept in this
@@ -3879,7 +3880,7 @@ function offerNotes(newHere) {
 function saveView() {
   if (!ui || app.reviewPage || app.mapperPage) return;
   const view = aside ? aside.view : app.view; // drawing a shape: the livery's view, not the shape window's
-  try { localStorage.setItem(VIEW_KEY, JSON.stringify({ show: app.show, mapShow: app.mapShow, view, panels: ui.layout() })); } catch { /* not kept this time */ }
+  try { localStorage.setItem(VIEW_KEY, JSON.stringify({ show: app.show, mapShow: app.mapShow, view })); } catch { /* not kept this time */ }
 }
 function loadView() {
   try { return JSON.parse(localStorage.getItem(VIEW_KEY)) || {}; } catch { return {}; }
@@ -3974,7 +3975,6 @@ async function boot() {
   if (busy) ui.say('Your last livery is open in another tab, so this tab starts a new one', true);
   else if (missingNote(app.doc)) ui.say(missingNote(app.doc), true);
   else if ((await within(backupState.now()).catch(() => null))?.paused) ui.say('Backup folder paused: File › Car setup… › Allow starts it again', true);
-  ui.setLayout(saved.panels);
   tools = initTools(app, {
     screenToDoc, docToScreen, change, requestDraw,
     select: actions.select, setTool: actions.setTool, toolChanged,
