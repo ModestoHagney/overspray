@@ -2,7 +2,7 @@
 // whole car: its colours sit on a strip that stands for the car, front to
 // back, and each panel takes the stretch of the strip its car line covers
 // (map.carLines, see regions.js carLineEnds and mirror.js withCarLines).
-// The window lies under the sheet, which makes room for it. Each colour has a square on
+// The window floats, and keeps the place and width it was given. Each colour has a square on
 // the bar, dragged along it, and two grips for how long it stays solid; the one picked has
 // its own row under the bar, as a fade's has in Properties. The car lines are made one
 // group of panels at a time: Add group, click its panels on the sheet, Set
@@ -54,7 +54,21 @@ export function initCarGradient(app, env) {
   const el = document.createElement('div');
   el.className = 'cgwin';
   el.hidden = true;
-  document.getElementById('stage').after(el);
+  document.body.append(el);
+  // where it was left: { x, y, w } in the browser window, or null: low in the middle of the sheet
+  let spot = null;
+  try { const o = JSON.parse(localStorage.getItem('next-gradwin')); if (o && [o.x, o.y, o.w].every(Number.isFinite)) spot = o; } catch { /* the usual place */ }
+  const NARROW = 440;
+  // put there, but never outside the browser window: a smaller one moves it in only for as long as it is small
+  function settle() {
+    if (el.hidden) return;
+    const st = document.getElementById('stage').getBoundingClientRect();
+    const w = Math.min(innerWidth - 16, spot ? spot.w : Math.max(NARROW, Math.min(760, st.width - 32)));
+    el.style.width = w + 'px';
+    const h = el.offsetHeight, x = spot ? spot.x : st.left + (st.width - w) / 2, y = spot ? spot.y : st.bottom - h - 16;
+    el.style.left = Math.max(8, Math.min(innerWidth - w - 8, x)) + 'px';
+    el.style.top = Math.max(8, Math.min(innerHeight - h - 8, y)) + 'px';
+  }
 
   const map = () => app.doc.regionMap;
   const layer = () => app.doc.layers.find((l) => l.id === layerId && (l.car || fadesAlong(l))) || null;
@@ -79,7 +93,7 @@ export function initCarGradient(app, env) {
     const bl = l.car ? l.car.blocks : null, m = map();
     if (bl) sel = Math.max(0, Math.min(sel, bl.length - 1));
     const own = bl && bl[sel], clear = own && isClear(own.color), hex = own && own.color.slice(0, 7);
-    el.innerHTML = `<header><b>${bl ? 'Car gradient' : 'Fade along the car'}</b><div class="cg-step" role="status">${step()}</div><div class="cg-acts">` +
+    el.innerHTML = `<i class="cg-edge" data-side="l"></i><i class="cg-edge r" data-side="r"></i><header><b>${bl ? 'Car gradient' : 'Fade along the car'}</b><div class="cg-step" role="status">${step()}</div><div class="cg-acts">` +
       // always the same buttons in the same places, greyed when they do nothing: none comes as a surprise
       (bl ? '' : button('choose', choosing() ? 'Done choosing' : 'Choose panels', !aim, choosing() ? 'Back to the fade' : 'Which panels the pattern is on', choosing() ? ' main' : '')) +
       button('pick', aim ? 'Back to panels' : 'Add group', !!m && !choosing() && (!picking || !!aim || editing >= 0), !m ? 'Open a blank template first' : aim ? 'Change which panels are picked' : 'Start the next group of panels', !lines().length && !picking ? ' cue' : '') +
@@ -100,6 +114,7 @@ export function initCarGradient(app, env) {
           `<div class="cg-track" title="${who}. Drag to move it, drag an end to stretch it, or past the other end to turn it round. Click to change its panels."><span class="cg-bar${cl.a <= cl.b ? '' : ' rev'}" style="left:${lo * 100}%;width:${(hi - lo) * 100}%"><i data-lend="${cl.a <= cl.b ? 'a' : 'b'}"></i><i data-lend="${cl.a <= cl.b ? 'b' : 'a'}"></i></span></div>` +
           `<button class="icon" data-lineout="${k}" title="Take ${who} off" aria-label="Take ${who} off">${X}</button></div>`;
       }).join('') + '</div>';
+    settle();
     if (bl) place(bl);
     shown = state();
   }
@@ -116,7 +131,9 @@ export function initCarGradient(app, env) {
       stop.style.setProperty('--c', b.color);
     });
   }
-  new ResizeObserver(() => { if (!el.hidden && !drag && layer() && layer().car) place(layer().car.blocks); }).observe(el);
+  const fits = () => { settle(); if (!el.hidden && layer() && layer().car) place(layer().car.blocks); };
+  window.addEventListener('resize', fits);
+  new ResizeObserver(() => { if (!drag) fits(); }).observe(document.getElementById('stage')); // the side pane shown or hidden
 
   function open(id) { close(); layerId = id; sel = 0; el.hidden = false; picking = !!map() && !lines().length; render(); requestDraw(); env.refreshChrome(); }
   // back to no group open
@@ -214,6 +231,14 @@ export function initCarGradient(app, env) {
   el.addEventListener('pointerdown', (e) => {
     const t = e.target;
     if (e.button !== 0 || t.closest('button:not(.cg-stop)')) return;
+    const side = t.dataset.side;
+    if (side || t.closest('header')) { // moved, or one side pulled
+      e.preventDefault();
+      const b = el.getBoundingClientRect();
+      drag = { kind: 'win', side, px: e.clientX, py: e.clientY, x: b.left, y: b.top, w: b.width };
+      el.setPointerCapture(e.pointerId);
+      return;
+    }
     const track = t.closest('.cg-track');
     if (track) {
       e.preventDefault();
@@ -235,6 +260,14 @@ export function initCarGradient(app, env) {
     const row = e.target.closest && e.target.closest('[data-line]'), h = row ? +row.dataset.line : -1;
     if (!drag && h !== hover) { hover = h; requestDraw(); }
     if (!drag) return;
+    if (drag.kind === 'win') {
+      const { side, x, y, w } = drag, dx = e.clientX - drag.px, dy = e.clientY - drag.py;
+      if (side === 'l') { const nw = Math.max(NARROW, Math.min(x + w - 8, w - dx)); spot = { x: x + w - nw, y, w: nw }; }
+      else if (side) spot = { x, y, w: Math.max(NARROW, Math.min(innerWidth - x - 8, w + dx)) };
+      else if (spot || Math.hypot(dx, dy) > 2) spot = { x: x + dx, y: y + dy, w };
+      fits();
+      return;
+    }
     if (drag.kind === 'lrow') return;
     if (drag.kind === 'lend' || drag.kind === 'lmove') {
       if (!drag.moved && Math.abs(e.clientX - drag.px) < 3) return;
@@ -268,6 +301,12 @@ export function initCarGradient(app, env) {
     const d = drag;
     if (!d) return;
     drag = null;
+    if (d.kind === 'win') {
+      if (!spot) return;
+      spot = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth };
+      try { localStorage.setItem('next-gradwin', JSON.stringify(spot)); } catch { /* kept for this visit */ }
+      return;
+    }
     if (d.kind === 'lend' || d.kind === 'lmove' || d.kind === 'lrow') {
       if (!d.moved) { openGroup(d.k); return; }
       { if (fresh === d.k) fresh = -1; env.setLines(copy(), false); }
