@@ -527,18 +527,31 @@ export function fadeStops(layer) {
   return list.filter(s => s && typeof s.color === 'string' && Number.isFinite(s.at)).sort((a, b) => a.at - b.at);
 }
 
+export const isClear = (color) => /^#[0-9a-f]{6}00$/i.test(color); // a see-through colour, as in a fade to nothing
+
 // A car gradient's colour blocks [{ color, from, to }] (0-1 along the car, front
 // to back) as gradient stops: each block is solid from its start to its end,
 // the gap to the next fades, and blocks that touch meet at a sharp edge. Where
-// two overlap, the later-starting one wins from its start.
+// two overlap, the one in front keeps its place until its end, and one wholly
+// behind another does not show. A see-through block (#rrggbb00, as in a fade to
+// nothing) takes the colour of the block on each side of it, at nothing, so what
+// blends into it wears off in its own colour.
 export function carStops(blocks) {
-  const out = [];
+  const shown = [], out = [];
   let last = 0;
   for (const b of [...(blocks || [])].sort((x, y) => x.from - y.from)) {
+    if (b.from < last && b.to <= last) continue;
     const from = Math.max(last, Math.min(1, b.from)), to = Math.max(from, Math.min(1, b.to));
-    out.push({ at: from, color: b.color }, { at: to, color: b.color });
+    shown.push({ from, to, color: b.color });
     last = to;
   }
+  const beside = (k, step) => { for (let i = k + step; shown[i]; i += step) if (!isClear(shown[i].color)) return shown[i].color.slice(0, 7) + '00'; return null; };
+  shown.forEach(({ from, to, color }, k) => {
+    const clear = isClear(color), a = (clear && (beside(k, -1) || beside(k, 1))) || color, z = (clear && (beside(k, 1) || beside(k, -1))) || color;
+    out.push({ at: from, color: a });
+    if (a !== z) out.push({ at: (from + to) / 2, color: a }, { at: (from + to) / 2, color: z }); // seen by nobody: both are nothing here
+    out.push({ at: to, color: z });
+  });
   return out;
 }
 // a colour from a file: only #rrggbb or #rrggbbaa, so it is safe to put in a style or markup
@@ -1581,6 +1594,7 @@ export function serializeDoc(doc) {
       finishOwn: l.finishOwn ? true : undefined,
       under: (l.specOnly && l.under) || undefined, // an area on a part, over all its paint: true when it only adds carbon or sparkle to the finish that is there, 'own' with a finish of its own
       paintOver: l.paintOver ? true : undefined, // a part's colour that later paint goes over (see pieces.js)
+      board: l.board || undefined, // the pitboard or name plate it is on, by name: it stays inside it and is listed under it, on the Parts tab (see pieces.js boardOf)
       keepColour: l.keepColour ? true : undefined, // a logo whose owner wants its colours left alone
       credits: Array.isArray(l.credits) && l.credits.length ? l.credits : undefined, // see cleanCredits
       repeat: l.repeat || undefined, // copies in a line or a grid, see repeatOffsets
@@ -1645,7 +1659,7 @@ export function cleanPalette(palette) {
 // fonts: { google: [names], custom: [{ name, data (base64) }] }, left out when none.
 // → the palettes in it that have a colour or a font, each colour a 6-digit hex.
 // `fallback`: the name for one that has none, such as the file's name.
-// Car extras whose square is the odd one out on its template layer: the
+// The car's extra colours whose square is the odd one out on its template layer: the
 // rest share one size and this one is another. The Chevrolet SS's Hoodpin Tape
 // is four 6 x 22 strips by the bonnet pins and one 39 x 26 block, and the
 // Camry's Tape the same; what that block colours has not been found on the car.
@@ -1854,6 +1868,7 @@ export async function deserializeDoc(data) {
     if (l.finishOwn) loaded.get(l.id).finishOwn = true;
     if (l.under && l.specOnly) loaded.get(l.id).under = l.under === 'own' ? 'own' : true;
     if (l.paintOver) loaded.get(l.id).paintOver = true;
+    if (typeof l.board === 'string' && l.board) loaded.get(l.id).board = l.board.slice(0, 40);
     if (l.keepColour) loaded.get(l.id).keepColour = true;
     if (l.linearMix) loaded.get(l.id).linearMix = true;
     const at = (q) => (q && Number.isFinite(q.x) && Number.isFinite(q.y) ? { x: q.x, y: q.y } : null);

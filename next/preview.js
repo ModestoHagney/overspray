@@ -19,7 +19,7 @@ import { weaveIn, carbonTone } from '../js/carbon.js';
 import { hexToRgb } from './picker.js';
 
 const EW = 256, EH = 128, LV = 8;
-let levels = null, loading = false, again = null; // again: the last draw, redone once the photo is in
+let levels = null, loading = false, again = new Map(); // again: what each canvas was last asked for, drawn once the photo is in
 
 // a sliding box blur, across (wrapping round) then down
 function boxH(P, r) {
@@ -67,7 +67,8 @@ function load() {
       lv.push(P);
     }
     levels = lv;
-    if (again && again[0].isConnected) renderTile(...again);
+    for (const [c, rest] of again) if (c.isConnected) renderTile(c, ...rest);
+    again.clear();
   };
   im.onerror = () => { loading = false; };
   im.src = new URL('./track-corner.png', import.meta.url).href;
@@ -90,8 +91,7 @@ function envAt(d, rough) {
 // material + params: as the engine stamps them. colour: '#rrggbb', or a car
 // gradient's stops ([{ at, color }], see engine.js carStops) laid left to right.
 export function renderTile(canvas, material, params, colour) {
-  again = [canvas, material, params, colour];
-  if (!levels) { if (!loading) load(); return; } // drawn when the photo is in
+  if (!levels) { again.set(canvas, [material, params, colour]); if (!loading) load(); return; } // drawn when the photo is in
   const W = canvas.width, Ht = canvas.height;
   const ctx = canvas.getContext('2d');
   const key = MATERIALS[material] ? material : 'gloss', p = resolveParams(key, params);

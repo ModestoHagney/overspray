@@ -12,6 +12,7 @@ import {
   serializeDoc, deserializeDoc, regenerateText, bendPicture, textFont, TEXT_FONTS, layerCorners, layerMatrix, newId,
   createTextLayer, createImageLayer, createFillLayer, loadImage, registerCustomFont, paintLayers,
   MATERIALS, resolveParams, fadeStyleOf, cleanCredits, cleanRepeat, readPalettes,
+  isClear,
 } from '../js/engine.js';
 import { canvasToTGA, decodeTGA } from '../js/tga.js';
 import * as persist from '../js/persist.js';
@@ -21,7 +22,7 @@ import { moveIn, leftBehind, withoutItems, textSum, libraryFile, readLibraryFile
 import { loadTemplate, templatesNamed } from '../js/template.js';
 import { psdToLayers, xcfToLayers } from '../js/psd.js';
 import { saveToIracing, keepPaint, putPaintBack, paintStamps, nextLivePart, paintFilenames, validCustid, exportPaintCanvas, paintsDir, carFolders, isPaintsFolder, matchCar, templateTarget } from '../js/iracing.js';
-import { initUI } from './ui.js';
+import { initUI, ACCENTS } from './ui.js';
 import * as maplib from './maplib.js';
 import { hexToRgb } from './picker.js';
 import { initTools, isShape, isBox, moveLayer, setShape, fadeEnds, hasFade, hasAim } from './tools.js';
@@ -36,8 +37,9 @@ import { initMap, syncGuide, guideLayer, guideParts, pairList, setGuidePink, GUI
 import { initCarGradient } from './cargrad.js';
 import { startTour } from './tour.js';
 import { cleanPattern, cleanAlong, layBars, nextBar, linesFor, withPanels, patternOutline, patternKind, loadPattern, patternPicture } from '../js/patterns.js';
-import { withPieces, partSets, partLayer, paintPart, unpaintPart, refillPart, partTexture, textPart, PARTS, dropPlace, placeOf } from '../js/pieces.js';
+import { withPieces, partSets, partLayer, paintPart, unpaintPart, refillPart, partTexture, textPart, PARTS, isBoard, onCar, boardOf, dropPlace, placeOf } from '../js/pieces.js';
 import { mirrorLayer, mirrorImage, withMirrors, withSeams, seamsOf, seamBase } from '../js/mirror.js';
+import { pieceAt } from '../js/mirror.js';
 import { pointInPolygon, regionOutline, parseRegionMap, mapFit, regionById, renameRegion, setMirror, addTwins, setMirrorKind, setGroup, inGroup, editGroup, togglePick, MIRROR_NAMES } from '../js/regions.js';
 
 // what needs the template's panels says so, greyed out, until one is loaded
@@ -58,7 +60,7 @@ export const app = {
   sels: [],                           // every selected layer's id when there are several (it includes sel)
   // the template's own linework already draws every piece's border, so the
   // computed piece outlines start off here; they are Map mode's to show
-  show: { layers: true, props: true, outlines: false, lines: true, mesh: true, kitDecals: false, kitBoxes: false },
+  show: { pane: true, outlines: false, lines: true, mesh: true, kitDecals: false, kitBoxes: false },
   kitSet: 0, // which of the kit's decal sets View › Kit decals shows (see kitSet())
   custid: '',
   live: false,
@@ -68,22 +70,24 @@ export const app = {
   canUndo: false,
   canRedo: false,
   theme: 'system',
+  accent: 'slate',
   colour: '#111214',                  // what the next new shape is filled with
   clipboard: null,                    // a copied layer
   shapeKind: 'ellipse',               // which ready-made shape the Shape tool draws
-  shapeMenu: false,                   // its row of shapes is open: from its button until one is picked or drawn
   bandWidth: 60,                      // px on the sheet
   stamp: { key: 'star', size: 120 },  // what the Stamp tool places: a shape's key (see motifOf) and its size on the sheet
   trimming: false,                    // clicks on the sheet choose the selected layer's panels
-  picking: null,                      // …or a pattern's: { id: which pattern, layer: its layer's id, once it has one }
-  board: null,                        // the pitboard picked in Car extras: { p (its swatch), had (layer ids then) }; what is added since stays inside it
+  picking: null,                      // …or a pattern's: { id: which pattern, layer: its layer's id, once it has one, was: how its layer was, for Cancel }
+  board: null,                        // Parts tab: the pitboard or name plate picked, or the one with what is picked on it: { p (its swatch), had (layer ids then) }; what is added since goes on it
+  partWas: null,                      // what was picked on the Parts tab when it was last left
   piece: null,                        // Map mode: the selected panel's id
   lit: null,                          // the panels shown pink, every other one grey, on the sheet and the car: their ids (see relight)
   groupEdit: null,                    // Map mode: the group being picked, { was (its name in the map, null for a new one), name, ids }
   centreFor: null,                    // Map mode: the panel a centreline is being set on, if fixed
   mapShow: { colours: true, links: true, centres: true, carColours: true, carLinks: true, carCentres: true }, // Map mode: what shows on the sheet, and on the car with the guide on
   pairOpen: null,                     // Pair panels: the list's open row, { key, ids (one panel, or the two being checked) }
-  looseHover: null,                   // Car extras: the part under the pointer, by its first panel's id
+  looseHover: null,                   // Parts tab: the row under the pointer, as app.sel would name it
+  linkHover: null,                    // Map mode: the link whose row is under the pointer
   pairHover: null,                    // Pair panels: ids of the row under the pointer
   font: 'Arial Black',                // what the next new text is set in
   // Finish mode: what the next finish applies to —
@@ -196,6 +200,8 @@ function newDoc() {
 const screenToDoc = (sx, sy) => ({ x: sx / app.view.zoom - app.view.x, y: sy / app.view.zoom - app.view.y });
 const docToScreen = (dx, dy) => ({ x: (dx + app.view.x) * app.view.zoom, y: (dy + app.view.y) * app.view.zoom });
 
+let fitted = null; // the view Fit left: while it is still that, the sheet keeps fitting as the window or the pane changes
+const isFitted = () => !!fitted && ['zoom', 'x', 'y'].every(k => fitted[k] === app.view[k]);
 function fit() {
   const w = cv.clientWidth, h = cv.clientHeight;
   if (!w || !h) return;
@@ -204,6 +210,7 @@ function fit() {
   app.view.zoom = Math.min(w / SIZE, (h - top) / SIZE) * (app.workshop ? 0.84 : 0.9);
   app.view.x = (w / app.view.zoom - SIZE) / 2;
   app.view.y = (top + (h - top - SIZE * app.view.zoom) / 2) / app.view.zoom;
+  fitted = { ...app.view };
   if (app.workshop) {
     const st = $('stage').style;
     st.setProperty('--sx', app.view.x * app.view.zoom + 'px');
@@ -225,9 +232,7 @@ function setZoom(z, cx = cv.clientWidth / 2, cy = cv.clientHeight / 2) {
 function showPanels(ids) {
   app.mapMark = ids.length ? ids : null;
   const rs = ids.map(id => regionById(app.doc.regionMap, id)).filter(Boolean), h = cv.clientHeight;
-  // the part of the stage the panels on the right leave clear
-  const left = cv.getBoundingClientRect().left, dock = [...$('dock').children].map(el => el.getBoundingClientRect()).filter(r => r.width && r.left > innerWidth / 2);
-  const w = Math.min(cv.clientWidth, ...dock.map(r => r.left - left));
+  const w = cv.clientWidth;
   if (rs.length && w && h) {
     const x0 = Math.min(...rs.map(r => r.x)), y0 = Math.min(...rs.map(r => r.y)), x1 = Math.max(...rs.map(r => r.x + r.w)), y1 = Math.max(...rs.map(r => r.y + r.h));
     const z = app.view.zoom = Math.max(0.05, Math.min(8, 0.75 * Math.min(w / Math.max(1, x1 - x0), h / Math.max(1, y1 - y0))));
@@ -284,6 +289,10 @@ const realShown = () => {
   return withSeams(withPieces(withMirrors(withTints(withFinishes(d.layers.some(carOnly) ? { ...d, layers: d.layers.filter(l => !carOnly(l)) } : d)))));
 };
 const realPaint = () => renderPaint(realShown(), { linearEdges: true });
+// What Live makes the spec map from: the livery's own finishes, without the "on
+// car" layers. On the Map tab it is Flat all over instead, or a chrome or matte
+// panel would change how the colours of the map look
+const liveSpec = () => (app.mode === 'map' ? { baseMaterial: 'flat', layers: [], regionMap: app.doc.regionMap } : realShown());
 let quick = false, quickTimer = null; // an edit is in full flow: draw fast, tidy up when it pauses
 let dirty = true;       // the paint composite needs re-rendering
 let composite = null;
@@ -408,7 +417,7 @@ function draw() {
     ctx.closePath();
   };
   if (app.mode === 'map') {
-    if (mapTools && !(app.review && app.review.zone)) mapTools.drawOverlay(ctx, getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#1f5fe0');
+    if (mapTools && !(app.review && app.review.zone)) mapTools.drawOverlay(ctx, getComputedStyle(document.documentElement).getPropertyValue('--sheet-line').trim() || '#1f5fe0');
     $('zoom-readout').textContent = Math.round(app.view.zoom * 100) + '%';
     $('empty').hidden = !!(doc.template || doc.layers.length);
     return;
@@ -425,7 +434,7 @@ function draw() {
       ctx.strokeStyle = onLight ? '#101114' : '#ffffff'; ctx.lineWidth = 1.5; ctx.stroke();
     }
   }
-  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#1f5fe0';
+  const accent = getComputedStyle(document.documentElement).getPropertyValue('--sheet-line').trim() || '#1f5fe0';
   const sel = doc.layers.find(l => l.id === app.sel);
   if (sel && sel.visible && !sel.car && !sel.pattern && !(isShape(sel) && app.tool === 'select')) { // a car gradient has no box of its own // a shape shows its own outline and points
     try {
@@ -434,9 +443,13 @@ function draw() {
       ctx.lineWidth = 1.5; ctx.stroke();
     } catch { /* a layer with no picture yet has no box */ }
   }
-  if (app.board) { // the pitboard being added to
-    trace(app.board.p.points);
-    ctx.setLineDash([6, 4]); ctx.strokeStyle = accent; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
+  if (app.mode === 'parts') { // the pitboard being added to, and the square or area picked or pointed at (a part of the car: tools.js)
+    for (const p of new Set([app.board && app.board.p, swatchAt(app.looseHover || app.sel)])) {
+      if (!p || p.ids) continue;
+      trace(p.points || [{ x: p.x, y: p.y }, { x: p.x + p.w, y: p.y }, { x: p.x + p.w, y: p.y + p.h }, { x: p.x, y: p.y + p.h }]);
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4; ctx.stroke();
+      ctx.setLineDash([6, 4]); ctx.strokeStyle = accent; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
+    }
   }
   if (tools) tools.drawOverlay(ctx, accent);
   if (carGrad) { carGrad.drawOverlay(ctx, accent); carGrad.sync(); }
@@ -493,7 +506,43 @@ function syncUndo() {
   $('btn-redo').disabled = !app.canRedo;
 }
 // iRacing reads no spec map for a helmet or a suit, so there is no Spec tab to stay on
-const leaveSpec = () => { if (app.doc.target !== 'car' && app.mode === 'finish') actions.setMode('paint'); };
+// …and no Parts tab with no template
+const leaveTab = () => { if (app.doc.target !== 'car' && app.mode === 'finish' || app.mode === 'parts' && !hasParts()) actions.setMode('paint'); };
+const hasParts = () => !!app.doc.template;
+// a car's own parts: a helmet's or a suit's tab has only its colour squares, such as the driver's gloves
+const carParts = () => (app.doc.target === 'car' ? partSets(app.doc.regionMap) : []);
+// what the tab open now lists: on Parts what is on a board, on the others everything else
+const listed = (l) => !!boardOf(app.doc, l) === (app.mode === 'parts');
+// The Parts tab after a change, a pick or an undo: only what it lists stays picked, what is added
+// goes on the board that is picked, and the finish cards are about the part that is
+function atParts() {
+  if (app.mode !== 'parts') { app.board = null; return; }
+  const l = actions.selected();
+  if (!swatchAt(app.sel) && !(l && listed(l))) { app.sel = null; app.sels = []; }
+  app.sels = app.sels.filter(id => app.doc.layers.some(x => x.id === id && listed(x)));
+  const at = swatchAt(app.sel), p = isBoard(at) ? at : boardOf(app.doc, actions.selected());
+  if (!p) app.board = null;
+  else if (!app.board || app.board.p !== p) app.board = { p, had: new Set(app.doc.layers.map(x => x.id)) };
+  if (!app.board && app.tool !== 'select' && app.tool !== 'hand') { app.tool = 'select'; toolChanged(); } // nothing to draw on
+  aimPart(at);
+}
+// the finish of the part picked: that of the area over it, else its paint's when that has one of its own
+function aimPart(p = swatchAt(app.sel)) {
+  app.ftarget = null; app.fmore = [];
+  if (!p || !p.ids) return;
+  const over = partTexture(app.doc, p.ids);
+  if (over) app.ftarget = { kind: 'area', id: over.id };
+  else if (p.layer && hasOwnFinish(p.layer)) app.ftarget = { kind: 'layer', id: p.layer.id };
+}
+// …and one made to be set, on a part that shows what its paint has
+function needFinish() {
+  const p = app.mode === 'parts' && !app.ftarget && swatchAt(app.sel);
+  if (!p || !p.ids) return;
+  textPart(app.doc, p, { material: 'gloss', matParams: null }).under = 'own';
+  aimPart(p);
+}
+// a layer taken off its board, for one put somewhere else
+function offBoard(l) { if (l.board) { delete l.board; l.clip = null; l.clipAt = null; } return l; }
 let snapSeq = 0; // undo steps load their pictures at their own pace; only the last one asked for is shown
 async function applySnap(snap) {
   const seq = ++snapSeq;
@@ -509,9 +558,9 @@ async function applySnap(snap) {
   }
   app.doc = doc;
   relight(); // the step can have changed a group
-  leaveSpec();
-  app.board = null;
-  if (!fixedSel() && !app.doc.layers.some(l => l.id === app.sel)) app.sel = 'base';
+  leaveTab();
+  if (app.mode === 'parts') atParts();
+  else if (!fixedSel() && !app.doc.layers.some(l => l.id === app.sel)) app.sel = 'base';
   syncUndo();
   change();
   skipCapture = true; // after change(), which clears it for real edits
@@ -556,7 +605,7 @@ function settle() {
   sharpen();
   quick = false; dirty = true; requestDraw();
 }
-// layers added while the pitboard is picked are trimmed to it
+// layers added on the Parts tab go on the board that is picked: trimmed to it, and nowhere else on the car
 function onBoard() {
   const { p, had } = app.board;
   for (const l of app.doc.layers) {
@@ -570,6 +619,9 @@ function onBoard() {
     } catch { /* a layer with no picture yet stays where it is */ }
     l.clip = [p.points.map(q => ({ x: q.x, y: q.y }))];
     l.clipAt = [{ x: Math.round(p.x + p.w / 2), y: Math.round(p.y + p.h / 2) }];
+    l.board = p.name;
+    l.mirrored = false;
+    delete l.continues; delete l.repeat;
   }
 }
 function change({ panels = true, now = false } = {}) {
@@ -581,6 +633,7 @@ function change({ panels = true, now = false } = {}) {
   dirty = true;
   liveWantPaint(); // noted now: the save fires a moment later, perhaps from another tab
   if (app.board) onBoard();
+  atParts();
   requestDraw();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(runSave, now || app.mode === 'finish' ? 0 : 450); // Spec tab: Live sends the spec map at once (a slider still waits for its let go, in runSave)
@@ -840,7 +893,7 @@ async function liveTick(attempt = 0) {
       dirty = true; requestDraw();
       return carSheet;
     };
-    res = await saveToIracing(doc, app.custid, { quiet: true, only: part === 'spec' ? 'spec' : 'paint', paint: picked, specDoc: app.doc.layers.some(carOnly) ? realShown() : undefined }); // asked for when it is needed: the sheet may have been redrawn while the folder was being reached
+    res = await saveToIracing(doc, app.custid, { quiet: true, only: part === 'spec' ? 'spec' : 'paint', paint: picked, specDoc: app.mode === 'map' || app.doc.layers.some(carOnly) ? liveSpec() : undefined }); // asked for when it is needed: the sheet may have been redrawn while the folder was being reached
   } catch (err) { // a drawing error must not leave Live busy for good, skipping every later edit
     res = { ok: false, error: err && err.message };
   }
@@ -992,10 +1045,10 @@ async function setDoc(doc, projectId) {
   app.groupEdit = null;
   if (litOnCar !== null) { setGuidePink(null); pairGuide = null; litOnCar = null; } // the pink panels were the last livery's
   app.lit = null;
-  app.trimming = false; app.picking = null;
+  app.trimming = false; app.picking = null; app.board = null;
   app.doc = doc;
   if (!doc.template && app.mode === 'map') actions.setMode('paint'); // Map is greyed out with no template
-  leaveSpec();
+  leaveTab();
   oneSparkle(doc); // an older livery could have a different sparkle on each layer: they all take the first one's
   app.projectId = projectId;
   app.sel = 'base';
@@ -1039,10 +1092,10 @@ function pickFinish(t, how) {
 
 // the car's extra colour a selection names ('sw0', 'sw1', …), or null
 const swatchAt = (id) => /^sw\d+$/.test(id || '') ? (app.doc.swatches || [])[+id.slice(2)] || null : looseAt(id);
-// a part, picked in Car extras by one of its panels' ids with pc: before it: read and coloured as those squares are.
+// a part, picked on the Parts tab by one of its panels' ids with pc: before it: read and coloured as those squares are.
 // Its colour is that of the layer that fills it, which is made when it is given one
 function looseAt(id) {
-  const set = /^pc:/.test(id || '') && partSets(app.doc.regionMap).find(s => s.ids.includes(id.slice(3)));
+  const set = /^pc:/.test(id || '') && carParts().find(s => s.ids.includes(id.slice(3)));
   if (!set) return null;
   const layer = () => partLayer(app.doc, set.ids);
   return { ...set, own: !!layer(), layer: layer(), texture: partTexture(app.doc, set.ids) || layer(), get color() { return (layer() || {}).color || app.doc.baseColor; }, set color(c) { paintPart(app.doc, set, c); pruneGroups(); }, get ref() { return (layer() || {}).colorRef; }, set ref(r) { const l = layer(); if (l) l.colorRef = r; } };
@@ -1069,7 +1122,7 @@ function settleGroups(ids) {
     const i = L.findIndex(l => l.id === id);
     if (i === -1) continue;
     const g = L[i].groupId, a = (L[i - 1] || {}).groupId, b = (L[i + 1] || {}).groupId;
-    if (a && a === b) L[i].groupId = a;
+    if (a && a === b && a !== PARTS) L[i].groupId = a; // (the car's parts are the Parts tab's: nothing else joins them)
     else if (g && a !== g && b !== g) L[i].groupId = null;
   }
   pruneGroups();
@@ -1119,11 +1172,13 @@ function putPattern(l, ids) {
 // Layers just put on the sheet. On the Spec tab they are areas, and what the
 // Finish panel sets next: a logo's parts, or a saved group's, all together.
 function landed(made) {
+  if (app.mode === 'parts' && !app.board) actions.setMode('paint'); // no board to put it on: it goes on the car
   if (app.mode !== 'finish') return;
   for (const l of made) asArea(l, app.finishKind);
   const ts = made.map(l => ({ kind: 'area', id: l.id }));
   app.ftarget = ts.pop(); app.fmore = ts;
 }
+const painting = () => app.mode === 'paint' || app.mode === 'parts'; // where layers are painted
 const canChange = () => app.mode !== 'finish' || isArea(actions.selected());
 let spaceHeld = false; // Space is down: a drag moves the sheet
 let handFrom = 'select'; // the tool that was armed when the Hand was taken up
@@ -1321,7 +1376,7 @@ function startShape() {
   app.doc.name = 'shape';
   app.doc.baseColor = '#ffffff';
   app.workshop = true;
-  app.mode = 'paint'; app.tool = 'pen'; app.sel = null; app.sels = []; app.colour = '#101114';
+  app.mode = 'paint'; app.tool = 'pen'; app.sel = null; app.sels = []; app.board = null; app.colour = '#101114';
   app.trimming = false; app.picking = null;
   document.body.classList.add('workshop');
   $('shapebox').hidden = false;
@@ -1353,6 +1408,7 @@ async function endShape(keep) {
   redoStack.splice(0, redoStack.length, ...aside.redo);
   aside = null;
   app.workshop = false;
+  atParts();
   document.body.classList.remove('workshop');
   $('shapebox').hidden = true;
   skipCapture = false;
@@ -1426,7 +1482,7 @@ const actions = {
   },
 
   pickTemplate: () => $('file-template').click(),
-  tour: (name) => startTour(app, name, saveView), // saveView: the boxes it opened are put back and kept so
+  tour: (name) => startTour(app, name, (on) => { app.show.pane = on; ui.refresh(); saveView(); }), // the pane is shown while it runs, then put back
   // where the cars' template files are: Trading Paints lists them all, free, no login
   getTemplate() { const tab = window.open('https://www.tradingpaints.com/cartemplates', '_blank'); if (tab) tab.opener = null; else ui.say('Allow pop-ups for this site, or open tradingpaints.com/cartemplates', true); },
   async loadTemplateFile(file) {
@@ -1440,7 +1496,7 @@ const actions = {
       app.kitSet = 0;
       d.target = templateTarget(t.carName);
       if (d.target !== 'car') d.car = null; // so a car opened after it finds its own folder, not the last car's
-      leaveSpec();
+      leaveTab();
       // the template's extra colours; ones already set keep their colours
       app.board = null;
       d.swatches = t.swatches.map((p) => { const had = (d.swatches || []).find(o => o.name === p.name); if (!had) return { ...p, ref: null }; const { clear, ...rest } = p; return { ...rest, color: had.color, ref: had.ref, ...(had.clear && p.points ? { clear: true } : {}), ...(had.hole && p.points ? { hole: true } : {}) }; });
@@ -1451,7 +1507,7 @@ const actions = {
       change();
       await actions.findCar(t.carName);
       if (t.fit !== null && t.fit < FIT_OK) ui.say(misfit(t.fit, 'This template'), true);
-      else ui.say((t.pieces ? `${t.pieces} panels found` : 'Template loaded') + (d.target !== 'car' ? ` · Painting a ${d.target}` : d.car ? ` · Car folder: ${d.car}` : ''));
+      else ui.say((t.pieces ? `${t.pieces} panels found` : 'Template loaded') + (d.target === 'suit' && d.swatches.some(s => /glove/i.test(s.name)) ? ' · Painting a suit. The driver\'s gloves are in the Parts tab' : d.target !== 'car' ? ` · Painting a ${d.target}` : d.car ? ` · Car folder: ${d.car}` : ''));
     } catch (err) {
       ui.say('Could not load that template: ' + (err.message || 'unknown error'), true);
     }
@@ -1493,7 +1549,7 @@ const actions = {
     persist.saveSetting('custid', app.custid).catch(() => {});
     if (cars.length) app.doc.car = res.car || null;
     app.doc.target = res.target;
-    leaveSpec();
+    leaveTab();
     app.doc.customNumber = res.customNumber;
     change();
     return validCustid(app.custid);
@@ -1532,12 +1588,12 @@ const actions = {
     if (app.live && !app.liveBad) {
       app.live = false;
       app.liveOutside = null;
-      // the car had the "on car" layers: it gets the livery without them again
-      if (app.doc.layers.some(carOnly)) saveToIracing(realShown(), app.custid, { quiet: true }).catch(() => {});
+      // the car had the "on car" layers, or the Map tab's Flat: it gets the livery as it is again
+      if (app.mode === 'map' || app.doc.layers.some(carOnly)) saveToIracing(realShown(), app.custid, { quiet: true }).catch(() => {});
     } else if (await actions.saveIracing()) { // a real save first: it proves the folder and the number
       app.live = true;
       app.liveBad = false;
-      if (app.doc.layers.some(carOnly)) { Object.assign(liveWants, { quick: true, full: true, spec: true }); liveTick(); } // and then what the car is to show
+      if (app.mode === 'map' || app.doc.layers.some(carOnly)) { Object.assign(liveWants, { quick: true, full: true, spec: true }); liveTick(); } // and then what the car is to show
     } else {
       return;
     }
@@ -1596,14 +1652,25 @@ const actions = {
   },
 
   setMode(mode) {
-    if (mode === app.mode || (app.mapperPage && mode !== 'map' && app.doc.template) || (mode === 'finish' && app.doc.target !== 'car') || (mode === 'map' && needTemplate())) return;
+    if (mode === app.mode || (app.mapperPage && mode !== 'map' && app.doc.template) || (mode === 'finish' && app.doc.target !== 'car') || ((mode === 'map' || mode === 'parts') && needTemplate()) || (mode === 'parts' && !hasParts())) return;
     tools.cancel(); mapTools.cancel(); carGrad.close();
+    if (app.mode === 'parts') { // what is picked there is not on the other tabs' lists
+      app.partWas = app.sel; app.sel = null; app.sels = [];
+    } else if (mode === 'parts') { // the same part or board as last time, or the one a layer of Paint's colours
+      const l = actions.selected(), sets = carParts(), own = l && l.groupId === PARTS && sets.find(s => partLayer(app.doc, s.ids) === l), was = app.doc.layers.find(x => x.id === app.partWas);
+      if (own) app.sel = 'pc:' + own.ids[0];
+      else if (!boardOf(app.doc, l)) { app.sel = swatchAt(app.partWas) || boardOf(app.doc, was) ? app.partWas : sets.length ? 'pc:' + sets[0].ids[0] : 'sw' + Math.max(0, (app.doc.swatches || []).findIndex(onCar)); app.sels = []; }
+    }
+    const finishes = app.mode === 'map' || mode === 'map'; // the car goes Flat on the Map tab, see liveSpec
     app.mode = mode;
+    if (finishes) { liveWants.spec = true; liveTick(); }
+    app.looseHover = null;
     app.tool = mode === 'map' ? 'mpick' : 'select';
     app.ftarget = null; app.fmore = [];
     if (mode !== 'finish' && isArea(actions.selected())) app.sel = null; // an area is Finish mode's to select
     app.trimming = false; app.picking = null;
     app.centreFor = null;
+    atParts();
     toolChanged();
     requestDraw();
     ui.refresh();
@@ -1636,6 +1703,7 @@ const actions = {
   },
   // one of the six: its three numbers, keeping whatever sparkle or carbon is on
   setFinish(key) {
+    needFinish();
     const now = actions.finishNow();
     if (!now || !MATERIALS[key]) return;
     const m = MATERIALS[key], cur = readFinish(now.material, now.params);
@@ -1645,9 +1713,11 @@ const actions = {
   },
   // an area that leaves the finish under it as it is, and only adds its carbon or sparkle
   finishUnder() {
-    const l = actions.finishLayer();
-    if (!isArea(l)) return;
-    l.under = true;
+    const l = actions.finishLayer(), f = l && readFinish(l.material, l.matParams);
+    if (!l) return;
+    if (!isArea(l)) Object.assign(l, { finishOwn: false, material: 'gloss', matParams: null }); // a part whose paint has its own: it follows its colour again
+    else if (app.mode === 'parts' && !f.carbon && !f.sparkle) textPart(app.doc, swatchAt(app.sel), null); // nothing left to add
+    else l.under = true;
     change({ now: true });
   },
   // Carbon's switch and settings, of this finish alone. part: on | weave | across | size | contrast | show
@@ -1677,6 +1747,7 @@ const actions = {
   },
   // the finish something else in the livery has, taken over whole. from: 'colour:#rrggbb' | 'layer:id' | 'area:id'
   copyFinish(from) {
+    needFinish();
     const [kind, key] = from.split(/:(.*)/), src = finishList(app.doc).find(o => o.kind === kind && (kind === 'colour' ? o.colour : o.id) === key);
     if (!src || !actions.applyFinish({ material: src.material, params: src.params ? structuredClone(src.params) : null })) return;
     app.finishKind = presetOf(readFinish(src.material, src.params)) || src.material;
@@ -1795,7 +1866,7 @@ const actions = {
       change({ now: true });
     });
   },
-  // Car extras: the part whose tile the pointer is on, lit up on the sheet
+  // Parts tab: the row the pointer is on, lit up on the sheet
   looseHover(id) { if (app.looseHover !== id) { app.looseHover = id; requestDraw(); } },
   pairHover(ids) {
     if (String(ids) === String(app.pairHover)) return;
@@ -1885,12 +1956,23 @@ const actions = {
     actions.mapChanged(`Centreline removed from ${r.name}`);
   },
   // One fade over the whole car, painted on each panel by its car line (see cargrad.js)
-  // the left strip's Car extras: the pit box, colour squares, pitboard and name plate, in Properties
-  openExtras() {
-    if (needTemplate()) return;
-    const parts = partSets(app.doc.regionMap);
-    if (!(app.doc.swatches || []).length && !parts.length) { ui.say(app.doc.template ? 'This car\'s template has no pit box, colour squares or pitboard, or it was not loaded as a PSD' : 'Open the car\'s blank template (PSD) first: these come from it', true); return; }
-    actions.select(swatchAt(app.sel) ? app.sel : parts.length ? 'pc:' + parts[0].ids[0] : 'sw0');
+  // ---- the Parts tab ----
+  carParts,
+  hasParts,
+  listed,
+  openPart: () => actions.setMode('parts'), // from a part's layer, or something on a board, picked in Paint
+  // the square, area or part of the car at a spot on the sheet, as app.sel names it, or null
+  partAt(p) {
+    const all = app.doc.swatches || [], i = all.findIndex(s => (s.points ? pointInPolygon(s.points, p.x, p.y) : p.x >= s.x && p.y >= s.y && p.x <= s.x + s.w && p.y <= s.y + s.h));
+    if (i !== -1) return 'sw' + i;
+    const r = app.doc.regionMap && pieceAt(app.doc.regionMap, p.x, p.y), set = r && carParts().find(s => s.ids.includes(r.id));
+    return set ? 'pc:' + set.ids[0] : null;
+  },
+  // something on a board let go of: the board itself is picked, so more can be added → false when none was
+  toBoard() {
+    const b = boardOf(app.doc, actions.selected());
+    if (b) actions.select('sw' + app.doc.swatches.indexOf(b));
+    return !!b;
   },
   // the picked part is not filled any more: it matches the car, or shows the base coat
   matchCar() {
@@ -1911,13 +1993,6 @@ const actions = {
       textPart(app.doc, p, w ? { material: w.material, matParams: w.params } : null);
     }
     change({ now: true });
-  },
-  // …and their sliders, on the Spec tab
-  partSettings() {
-    const p = swatchAt(app.sel), l = p && p.texture;
-    if (!l) return;
-    actions.setMode('finish');
-    actions.finishSelect(isArea(l) ? 'area' : 'layer', l.id);
   },
   // off: the part looks fitted after painting. on: paint above it in the Layers list goes over it
   setPaintOver(on) {
@@ -1941,11 +2016,19 @@ const actions = {
     carGrad.open(l.id);
   },
   openAlong() { const l = actions.selected(); if (l && l.pattern && !l.locked && canChange() && !needTemplate()) { if (app.picking || app.trimming || app.tool !== 'select') actions.setTool('select'); carGrad.open(l.id); } },
-  openCarGradient() { const l = actions.selected(); if (l && l.car) carGrad.open(l.id); },
+  openCarGradient() { const l = actions.selected(); if (l && l.car) { actions.endTrim(); carGrad.open(l.id); } },
   layStep: () => mapTools.layStep(),
-  // Place a part: on to the next one, or back to how this one was when it was picked
+  // a panel's links, in Properties: the one under the pointer shows on the sheet; its ✕ takes it off, its twin too
+  linkHover(i) {
+    const l = i === null ? null : app.doc.regionMap.links[i];
+    if (l !== app.linkHover) { app.linkHover = l; requestDraw(); }
+  },
+  linkRemove(i) { app.linkHover = null; mapTools.removeLink(app.doc.regionMap.links[i]); },
+  linkStart: () => actions.setTool('mlink'),
+  // Place a part: on to the next one, or back to how this one was when it was picked. With none picked, it is over
   layDone: () => actions.pickPiece(null),
   layCancel() {
+    if (actions.layStep() === 'pick') return actions.setTool('mpick');
     const m = app.doc.regionMap, r = regionById(m, app.piece), changed = JSON.stringify(m.places || []) !== layWas;
     if (changed) m.places = JSON.parse(layWas);
     actions.pickPiece(null);
@@ -2358,7 +2441,7 @@ const actions = {
   // centreline) as well, and both sides follow every edit
   mirror() {
     const l = actions.selected(), ls = selectedLayers();
-    if (!l || !canChange() || needTemplate()) return;
+    if (!l || app.mode === 'parts' || !canChange() || needTemplate()) return; // what is on a board stays on it
     // any of them mirrored: the switch is on, and this takes it off them all
     if (ls.some(x => x.mirrored)) { for (const x of ls) x.mirrored = false; change({ now: true }); return; }
     // every selected layer that has somewhere to mirror onto
@@ -2377,7 +2460,7 @@ const actions = {
   },
   // Continues: what hangs over a linked edge of the layer's panel is painted
   // on the panel that edge meets, and follows every edit
-  // Car extras: the picked pitboard paints nothing, so what is under it shows
+  // Parts tab: the picked pitboard paints nothing, so what is under it shows
   clearBackground(on) {
     const p = swatchAt(app.sel);
     if (!p || !p.points) return;
@@ -2462,7 +2545,7 @@ const actions = {
   async startPattern(id) {
     if (needTemplate()) return;
     if (!await patternReady(id)) return;
-    if (app.mode === 'map') actions.setMode('paint');
+    if (app.mode === 'map' || app.mode === 'parts') actions.setMode('paint');
     actions.setTool('select');
     app.sel = null; app.sels = [];
     app.ftarget = null; app.fmore = [];
@@ -2476,10 +2559,34 @@ const actions = {
     if (app.picking) return actions.endPicking();
     if (!l || !l.pattern || l.locked || app.mode === 'map' || !canChange() || needTemplate()) return;
     actions.setTool('select');
-    app.picking = { id: l.pattern.id, layer: l.id };
+    app.picking = { id: l.pattern.id, layer: l.id, was: {
+      layer: structuredClone(l), at: app.doc.layers.indexOf(l),
+      group: structuredClone((app.doc.groups || []).find(g => g.id === l.groupId) || null), // and who is in it: with no panels left the layer goes, and a group of one with it
+      members: l.groupId ? app.doc.layers.filter(x => x.groupId === l.groupId).map(x => x.id) : [],
+    } };
     toolChanged(); requestDraw(); ui.refresh();
   },
   endPicking() { if (!app.picking) return; app.picking = null; toolChanged(); requestDraw(); ui.refresh(); },
+  // Cancel: its panels are what they were when picking began, and a pattern that was new is gone
+  cancelPicking() {
+    if (!app.picking) return;
+    const d = app.doc, { layer, was } = app.picking, now = d.layers.find(x => x.id === layer), same = was ? !!now && JSON.stringify(now) === JSON.stringify(was.layer) : !now;
+    app.picking = null;
+    toolChanged();
+    if (same) { requestDraw(); ui.refresh(); return; }
+    d.layers = d.layers.filter(x => x !== now);
+    if (was) {
+      d.layers.splice(was.at, 0, was.layer);
+      if (was.group) {
+        for (const x of d.layers) if (was.members.includes(x.id)) x.groupId = was.group.id;
+        if (!d.groups.some(g => g.id === was.group.id)) d.groups.push(was.group);
+      }
+    }
+    pruneGroups();
+    app.sel = was ? was.layer.id : null; app.sels = [];
+    app.ftarget = was && app.mode === 'finish' ? { kind: 'area', id: was.layer.id } : null; app.fmore = [];
+    change({ now: true });
+  },
   // the panel clicked joins the pattern, or leaves it
   pickPanel(id) {
     const l = app.doc.layers.find(x => x.id === app.picking.layer && x.pattern), had = l ? l.pattern.panels : [];
@@ -2527,6 +2634,7 @@ const actions = {
       const l = actions.selected() || {};
       return [...stops.slice(0, k), { color: nextMix([l.color, ...stops.map(o => o.color), String(l.color2 || '').slice(0, 7)]), at: (ats[k] + ats[k + 1]) / 2 }, ...stops.slice(k)];
     });
+    ui.pickStop(k); // its row shows
     setTimeout(() => { const box = $(`f-stop-c${k}`); if (box) box.click(); }, 0);
   },
   fadeColour(k, part) { actions.setFadeStops((stops) => stops.map((o, i) => (i === k ? { ...o, ...part } : o)), false); },
@@ -2545,8 +2653,9 @@ const actions = {
     change({ now: true });
   },
   trim() {
-    if (!actions.selected() || app.mode === 'map' || !canChange()) return;
+    if (!actions.selected() || app.mode === 'map' || app.mode === 'parts' || !canChange()) return;
     if (!app.doc.regionMap) { ui.say(NEEDS_TEMPLATE, true); return; }
+    if (actions.selected().car) carGrad.close(); // its own window takes clicks on panels too, for its groups
     app.trimming = !app.trimming; app.picking = null;
     toolChanged();
     requestDraw();
@@ -2563,6 +2672,7 @@ const actions = {
 
   setTool(id) {
     if (id === 'piece' && needTemplate()) return;
+    if (app.mode === 'parts' && !['select', 'hand', ...(app.board ? ['shape', 'pen', 'text'] : [])].includes(id)) return; // only a board is drawn on there
     // The Hand is taken up and put down again (H a second time, its button, or
     // Esc) without disturbing what was in progress: a half-drawn pen shape, or
     // panels being picked for a trim, is still there when the tool it came
@@ -2584,12 +2694,11 @@ const actions = {
       layStart();
     }
     app.tool = id;
-    if (id === 'shape') app.shapeMenu = true;
     toolChanged();
     requestDraw();
     ui.refresh();
   },
-  setShapeKind(kind) { app.shapeKind = kind; app.shapeMenu = false; requestDraw(); ui.refreshChrome(); },
+  setShapeKind(kind) { app.shapeKind = kind; requestDraw(); ui.refresh(); },
   setStamp(part) { Object.assign(app.stamp, part); requestDraw(); },
 
   // ---- repeat: copies of a layer in a line or a grid ----
@@ -2651,18 +2760,20 @@ const actions = {
     app.sels = app.doc.layers.filter(l => all.has(l.id)).map(l => l.id);
     app.sel = app.sels[app.sels.length - 1] || null;
     if (app.sels.length < 2) app.sels = [];
+    atParts();
     requestDraw();
     ui.refresh();
   },
-  selectAll() { if (app.mode === 'paint') actions.selectMany(app.doc.layers.filter(l => l.visible && !l.locked && !isArea(l)).map(l => l.id)); },
+  selectAll() { if (painting()) actions.selectMany(app.doc.layers.filter(l => l.visible && !l.locked && !isArea(l) && listed(l) && l.groupId !== PARTS).map(l => l.id)); },
   copy() {
     const ls = selectedLayers();
     if (ls.length) { app.clipboard = ls.map(cloneLayer); ui.refreshChrome(); }
   },
   paste(from = app.clipboard) {
-    if (!from || !from.length || app.mode !== 'paint') return;
+    if (!from || !from.length || !painting()) return;
+    if (app.mode === 'parts' && !app.board) { ui.say('Pick the pitboard or name plate it goes on first', true); return; }
     const made = from.map((src) => {
-      const l = cloneLayer(src);
+      const l = offBoard(cloneLayer(src));
       if (!/ copy$/.test(l.name)) l.name += ' copy';
       moveLayer(l, 40, 40);
       return l;
@@ -2713,7 +2824,7 @@ const actions = {
   // Group: the layers are picked up together from then on
   group() {
     const ls = selectedLayers();
-    if (ls.length < 2 || app.mode !== 'paint') return;
+    if (ls.length < 2 || !painting()) return;
     const id = 'g' + newId();
     app.doc.groups = [...(app.doc.groups || []), { id, name: 'Group', collapsed: true }]; // one row in the Layers list until it is opened
     for (const l of ls) l.groupId = id;
@@ -2736,7 +2847,7 @@ const actions = {
   // recoloured, faded, mirrored, trimmed and reshaped. Anything else (text,
   // pictures, shapes of different colours) can only become one picture.
   async merge() {
-    if (app.mode !== 'paint') return;
+    if (!painting()) return;
     const ids = new Set(selectedLayers().map(l => l.id));
     const targets = app.doc.layers.filter(l => ids.has(l.id) && l.visible && !isArea(l)); // back to front
     if (targets.length < 2) { ui.say('Select two or more layers to merge. Ctrl+click them, or drag a box round them.'); return; }
@@ -2805,7 +2916,7 @@ const actions = {
   // Split: a shape of several pieces becomes one shape per piece again
   split() {
     const l = actions.selected();
-    if (!l || !isShape(l) || app.mode !== 'paint') return;
+    if (!l || !isShape(l) || !painting()) return;
     const parts = pieces(l.pts);
     if (parts.length < 2) return;
     const made = parts.map(([a, b], i) => {
@@ -2823,7 +2934,7 @@ const actions = {
   // circles become a slot whose sides are tangent to both. It takes their
   // place, with the front one's colour and settings.
   wrap() {
-    if (app.mode !== 'paint') return;
+    if (!painting()) return;
     const ids = new Set(selectedLayers().map(l => l.id));
     const targets = app.doc.layers.filter(l => ids.has(l.id) && l.visible && l.type === 'fill' && !l.pattern && !isArea(l)); // back to front
     if (!targets.length) { ui.say('Select the shapes to wrap. Ctrl+click them, or drag a box round them.'); return; }
@@ -2855,7 +2966,9 @@ const actions = {
     L.forEach((l, i) => { if (!on.has(l.id)) return; const r = runs[runs.length - 1]; r && r[1] === i - 1 ? (r[1] = i) : runs.push([i, i]); });
     let moved = false;
     for (const [a, b] of dir > 0 ? runs.reverse() : runs) { // the one furthest ahead goes first, into room the others then have
-      const j = dir > 0 ? b + 1 : a - 1, g = L[j] && L[j].groupId;
+      let j = dir > 0 ? b + 1 : a - 1;
+      while (L[j] && boardOf(app.doc, L[j]) !== boardOf(app.doc, L[a])) j += dir; // past what is listed somewhere else
+      const g = L[j] && L[j].groupId;
       if (!L[j] || on.has(L[j].id)) continue;
       let k = j;
       if (g && g !== L[a].groupId) while (L[k + dir] && L[k + dir].groupId === g && !on.has(L[k + dir].id)) k += dir;
@@ -3326,7 +3439,7 @@ const actions = {
     if (!made.length) { ui.say('That library item could not be read', true); return; }
     const mid = screenToDoc(cv.clientWidth / 2, cv.clientHeight / 2), dx = Math.round(mid.x - (item.x + item.w / 2)), dy = Math.round(mid.y - (item.y + item.h / 2));
     const gid = 'g' + newId();
-    for (const l of made) { l.id = newId(); l.groupId = gid; moveLayer(l, dx, dy); }
+    for (const l of made) { offBoard(l); l.id = newId(); l.groupId = gid; moveLayer(l, dx, dy); }
     app.doc.groups = [...(app.doc.groups || []), { id: gid, name: item.name, collapsed: true }];
     app.doc.layers.push(...made);
     landed(made);
@@ -3607,41 +3720,33 @@ const actions = {
     actions.keepPalettes(list);
     for (const p of list) await actions.usePaletteSet(p); // and straight onto this livery
   },
-  // the selection's colour, named from Properties: its saved colour is renamed,
-  // or it is saved under that name and what is selected is set to it
-  nameColour(name) {
-    const d = app.doc, sel = actions.selected(), color = String(actions.currentColour()).toLowerCase();
-    name = String(name).trim().slice(0, 40);
-    const ref = app.sel === 'base' ? d.baseRef : swatchAt(app.sel) ? swatchAt(app.sel).ref : sel ? sel.colorRef : null;
-    let c = d.palette.find(x => x.id === ref) || d.palette.find(x => x.color === color);
-    if (!name) { ui.refresh(); return; }
-    if (c && c.id === ref) { c.name = name; change({ now: true }); return; }
-    if (c) c.name = name;
-    else d.palette.push(c = { id: 'c' + newId(), name, color });
-    actions.applyColour(c.color, { ref: c.id }); // what is selected now follows it
-    if (!sel && !fixedSel()) change();
+  async renameColour(id) {
+    const c = app.doc.palette.find(x => x.id === id);
+    const name = c && await ui.askText({ title: 'Rename this colour', label: 'Name', value: c.name, ok: 'Rename' });
+    if (!name || !app.doc.palette.includes(c)) return;
+    c.name = name;
+    change({ now: true });
   },
-  async editColour(id) {
+  deleteColour(id) {
+    const d = app.doc;
+    d.palette = d.palette.filter(x => x.id !== id);
+    for (const l of d.layers) if (l.colorRef === id) l.colorRef = null; // they keep the colour, just stop following
+    if (d.baseRef === id) d.baseRef = null;
+    for (const p of d.swatches) if (p.ref === id) p.ref = null;
+    change({ now: true });
+  },
+  // live: still being chosen
+  recolour(id, color, live) {
     const d = app.doc, c = d.palette.find(x => x.id === id);
     if (!c) return;
-    const res = await ui.editColour(c);
-    if (!res) return;
-    if (res === 'delete') {
-      d.palette = d.palette.filter(x => x.id !== id);
-      for (const l of d.layers) if (l.colorRef === id) l.colorRef = null; // they keep the colour, just stop following
-      if (d.baseRef === id) d.baseRef = null;
-      for (const p of d.swatches) if (p.ref === id) p.ref = null;
-    } else {
-      c.name = res.name || c.name;
-      c.color = res.color;
-      for (const l of d.layers) { // everything following it changes with it
-        if (l.colorRef !== id) continue;
-        if (l.type === 'text') { l.textColor = c.color; regenerateText(l); } else { l.color = c.color; keepFadeOut(l); }
-      }
-      if (d.baseRef === id) d.baseColor = c.color;
-      for (const p of d.swatches) if (p.ref === id) p.color = c.color;
+    c.color = color;
+    for (const l of d.layers) { // everything following it changes with it
+      if (l.colorRef !== id) continue;
+      if (l.type === 'text') { l.textColor = color; regenerateText(l); } else { l.color = color; keepFadeOut(l); }
     }
-    change({ now: true });
+    if (d.baseRef === id) d.baseColor = color;
+    for (const p of d.swatches) if (p.ref === id) p.color = color;
+    change(live ? { panels: false } : { now: true });
   },
 
   // the top bar's button: the other one of light and dark from what is showing now
@@ -3654,7 +3759,13 @@ const actions = {
     if (theme === 'system') delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = theme;
     try { localStorage.setItem('next-theme', theme); } catch { /* fine */ }
-    requestDraw(); // the selection outline takes the accent colour
+    requestDraw(); // the outlines on the sheet are a lighter blue in dark
+    ui.refreshChrome();
+  },
+  setAccent(accent) {
+    app.accent = accent;
+    document.documentElement.dataset.accent = accent; // its colours are in app.css
+    try { localStorage.setItem('next-accent', accent); } catch { /* fine */ }
     ui.refreshChrome();
   },
 
@@ -3676,8 +3787,6 @@ const actions = {
   select(id, add = false, alone) {
     if (app.picking) { app.picking = null; toolChanged(); } // another layer: done with that pattern's panels
     anchor = id;
-    const b = swatchAt(id);
-    app.board = b && b.points ? { p: b, had: new Set(app.doc.layers.map(l => l.id)) } : null;
     const real = id !== 'base' && app.doc.layers.some(l => l.id === id);
     if (id !== 'base' && !swatchAt(id) && !real) { app.sel = null; app.sels = []; }
     else if (add && real && app.sel && app.sel !== 'base') {
@@ -3691,6 +3800,7 @@ const actions = {
       app.sel = id;
       app.sels = g.length > 1 ? g : [];
     }
+    atParts();
     requestDraw();
     ui.refresh();
   },
@@ -3748,6 +3858,8 @@ window.addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey, k = (e.key || '').toLowerCase();
   // in a box you type in, only the keys that have nothing to do with typing work
   if ($('dlg').open || (typing() && !(mod && (k === 's' || k === 'm')))) return;
+  // Tab: the pane away and back, unless the keyboard is being used to get about
+  if (e.key === 'Tab' && !mod && !e.shiftKey && !e.altKey && !app.workshop && !(document.activeElement && document.activeElement.matches(':focus-visible'))) { e.preventDefault(); app.show.pane = !app.show.pane; ui.refresh(); saveView(); return; }
   if (e.code === 'Space') { spaceHeld = true; handCursor(); e.preventDefault(); return; }
   if (app.tool === 'hand' && k === 'escape') { actions.setTool('hand'); return; } // put down: back to the tool it came from
   if (!mod && carGrad && carGrad.key(e)) { e.preventDefault(); return; }
@@ -3786,7 +3898,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (k === 'delete' || k === 'backspace') { actions.remove(); return; }
-  if (k === 'escape') { actions.select(null); return; }
+  if (k === 'escape') { if (!(app.mode === 'parts' && actions.toBoard())) actions.select(null); return; }
   if (k === 'v') actions.setTool('select');
   else if (k === 'h') actions.setTool('hand');
   else if (k === 'p') actions.setTool('pen');
@@ -3855,16 +3967,16 @@ $('btn-live').addEventListener('click', actions.toggleLive);
 $('btn-zoom-in').addEventListener('click', () => actions.zoomBy(1.25));
 $('btn-zoom-out').addEventListener('click', () => actions.zoomBy(0.8));
 $('btn-fit').addEventListener('click', fit);
-new ResizeObserver(() => (app.workshop || !$('empty').hidden ? fit() : requestDraw())).observe($('stage')); // the shape's window follows the stage, and the start screen's sheet its words
+new ResizeObserver(() => (app.workshop || isFitted() || !$('empty').hidden ? fit() : requestDraw())).observe($('stage')); // the shape's window follows the stage, and the start screen's sheet its words
 
 // ---------- view choices ----------
 // What is shown, where the sheet sits and where the cards are: kept in this
 // browser over a reload. Nothing here is the livery, which the autosave keeps.
 // _lab shares the live site's origin, so it keeps its own view as it keeps its own database:
 // otherwise a tab of one moved where the other came back after a reload
-const VIEW_KEY = persist.DB_NAME === 'overspray' ? 'next-view' : 'next-view-lab';
+const VIEW_KEY = 'next-view' + persist.COPY;
 // the version whose change notes were last opened here; _lab has its own again
-const NOTES_KEY = persist.DB_NAME === 'overspray' ? 'next-notes-seen' : 'next-notes-seen-lab';
+const NOTES_KEY = 'next-notes-seen' + persist.COPY;
 const NOTES_ASK = 'next-notes-open'; // this tab is reloading for Update now: open the notes after it
 // After an update: the notes open by themselves if Update now was clicked,
 // else What's new glows in the bar until they are opened. Goes by VERSION, so
@@ -3885,7 +3997,7 @@ function offerNotes(newHere) {
 function saveView() {
   if (!ui || app.reviewPage || app.mapperPage) return;
   const view = aside ? aside.view : app.view; // drawing a shape: the livery's view, not the shape window's
-  try { localStorage.setItem(VIEW_KEY, JSON.stringify({ show: app.show, mapShow: app.mapShow, view, panels: ui.layout() })); } catch { /* not kept this time */ }
+  try { localStorage.setItem(VIEW_KEY, JSON.stringify({ show: app.show, mapShow: app.mapShow, view })); } catch { /* not kept this time */ }
 }
 function loadView() {
   try { return JSON.parse(localStorage.getItem(VIEW_KEY)) || {}; } catch { return {}; }
@@ -3915,6 +4027,7 @@ function within(p, ms = 10e3) {
 
 async function boot() {
   try { applyStoredTheme(localStorage.getItem('next-theme')); } catch { /* default theme */ }
+  try { applyStoredAccent(localStorage.getItem('next-accent')); } catch { /* slate blue */ }
   app.doc = newDoc();
   splashSay('Loading settings…');
   app.custid = (await within(persist.loadSetting('custid')).catch(() => '')) || '';
@@ -3979,14 +4092,14 @@ async function boot() {
   if (busy) ui.say('Your last livery is open in another tab, so this tab starts a new one', true);
   else if (missingNote(app.doc)) ui.say(missingNote(app.doc), true);
   else if ((await within(backupState.now()).catch(() => null))?.paused) ui.say('Backup folder paused: File › Car setup… › Allow starts it again', true);
-  ui.setLayout(saved.panels);
   tools = initTools(app, {
     screenToDoc, docToScreen, change, requestDraw,
     select: actions.select, setTool: actions.setTool, toolChanged,
     say: ui.say, refreshChrome: ui.refreshChrome,
-    endTrim: actions.endTrim, endPicking: actions.endPicking, pickPanel: actions.pickPanel, addText: actions.addText,
+    endTrim: actions.endTrim, endPicking: actions.endPicking, cancelPicking: actions.cancelPicking, pickPanel: actions.pickPanel, addText: actions.addText,
     selectedLayers, selectMany: actions.selectMany,
-    looseSet: looseAt, // the part of a Car extras tile
+    looseSet: looseAt, // the part of a row on the Parts tab
+    listed, partAt: actions.partAt, toBoard: actions.toBoard,
     // Fill panel on one of the car's parts: the part takes the colour, in its own layer → false when it is not one
     fillPart(r) {
       const set = app.mode === 'paint' && looseAt('pc:' + r.id);
@@ -4000,6 +4113,7 @@ async function boot() {
     // a shape made in Finish mode is an area: it paints nothing and carries a finish
     motif: (key) => motifOf(key) || { kind: 'star' },
     created(layer) {
+      if (app.mode === 'parts' && !app.board) actions.setMode('paint');
       if (app.mode !== 'finish') return;
       asArea(layer, app.finishKind);
       layer.name = 'Area ' + (app.doc.layers.filter(isArea).length + 1);
@@ -4062,7 +4176,7 @@ async function boot() {
       const l = app.doc.layers.find(x => x.id === id);
       if (!l || !l.car) return;
       l.car = { blocks };
-      l.color = blocks.length ? [...blocks].sort((a, b) => a.from - b.from)[0].color : l.color; // its colour in the Layers list, finishes and palettes
+      l.color = ([...blocks].sort((a, b) => a.from - b.from).find((b) => !isClear(b.color)) || l).color; // its colour in the Layers list, finishes and palettes
       change(live ? { panels: false } : { now: true });
     },
     // set: a bar was moved by hand (a pattern's are laid out by themselves until then)
@@ -4128,6 +4242,11 @@ function applyStoredTheme(theme) {
   if (theme !== 'light' && theme !== 'dark') return;
   app.theme = theme;
   document.documentElement.dataset.theme = theme;
+}
+function applyStoredAccent(accent) {
+  if (!ACCENTS.some(([k]) => k === accent)) return;
+  app.accent = accent;
+  document.documentElement.dataset.accent = accent;
 }
 boot().catch(() => splashFail('Overspray did not finish loading. Reload the page to try again'));
 

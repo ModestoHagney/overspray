@@ -125,7 +125,8 @@ function assertExportable(canvas) {
 // the slow part on a livery of many layers.
 // only: 'paint' or 'spec' writes just that file (Live sends them apart).
 // specDoc: the doc the spec map is made from, when it differs from doc (Live
-// leaves the "on car" layers out of it: they would stamp Gloss over the finishes).
+// leaves the "on car" layers out of it, as they would stamp Gloss over the
+// finishes, and on the Map tab sends Flat all over).
 // One save at a time: a click on Live or Save to iRacing while a live save is
 // still writing would open the same file twice, and one of the two fails.
 let queue = Promise.resolve();

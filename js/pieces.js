@@ -70,7 +70,7 @@ export function dropPlace(map, id) {
 }
 
 // ---------- in a livery ----------
-// Car extras' Parts: the map's groups, then the placed pieces in none, a pair
+// The Parts tab's car parts: the map's groups, then the placed pieces in none, a pair
 // as one → [{ ids, name, placed (some of it sits over the car, so it can match it) }]
 export function partSets(map) {
   if (!map) return [];
@@ -104,6 +104,14 @@ function fillsOf(l, r) {
     return contains(pts.map((p, i) => (i ? p : { ...p, m: undefined })), q.x, q.y) ? [k] : [];
   });
 }
+// ---- the pitboard and the name plates: logos and text can be put on them ----
+// (headlight tape is an area of the sheet too, but far too small for any)
+export const isBoard = (s) => !!s && !!s.points && !/^headlight/i.test(s.name);
+export const onCar = (s) => !!s.points && !/pitboard/i.test(s.name); // on the car itself, not in the pits
+// its name in the middle of a sentence
+export const theBoard = (s) => (/\d$/.test(s.name) ? '' : 'the ') + s.name.toLowerCase();
+// the one a layer is on, or null. By name: opening the template again makes them anew
+export const boardOf = (doc, l) => (l && l.board && (doc.swatches || []).find(s => isBoard(s) && s.name === l.board)) || null;
 // ---- a part's colour is an ordinary layer: the one that fills its panels ----
 // They are kept in one group of the Layers list. The car's parts look fitted
 // after it was painted: a colour there covers whatever runs across, unless the
