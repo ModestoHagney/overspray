@@ -399,8 +399,7 @@ export function initUI(app, actions, version) {
     nm.hidden = !app.projectId;
     if (document.activeElement !== nm) nm.value = app.doc.name || '';
     const bare = !app.doc.template;
-    const suit = app.doc.target === 'suit';
-    $('modes').innerHTML = [['map', 'Map', bare ? NEEDS : 'Map: which panel is which, their twins and where they meet. Mirrored uses it'], ['paint', 'Paint', 'Paint: shapes, text and logos'], ['parts', suit ? 'Gloves' : 'Parts', bare ? NEEDS : suit ? 'Gloves: the colours of the driver\'s gloves' : 'Parts: mirrors, door handles, name plate, pit box and pitboard'], ['finish', 'Spec', 'Spec map: Gloss, Matte, Chrome']].filter(([id]) => (id !== 'finish' || app.doc.target === 'car') && (id !== 'parts' || app.doc.target !== 'helmet')).map(([id, name, tip]) =>
+    $('modes').innerHTML = [['map', 'Map', bare ? NEEDS : 'Map: which panel is which, their twins and where they meet. Mirrored uses it'], ['paint', 'Paint', 'Paint: shapes, text and logos'], ['parts', 'Parts', bare ? NEEDS : app.doc.target === 'car' ? 'Parts: mirrors, door handles, name plate, pit box and pitboard' : 'Parts: the small parts with a colour of their own'], ['finish', 'Spec', 'Spec map: Gloss, Matte, Chrome']].filter(([id]) => (id !== 'finish' || app.doc.target === 'car')).map(([id, name, tip]) =>
       `<button data-mode="${id}"${tip ? ` title="${tip}"` : ''}${bare && (id === 'map' || id === 'parts') ? ' disabled' : ''} aria-pressed="${app.mode === id}">${name}</button>`).join('');
     const strip = app.workshop ? SHAPE_TOOLS : app.mode === 'map' ? MAP_TOOLS : app.mode === 'finish' ? FINISH_TOOLS : app.mode === 'parts' ? (app.board ? BOARD_TOOLS : PART_TOOLS) : TOOLS;
     const attrs = (id) => `data-tool="${id}" aria-label="${TIPS[id][0]}"${bare && PANEL_TOOLS.includes(id) ? ' aria-disabled="true"' : ''} aria-pressed="${app.tool === id}"`;
@@ -660,7 +659,7 @@ export function initUI(app, actions, version) {
   // rest of the small squares, and the pitboard. What is on a board is listed under it, front first.
   const shutBoards = new Set(); // the ones folded to one row, this visit
   function partsListHtml() {
-    const all = app.doc.swatches || [], stray = strayExtras(all), suit = app.doc.target === 'suit';
+    const all = app.doc.swatches || [], stray = strayExtras(all), car = app.doc.target === 'car';
     const row = (id, name, sw, says = '', more = '', cls = '') => `<div class="row${app.sel === id ? ' sel' : ''}${cls}" data-swpick="${esc(id)}">${more}<span class="sw${sw[0]}" style="${sw[1]}"></span><span class="name">${name}</span>${says ? `<span class="count">${says}</span>` : ''}</div>`;
     const parts = actions.carParts().map((set) => {
       const id = 'pc:' + set.ids[0], p = actions.swatchAt(id);
@@ -673,8 +672,12 @@ export function initUI(app, actions, version) {
         (open ? kids.map(layerRow).join('') : '');
     };
     const pick = (f) => all.map((p, i) => (f(p) ? square(p, i) : '')).join('');
-    const part = (title, html) => (html ? (suit ? '' : `<div class="sub">${title}</div>`) + html : '');
-    return gutted(part('On the car', parts.join('') + pick(onCar)) + part('Pit box, pitboard and small trim', pick((p) => !onCar(p)))) ||
+    const part = (title, html) => (html ? (car ? `<div class="sub">${title}</div>` : '') + html : '');
+    // the second heading names only what this car has
+    const has = (f) => all.some((p) => !onCar(p) && f(p)), box = (p) => /^pit\s*box/i.test(p.name);
+    const kinds = [has((p) => !p.points && box(p)) && 'pit box', has((p) => p.points) && 'pitboard', has((p) => !p.points && !box(p)) && 'small trim'].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
+    const offCar = kinds.charAt(0).toUpperCase() + kinds.slice(1);
+    return gutted(part('On the car', parts.join('') + pick(onCar)) + part(offCar, pick((p) => !onCar(p)))) ||
       '<div class="note">This template has no parts of its own, or it was not loaded as a PSD. Panels grouped or placed on the Map tab show here.</div>';
   }
   // the settings of the part, square or board picked there
@@ -1078,7 +1081,7 @@ export function initUI(app, actions, version) {
   }
   function drawHeads() {
     const inMap = app.mode === 'map', inFinish = app.mode === 'finish', what = aboutWhat();
-    panels.layers.querySelector('h2').textContent = inMap ? 'Panels' : inFinish ? 'Spec map' : app.mode !== 'parts' ? 'Layers' : app.doc.target === 'suit' ? 'Gloves' : 'Parts';
+    panels.layers.querySelector('h2').textContent = inMap ? 'Panels' : inFinish ? 'Spec map' : app.mode === 'parts' ? 'Parts' : 'Layers';
     panels.props.querySelector('h2').innerHTML = (inMap ? 'Panel' : inFinish ? 'Finish' : 'Properties') + (what ? `: <span>${esc(what)}</span>` : '');
   }
   let was = ''; // what the panel was about when it was last built

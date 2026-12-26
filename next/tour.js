@@ -13,7 +13,6 @@ const tool = (id) => () => q(`#tools [data-tool="${id}"]`);
 const NEEDS = ' Opens once a template is in.';
 // Paint mode's own strip: the tools steps point at are only there
 const noSpec = () => !q('[data-mode="finish"]'); // a helmet or a suit has no Spec tab
-const noParts = () => !q('[data-mode="parts"]'); // nor a helmet a Parts tab
 const toMode = (m) => () => { const b = q(`[data-mode="${m}"]`); if (b && b.getAttribute('aria-pressed') !== 'true') b.click(); };
 const toPaint = toMode('paint');
 const shown = (...els) => els.find(seen) || null; // the first of them on screen
@@ -38,7 +37,7 @@ const TUTORIALS = {
     return [
       { at: () => document.querySelector('[data-mode="map"]'), text: '<b>Map tab.</b> Tell Overspray which panel is which, its twin on the other side and where panels meet. Mirrored and paint that runs across seams use it. It opens once a template is in.' },
       { at: () => document.querySelector('[data-mode="paint"]'), text: '<b>Paint tab.</b> Where you paint: colours, shapes, text and logos.' },
-      { skip: noParts, at: () => document.querySelector('[data-mode="parts"]'), text: '<b>Parts tab.</b> Small parts such as mirrors and door handles, the name plate, pit box and pitboard.' },
+      { at: () => document.querySelector('[data-mode="parts"]'), text: '<b>Parts tab.</b> Small parts such as mirrors and door handles, the name plate, pit box and pitboard.' },
       { skip: noSpec, at: () => document.querySelector('[data-mode="finish"]'), text: '<b>Spec tab.</b> The spec map: which parts are gloss, matte or chrome.' },
       { at: () => (seen($('btn-empty-template')) ? $('btn-empty-template') : document.querySelector('#menus button')),
         text: '<b>Open blank template…</b> (File › Template) Pick your car\'s template. No template yet? <a href="https://www.tradingpaints.com/cartemplates" target="_blank" rel="noopener">Download one from Trading Paints</a>, then come back here.',
@@ -65,7 +64,7 @@ const TUTORIALS = {
     { at: tool('image'), text: '<b>Library.</b> Logos, pictures and the shapes you have saved. The Library tutorial shows it.' },
     { at: tool('piece'), start: () => { if (app.doc.template) pick('piece')(); }, text: '<b>Fill panel (G).</b> Click a panel to fill it. The next panels you click join the same layer. Press G again to start a new one.' + NEEDS },
     { at: tool('cargrad'), text: '<b>Car gradient.</b> A fade along the whole car, matching on both sides.' + NEEDS },
-    { skip: noParts, at: () => q('[data-mode="parts"]'), text: '<b>Parts tab.</b> The small parts of the car, such as mirrors and door handles, then the name plate, pit box and pitboard. On a suit it is the driver\'s gloves.' + NEEDS },
+    { at: () => q('[data-mode="parts"]'), text: '<b>Parts tab.</b> The small parts of the car, such as mirrors and door handles, then the name plate, pit box and pitboard.' + NEEDS },
     { at: () => shown($('f-colour'), $('c-pick'), q('[data-panel="props"]')), start: doThen(toPaint, pick('select'), () => { const base = q('.row[data-layer="base"]'); if (!app.sel && base) base.click(); }), text: '<b>Colour.</b> Click the square to pick a colour for what is selected, or type its code. The squares under it are colours already in this livery: click one to use it again.' },
     { skip: noSpec, at: () => q('[data-mode="finish"]'), text: '<b>Spec tab.</b> This is where colours and layers get their finish.', done: () => app.mode === 'finish' },
     { skip: noSpec, at: () => q('[data-panel="layers"]'), start: toMode('finish'), text: '<b>Spec map.</b> Click a colour on the sheet, or a layer, to pick it. This list shows everything that has a finish of its own; the rest is gloss.' },

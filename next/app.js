@@ -501,10 +501,10 @@ function syncUndo() {
   $('btn-redo').disabled = !app.canRedo;
 }
 // iRacing reads no spec map for a helmet or a suit, so there is no Spec tab to stay on
-// …and no Parts tab for a helmet, or with no template
+// …and no Parts tab with no template
 const leaveTab = () => { if (app.doc.target !== 'car' && app.mode === 'finish' || app.mode === 'parts' && !hasParts()) actions.setMode('paint'); };
-const hasParts = () => !!app.doc.template && app.doc.target !== 'helmet';
-// a car's own parts: a suit's tab has only its colour squares, the driver's gloves
+const hasParts = () => !!app.doc.template;
+// a car's own parts: a helmet's or a suit's tab has only its colour squares, such as the driver's gloves
 const carParts = () => (app.doc.target === 'car' ? partSets(app.doc.regionMap) : []);
 // what the tab open now lists: on Parts what is on a board, on the others everything else
 const listed = (l) => !!boardOf(app.doc, l) === (app.mode === 'parts');
@@ -1502,7 +1502,7 @@ const actions = {
       change();
       await actions.findCar(t.carName);
       if (t.fit !== null && t.fit < FIT_OK) ui.say(misfit(t.fit, 'This template'), true);
-      else ui.say((t.pieces ? `${t.pieces} panels found` : 'Template loaded') + (d.target === 'suit' && d.swatches.some(s => /glove/i.test(s.name)) ? ' · Painting a suit. The driver\'s gloves are in the Gloves tab' : d.target !== 'car' ? ` · Painting a ${d.target}` : d.car ? ` · Car folder: ${d.car}` : ''));
+      else ui.say((t.pieces ? `${t.pieces} panels found` : 'Template loaded') + (d.target === 'suit' && d.swatches.some(s => /glove/i.test(s.name)) ? ' · Painting a suit. The driver\'s gloves are in the Parts tab' : d.target !== 'car' ? ` · Painting a ${d.target}` : d.car ? ` · Car folder: ${d.car}` : ''));
     } catch (err) {
       ui.say('Could not load that template: ' + (err.message || 'unknown error'), true);
     }
