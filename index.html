@@ -38,7 +38,7 @@ setTimeout(() => {
   <header class="bar">
     <span class="brand"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h.01"/><path d="M7 5h.01"/><path d="M11 7h.01"/><path d="M3 7h.01"/><path d="M7 9h.01"/><path d="M3 11h.01"/><rect width="4" height="4" x="15" y="5"/><path d="m19 9 2 2v10c0 .6-.4 1-1 1h-6c-.6 0-1-.4-1-1V11l2-2"/><path d="m13 14 8-2"/><path d="m13 19 8-2"/></svg>Overspray<span class="beta">beta</span></span>
     <nav class="menus" id="menus" aria-label="Menus"></nav>
-    <input class="docname" id="doc-name" type="text" maxlength="60" spellcheck="false" aria-label="Livery name" title="This livery's name in File › Open › Saved livery…. Click to rename it" hidden>
+    <input class="docname" id="doc-name" type="text" maxlength="60" spellcheck="false" aria-label="Livery name" title="This livery's name in File › Open › From this browser…. Click to rename it" hidden>
     <div class="modes" id="modes" role="group" aria-label="Mode"></div>
     <div class="right">
       <button class="btn news" id="btn-news" hidden title="Overspray has been updated. See what changed">What's new</button>
@@ -53,8 +53,8 @@ setTimeout(() => {
   <main class="stage" id="stage">
     <canvas id="view"></canvas>
     <div class="empty" id="empty" hidden>
-      <p>Start from a car's blank template, import a paint you already have, or open an Overspray livery.</p>
-      <div class="acts"><button class="btn main" id="btn-empty-template">Open blank template…</button><button class="btn" id="btn-empty-paint">Import paint file…</button><button class="btn" id="btn-empty-livery">Open Overspray livery…</button></div>
+      <p>Start from a car's blank template, a paint you already have, or a livery file from Overspray.</p>
+      <div class="acts"><button class="btn main" id="btn-empty-template">Open blank template…</button><button class="btn" id="btn-empty-paint">Start from a paint…</button><button class="btn" id="btn-empty-livery">Open a livery file…</button></div>
       <button class="btn tour" id="btn-tour" title="A short walk through setting up: the tabs, a template, Live and your first painted panel">Start tutorial</button>
       <p class="small">No template yet? <a href="https://www.tradingpaints.com/cartemplates" target="_blank" rel="noopener">Download one from Trading Paints</a></p>
     </div>

@@ -42,10 +42,10 @@ const TUTORIALS = {
       { at: () => document.querySelector('[data-mode="parts"]'), text: '<b>Parts tab.</b> Small parts such as mirrors and door handles, the name plate, pit box and pitboard.' },
       { skip: noSpec, at: () => document.querySelector('[data-mode="finish"]'), text: '<b>Spec tab.</b> The spec map: which parts are gloss, matte or chrome.' },
       { at: () => (seen($('btn-empty-template')) ? $('btn-empty-template') : document.querySelector('#menus button')),
-        text: '<b>Open blank template…</b> (File › Template) Pick your car\'s template. No template yet? <a href="https://www.tradingpaints.com/cartemplates" target="_blank" rel="noopener">Download one from Trading Paints</a>, then come back here.',
+        text: '<b>Open blank template…</b> (in the File menu) Pick your car\'s template. No template yet? <a href="https://www.tradingpaints.com/cartemplates" target="_blank" rel="noopener">Download one from Trading Paints</a>, then come back here.',
         done: () => !!app.doc.template, skip: () => !!app.doc.template },
       { at: () => $('btn-live'),
-        text: '<b>Live.</b> Press it. It asks for your iRacing customer ID: in iRacing, click your name or helmet in the top right, then the copy button beside your ID. Then pick your paints folder: Documents › iRacing › paints.',
+        text: '<b>Live.</b> Press it. The first time, a window asks for two things. Your iRacing customer number: in iRacing, click your name or helmet in the top right, then the copy button beside your ID. And your paints folder: Documents › iRacing › paints.',
         done: () => app.live && !app.liveBad, skip: () => app.live && !app.liveBad, free: 1 }, // Next skips it: iRacing may not be to hand
       { at: () => null, text: '<b>Open the car in iRacing.</b> In iRacing, go to My Content › My Licensed Cars, select (or search for) the car your template is for, click View Car, then click the Car Model tab. It shows the car in 3D with your paint on it. Keep it open.' },
       { at: () => document.querySelector('[data-tool="piece"]'),
@@ -79,7 +79,7 @@ const TUTORIALS = {
     let layers = 0;
     return [
       { at: () => (seen($('btn-empty-template')) ? $('btn-empty-template') : q('#menus button')),
-        text: '<b>Open blank template…</b> (File › Template) The map is made from your car\'s template, so open it first.',
+        text: '<b>Open blank template…</b> (in the File menu) The map is made from your car\'s template, so open it first.',
         done: () => !!app.doc.template, skip: () => !!app.doc.template },
       { at: () => q('[data-mode="map"]'), text: '<b>Map tab.</b> Where you tell Overspray how the panels fit together on the car.', done: () => app.mode === 'map' },
       { at: () => q('[data-act="browseMaps"]'), start: doThen(toMap, card('m-file')), text: '<b>Browse maps…</b> Someone may have mapped this car already. Look here first: if there is one, load it and you are done.' },
@@ -103,7 +103,7 @@ const TUTORIALS = {
     let lines = 0;
     return [
       { at: () => (seen($('btn-empty-template')) ? $('btn-empty-template') : q('#menus button')),
-        text: '<b>Open blank template…</b> (File › Template) A car gradient is laid out on the car\'s panels, so open its template first.',
+        text: '<b>Open blank template…</b> (in the File menu) A car gradient is laid out on the car\'s panels, so open its template first.',
         done: () => !!app.doc.template, skip: () => !!app.doc.template },
       { at: tool('cargrad'), start: toPaint, text: '<b>Car gradient.</b> One fade along the whole car, the same on both sides. Click it: it adds a car gradient layer and opens its window.', done: open },
       { need: again, at: () => q('.cgwin .cg-bar0'), text: '<b>The bar</b> stands for the car, front to back. Each panel takes the colours of its own stretch of it.' },
@@ -130,7 +130,7 @@ const TUTORIALS = {
       { need: again, at: () => q('[data-lib="shapefile:"]'), text: '<b>Shape from an SVG file…</b> makes a shape from what an SVG file fills.' },
       { need: again, at: () => q('[data-libtab="search"]'), text: '<b>Search icons.</b> Click it.', done: tab('search') },
       { need: again, at: () => q('#lib-q'), text: 'Type a word, like flame or wing, and press Enter. Click a find to put it on the sheet as a shape. It is kept in Your shapes too.' },
-      { at: () => null, text: '<b>That is the library.</b> Edit › Save to library keeps several selected layers as one, in Your shapes.' },
+      { at: () => null, text: '<b>That is the library.</b> Right-click a layer and choose More › Save to library to keep several selected layers as one, in Your shapes.' },
     ];
   },
   shapes: (app) => {

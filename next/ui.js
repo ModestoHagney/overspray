@@ -211,7 +211,7 @@ export function initUI(app, actions, version) {
   panels.layers.insertAdjacentHTML('afterend', '<div class="grip" title="Drag to share out the height" aria-hidden="true"></div>');
   const paneBtns = document.createElement('div');
   paneBtns.className = 'panebtns';
-  paneBtns.innerHTML = `<button type="button" class="icon" data-cog aria-label="Settings of this pane" title="Settings" aria-expanded="false">${svg('cog')}</button><button type="button" class="icon arrow" data-act="show:pane">${svg('chev')}</button>`;
+  paneBtns.innerHTML = `<button type="button" class="icon" data-cog aria-label="Layout of this pane" title="Layout" aria-expanded="false">${svg('cog')}</button><button type="button" class="icon arrow" data-act="show:pane">${svg('chev')}</button>`;
   const cog = document.createElement('div');
   cog.className = 'cog';
   cog.hidden = true;
@@ -232,16 +232,13 @@ export function initUI(app, actions, version) {
     paneBtns.querySelector('[data-cog]').setAttribute('aria-expanded', !cog.hidden);
     if (cog.hidden) return;
     const pick = (key, title, opts, now) => `<div class="field"><span>${title}</span><div class="seg">${opts.map(([v, name]) => `<button type="button" data-cfg="${key}" data-v="${v}" aria-pressed="${v === now}">${name}</button>`).join('')}</div></div>`;
-    cog.innerHTML = pick('theme', 'Theme', [['light', 'Light'], ['dark', 'Dark'], ['system', 'Match system']], app.theme) +
-      `<div class="field"><span>Accent colour</span><div class="accs">${ACCENTS.map(([k, name]) => `<button type="button" data-cfg="accent" data-v="${k}" data-accent="${k}" title="${name}" aria-label="${name}" aria-pressed="${app.accent === k}"></button>`).join('')}</div></div>` +
+    cog.innerHTML =
       `<div class="field"><span>Layout</span><div class="lays">${[['top', 'Layers on top'], ['under', 'Properties on top'], ['side', 'Side by side']].map(([v, name]) => `<button type="button" data-cfg="layout" data-v="${v}" aria-pressed="${pane.layout === v}">${svg('lay-' + v)}${name}</button>`).join('')}</div></div>` +
       pick('side', 'Side of the screen', [['left', 'Left'], ['right', 'Right']], pane.side) +
       pick('open', 'Open cards', [['one', 'One at a time'], ['several', 'Several']], pane.open) +
       pick('saved', 'Saved colours', [['card', 'In the Colour card'], ['always', 'Always showing']], pane.saved);
   }
   function setPane(key, v) {
-    if (key === 'theme') return actions.setTheme(v);
-    if (key === 'accent') return actions.setAccent(v);
     pane[key] = v;
     if (key === 'layout') pane.split = null;
     if (key === 'open' && v === 'one') { // the first one open stays
@@ -293,51 +290,55 @@ export function initUI(app, actions, version) {
     return [named('Copy'), named('Paste'), named('Duplicate'), 0, arrange[1], arrange[2], named('Mirrored'), 0,
       ['More', '', '', { sub: [arrange[0], arrange[3], 0, ...all.filter((it) => !top.includes(it[0])), 0, ...named('Shape')[3].sub, ...more] }], 0, named('Delete')];
   };
+  const layerItem = (n) => layerItems().find((it) => it && it[0] === n);
+  const PREFS = ['Preferences…', '', 'preferences', { tip: 'Your customer number, your folders, and the light or dark look' }];
   const menuDefs = () => ({
     File: app.mapperPage ? [ // no livery is open or kept there
       ['Open blank template…', '', 'pickTemplate', { tip: "The car's template from Trading Paints (PSD is best). The map of the last one is saved first" }],
       ['Get a template…', '', 'getTemplate', { tip: "Where to download your car's template" }], 0,
       ['Choose maps folder…', '', 'pickMaps', { tip: 'Where the maps made here are saved' }],
       ['Save map', 'Ctrl+S', 'save', { tip: 'Every change is saved by itself. This saves it right now', needs: 1 }], 0,
-      ['Car setup…', '', 'carSetup', { tip: 'Your iRacing customer number and which car this is, for the paint file names' }],
-      ['Link iRacing paints folder…', '', 'linkFolder', { tip: 'Documents\\iRacing\\paints, so Live can put the map on the car' }],
+      ['Car setup…', '', 'carSetup', { tip: 'Which car the map is for, so Live can put it on the car' }], 0,
+      PREFS,
     ] : [
-      ['New', '', 'newLivery', { tip: 'Start an empty livery. The one open now stays in Open › Saved livery…' }],
+      ['New', '', 'newLivery', { tip: 'Start an empty livery. The one open now stays in Open › From this browser…' }],
       ['Open', '', '', { sub: [
-        ['Saved livery…', '', 'open', { tip: 'A livery you saved in this browser' }],
-        ['Overspray livery file…', '', 'pickLivery', { tip: 'An .overspray file: a livery exported from Overspray on this or another computer' }],
-        ['Paint file…', '', 'pickPaint', { tip: 'A paint you already have (TGA, PNG, PSD or XCF), to change it here' }],
-        ['Library file…', '', 'pickLibraryFile', { tip: 'A library file exported from Overspray: what is not in your library yet is added to it' }],
+        ['From this browser…', '', 'open', { tip: 'A livery Overspray has kept for you. They are kept in this browser, not as files' }],
+        ['From a file…', '', 'pickLivery', { tip: 'An .overspray file: a livery exported from Overspray on this or another computer' }],
       ] }],
       ['Save', 'Ctrl+S', 'save', { tip: 'Every change is kept in this browser by itself, under the name at the top. This saves it right now' }], 0,
-      ['Template', '', '', { sub: [
-        ['Open blank template…', '', 'pickTemplate', { tip: "The car's template from Trading Paints (PSD is best): its panels and lines" }],
-        ['Get a template…', '', 'getTemplate', { tip: "Where to download your car's template" }],
+      ['Open blank template…', '', 'pickTemplate', { tip: "The car's template from Trading Paints (PSD is best): its panels and lines" }],
+      ['Get a template…', '', 'getTemplate', { tip: "Where to download your car's template" }],
+      ['Car setup…', '', 'carSetup', { tip: 'Which car this livery is for, or a helmet or suit' }], 0,
+      ['Import', '', '', { sub: [
+        ['Layered paint (PSD, XCF)…', '', 'pickPaint:layered', { tip: 'Each layer in the file comes in as a layer of its own, under the ones already here' }],
+        ['Flat paint (TGA, PNG)…', '', 'pickPaint:flat', { tip: 'A finished paint comes in as one layer, under the ones already here' }], 0,
+        ['Colour palette…', '', 'pickPalette', { tip: "A palette file: its colours join this livery's saved colours" }],
+        ['Overspray library…', '', 'pickLibraryFile', { tip: 'A library file exported from Overspray: what is not in your library yet is added to it' }],
       ] }],
-      ['Car setup…', '', 'carSetup', { tip: 'Your iRacing customer number and which car this is, for the paint file names' }],
-      ['Colours', '', '', { sub: [
-        ['Livery colours…', '', 'liveryColours', { tip: 'Every colour in this livery, to change them in one go' }],
-        ['Palettes…', '', 'openPalettes', { tip: 'Named colour sets you can keep and use again' }],
-      ] }], 0,
-      ['Link iRacing paints folder…', '', 'linkFolder', { tip: 'Documents\\iRacing\\paints, so Save to iRacing and Live can write there' }],
-      ['Save to iRacing', '', 'saveIracing', { tip: 'Writes the paint and spec map into the linked folder; iRacing shows it on the car' }],
-      ['Send to Trading Paints', '', 'sendTp', { tip: 'Upload it to Trading Paints so other drivers see it' }], 0,
       ['Export', '', '', { sub: [
         ['TGA', '', 'exportTga', { tip: 'Download the paint as a TGA file, to copy into iRacing yourself' }],
         ['PNG', '', 'exportPng', { tip: 'Download the paint as a picture' }],
         ['Overspray livery', '', 'exportLivery', { tip: 'Download this livery as one .overspray file, every layer and spec area in it, to keep or open elsewhere' }],
-        ['Library', '', 'exportLibrary', { tip: 'Download every picture, shape, set and palette in your library as one file, to keep or to bring into another browser' }],
-      ] }],
+        ['Overspray library', '', 'exportLibrary', { tip: 'Download every picture, shape, set and palette in your library as one file, to keep or to bring into another browser' }],
+      ] }], 0,
+      ['Save to iRacing', '', 'saveIracing', { tip: 'Writes the paint and spec map into the linked folder; iRacing shows it on the car' }],
+      ['Send to Trading Paints', '', 'sendTp', { tip: 'Upload it to Trading Paints so other drivers see it' }], 0,
+      PREFS,
     ],
     Edit: [
       ['Undo', 'Ctrl+Z', 'undo', { off: !app.canUndo }], ['Redo', 'Ctrl+Y', 'redo', { off: !app.canRedo }], 0,
-      ...layerItems(), 0,
-      ['Select all', 'Ctrl+A', 'selectAll'], 0,
+      ...['Copy', 'Paste', 'Duplicate', 'Delete'].map(layerItem), 0, // the rest of what a layer can do is in the right-click menu
+      ['Select all', 'Ctrl+A', 'selectAll'],
       ['Group', 'Ctrl+G', 'group', { off: actions.selectedLayers().length < 2 }],
       ['Ungroup', 'Ctrl+Shift+G', 'ungroup', { off: !actions.selectedLayers().some((l) => l.groupId) }],
+      ...(app.mapperPage ? [] : [0,
+        ['Livery colours…', '', 'liveryColours', { tip: 'Every colour in this livery, to change them in one go' }],
+        ['Palettes…', '', 'openPalettes', { tip: 'Named colour sets you can keep and use again' }]]),
     ],
     View: [
-      ['Layers and Properties', 'Tab', 'show:pane', { tick: app.show.pane }], 0,
+      ['Layers and Properties', 'Tab', 'show:pane', { tick: app.show.pane }],
+      ['Fit to screen', 'F', 'fit'], 0,
       ['Panel outlines', '', 'show:outlines', { tick: app.show.outlines, needs: 1 }], ['Template lines', '', 'show:lines', { tick: app.show.lines, needs: 1 }], ['Mesh', '', 'show:mesh', { tick: app.show.mesh, needs: 1 }], 0,
       ['Exclusion zone', '', '', { sub: [
         ['Show', '', 'toggleZone', { tick: actions.zoneOn(), needs: 1, tip: 'Shows where a league\'s broadcast decals go, so you can keep your paint clear of them' }],
@@ -349,15 +350,14 @@ export function initUI(app, actions, version) {
         ...actions.kitSetNames().map((n, i) => [esc(n), '', 'kitSet:' + i, { tick: app.show.kitDecals && actions.kitSetOn() === i, needs: 1, tip: i ? 'Decals the template keeps hidden, for another series. Only a view: never painted' : 'The decals the template shows. Only a view: never painted' }]),
       ] }],
       ['Number and sponsor boxes', '', 'show:kitBoxes', { tick: app.show.kitBoxes, needs: 1, off: !actions.hasBoxes(), tip: 'Shows where the template says the number and sponsor decals go' }], 0,
-      ['In sim', '', '', { sub: [
+      ['Show in sim', '', '', { sub: [
         ['Map', 'C', 'toggleGuide', { tick: actions.guideOn(), needs: 1, tip: 'Paints the map onto the car. Pick which parts on the Map tab, under Sim. ' + SIM_TIP }],
         ['Exclusion zone', '', 'toggleZoneOnCar', { tick: actions.zoneOnCar(), needs: 1, tip: 'Paints the exclusion zone onto the car, so you can see it in the sim. ' + SIM_TIP }],
         ['Kit decals', '', 'toggleKitOnCar', { tick: actions.kitOnCar('decals'), needs: 1, off: !actions.kitSets(), tip: `Paints the kit decals on show onto the car, so you can see them in the sim. ${SIM_TIP}` }],
         ['Number and sponsor boxes', '', 'toggleBoxesOnCar', { tick: actions.kitOnCar('boxes'), needs: 1, off: !actions.hasBoxes(), tip: `Paints the number and sponsor boxes onto the car, so you can see them in the sim. ${SIM_TIP}` }],
       ] }], 0,
       ['Theme', '', '', { sub: [['Light', '', 'theme:light', { tick: app.theme === 'light' }], ['Dark', '', 'theme:dark', { tick: app.theme === 'dark' }], ['Match system', '', 'theme:system', { tick: app.theme === 'system' }]] }],
-      ['Accent colour', '', '', { sub: ACCENTS.map(([k, name]) => [name, '', 'accent:' + k, { tick: app.accent === k }]) }], 0,
-      ['Fit to screen', 'F', 'fit'],
+      ['Accent colour', '', '', { sub: ACCENTS.map(([k, name]) => [name, '', 'accent:' + k, { tick: app.accent === k }]) }],
     ],
     Help: [...(app.mapperPage ? [] : [['Tutorials', '', '', { sub: [['Getting set up', '', 'tour', { tip: 'The screen dims and walks you through the tabs, a template, Live and your first painted panel' }], ['Painting', '', 'tour:painting', { tip: 'The tools on the left, picking a colour, and the spec map' }], ['Maps', '', 'tour:maps', { tip: 'Finding a map for your car, or making one: pairs, centrelines and links' }], ['Gradients', '', 'tour:gradients', { tip: 'The car gradient: one fade along the whole car, and which panels sit where' }], ['Library', '', 'tour:library', { tip: 'Your pictures and shapes, and searching for icons' }], ['Drawing shapes', '', 'tour:shapes', { tip: 'Drawing a shape of your own and keeping it in the library' }]] }], 0]), ['Keyboard shortcuts…', 'F1', 'shortcuts'], ["What's new…", '', 'whatsnew', { tip: 'What changed in each version' }], ['About…', '', 'about']],
   });
@@ -626,7 +626,7 @@ export function initUI(app, actions, version) {
       (pane.saved === 'always' ? '' : `<div class="field"><span>Saved colours</span>${savedHtml(linked)}</div>`);
   }
   const savedHtml = (linked) => (app.doc.palette.length ? `<div class="sws">${app.doc.palette.map((c) => `<button type="button" data-pal="${esc(c.id)}" class="${c.id === linked ? 'on' : ''}" style="--c:${esc(c.color)}" title="${esc(`${c.name} · ${c.color.toUpperCase()}\nWhat is set to it changes when it does. Right-click to rename, change or delete it.`)}" aria-label="${esc(c.name)}"></button>`).join('')}</div>` : '') +
-    '<div class="acts"><button class="btn" data-act="saveColour" title="Save the current colour with this livery, and set what is selected to it">Save colour</button><button class="btn" data-act="liveryColours" title="Name and change every colour in the livery, everywhere it is used (File › Livery colours)">Edit all</button></div>';
+    '<div class="acts"><button class="btn" data-act="saveColour" title="Save the current colour with this livery, and set what is selected to it">Save colour</button><button class="btn" data-act="liveryColours" title="Name and change every colour in the livery, everywhere it is used (Edit › Livery colours)">Edit all</button></div>';
   // A card: a group of settings that opens and closes by itself. state: a word shown while it
   // is closed, such as On or Off. An empty one is left out.
   const fold = (id, title, body, state = '') => (!body ? '' : `<details class="card" id="${id}"${openFolds.has(id) ? ' open' : ''}><summary>${svg('chev')}<span>${title}</span><span class="st">${state}</span></summary><div class="bd">${body}</div></details>`);
@@ -1681,22 +1681,79 @@ export function initUI(app, actions, version) {
       if (await ask({ title: 'Delete them for good?', body: `${rows.length === 1 ? 'This item' : `These ${rows.length} items`} can't be brought back afterwards.`, ok: 'Delete', cancel: 'Back' })) return false;
     }
   }
-  const pickProject = (list) => pickList({ title: 'Open a project', empty: 'No saved projects yet.',
+  const pickProject = (list) => pickList({ title: 'Open from this browser', empty: 'No liveries kept in this browser yet.',
     items: list.map((p) => ({ id: p.id, thumb: p.thumb, name: p.name || 'untitled', note: p.updatedAt ? ago(p.updatedAt) : '' })) });
   const NUM_TIP = 'Your paint has its own numbers, so iRacing does not stamp its own over them';
+  // a folder on this computer in a window: its name with Change…, or Choose… while there is none.
+  // more: other buttons, [id, label, tip]
+  const folderRow = (id, title, tip) => `<div class="drow" title="${tip}"><span>${title}</span><span class="pair" id="${id}"></span></div>`;
+  const drawFolder = (id, name, more = []) => {
+    const btn = (k, label, title = '') => `<button type="button" class="btn" data-bk="${k}"${title ? ` title="${title}"` : ''}>${label}</button>`;
+    $(id).innerHTML = !actions.folders() ? '<span class="note">Needs Chrome or Edge</span>'
+      : !name ? btn('pick', 'Choose…') : `<b title="${esc(name)}">${esc(name)}</b>` + more.map((m) => btn(...m)).join('') + btn('pick', 'Change…');
+  };
+  const NUMBER_TIP = 'Your iRacing customer ID: in iRacing, click your name or helmet in the top right; the copy button is beside your ID. It is also in your paint file names (car_123456.tga)';
+  const numberRow = (v) => `<label title="${NUMBER_TIP}"><span>Customer number</span><input id="cs-id" type="text" inputmode="numeric" placeholder="e.g. 123456" value="${esc(v)}"></label>`;
+  const PAINTS_TIP = 'Documents\\iRacing\\paints, so Save to iRacing and Live can write there';
+  // the paints folder's row: each choice works straight away, from its own click. done(what linkPaints said)
+  const paintsRow = (now, done) => {
+    drawFolder('cs-paints', now);
+    $('cs-paints').onclick = async (e) => {
+      if (!e.target.closest('[data-bk]')) return;
+      const got = await actions.linkPaints();
+      if (!got || !$('cs-paints')) return; // cancelled, or the window was closed meanwhile
+      $('cs-bad').textContent = got.error || '';
+      $('cs-bad').hidden = !got.error;
+      if (got.name) { drawFolder('cs-paints', got.name); await done(got); }
+    };
+  };
+  const PAINTS_ROW = folderRow('cs-paints', 'iRacing paints folder', PAINTS_TIP) + '<div class="note bad" id="cs-bad" role="alert" hidden></div>';
+
+  // What is about the person and their computer, whichever livery is open. All of it works
+  // straight away. → { custid, linked: a paints folder was chosen }
+  async function preferences(cur) {
+    const themes = [['light', 'Light'], ['dark', 'Dark'], ['system', 'Match system']];
+    const look = () => { $('pf-look').innerHTML = `<div class="drow"><span>Theme</span><div class="seg">${themes.map(([v, name]) => `<button type="button" data-look="theme:${v}" aria-pressed="${app.theme === v}">${name}</button>`).join('')}</div></div>` +
+      `<div class="drow"><span>Accent colour</span><div class="accs">${ACCENTS.map(([k, name]) => `<button type="button" data-look="accent:${k}" data-accent="${k}" title="${name}" aria-label="${name}" aria-pressed="${app.accent === k}"></button>`).join('')}</div></div>`; };
+    const p = ask({ title: 'Preferences', ok: 'Done', cancel: null, body: numberRow(cur.custid) + PAINTS_ROW +
+      folderRow('pf-tpl', 'Templates folder', "Where you keep your cars' templates: Open blank template… starts there. Optional") +
+      folderRow('cs-bk', 'Backup folder', 'Every livery is also kept in this folder as an .overspray file, updated within a minute of a change. Optional') +
+      '<div class="prefs" id="pf-look"></div>' });
+    let linked = false;
+    paintsRow(cur.folder, () => { linked = true; });
+    drawFolder('pf-tpl', cur.templates);
+    $('pf-tpl').onclick = async (e) => { if (e.target.closest('[data-bk]')) { await actions.pickTemplates(); if ($('pf-tpl')) drawFolder('pf-tpl', app.templatesDir); } };
+    look();
+    $('pf-look').onclick = (e) => {
+      const b = e.target.closest('[data-look]');
+      if (!b) return;
+      run(b.dataset.look); look();
+      $('pf-look').querySelector(`[data-look="${b.dataset.look}"]`).focus(); // drawn again: the keyboard stays where it was
+    };
+    const b = cur.backup, backup = (st) => $('cs-bk') && drawFolder('cs-bk', st && st.name, [...(st && st.paused ? [['allow', 'Allow', 'The browser wants a click before it lets the page write there again']] : []), ['stop', 'Stop', 'No more backups. The files already there stay']]);
+    $('cs-bk').onclick = async (e) => { const t = e.target.closest('[data-bk]'); if (t) backup(await b[t.dataset.bk]()); };
+    backup(await b.now());
+    let custid = cur.custid;
+    $('cs-id').oninput = (e) => { custid = e.target.value; };
+    await p;
+    return { custid, linked };
+  }
+
+  // Which car the livery is for. The customer number and the paints folder are asked for here
+  // too while there is none: they are needed before anything can be saved to iRacing, and one
+  // window is enough. After that they are in Preferences.
   async function carSetup(cur) {
     const opt = (v, label, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(label)}</option>`;
-    const body =
-      `<label title="Your iRacing customer ID: in iRacing, click your name or helmet in the top right; the copy button is beside your ID. It is also in your paint file names (car_123456.tga)"><span>Customer number</span><input id="cs-id" type="text" inputmode="numeric" placeholder="e.g. 123456" value="${esc(cur.custid)}"></label>` +
+    const carRow = () => { $('cs-cars').innerHTML = (cur.cars.length ? `<label><span>Car folder</span><select id="cs-car">${opt('', 'Choose…', !cur.cars.includes(cur.car))}` +
+        (cur.near.length ? `<optgroup label="Closest to this livery's name">${cur.near.map((c) => opt(c, c, false)).join('')}</optgroup><optgroup label="All">` : '') +
+        cur.cars.map((c) => opt(c, c, c === cur.car)).join('') + (cur.near.length ? '</optgroup>' : '') + '</select></label>'
+      : cur.folder ? `<div class="note">No car folders found in ${esc(cur.folder)}. Link the iRacing paints folder itself, in File › Preferences….</div>` : ''); };
+    const needId = !cur.idOk, needFolder = !cur.folder;
+    const p = ask({ title: 'Car setup', ok: 'Save', body: (needId ? numberRow(cur.custid) : '') + (needFolder ? PAINTS_ROW : '') +
       `<label><span>Painting a</span><select id="cs-target">${opt('car', 'Car', cur.target === 'car')}${opt('helmet', 'Helmet', cur.target === 'helmet')}${opt('suit', 'Suit', cur.target === 'suit')}</select></label>` +
       `<label class="check"><input id="cs-num" type="checkbox"${cur.customNumber ? ' checked' : ''}><span>Custom number paint</span></label>` +
-      (cur.cars.length ? `<label><span>Car folder</span><select id="cs-car">${opt('', 'Choose…', !cur.cars.includes(cur.car))}` +
-        (cur.near.length ? `<optgroup label="Closest to this livery's name">${cur.near.map((c) => opt(c, c, false)).join('')}</optgroup><optgroup label="All">` : '') +
-        cur.cars.map((c) => opt(c, c, c === cur.car)).join('') + (cur.near.length ? '</optgroup>' : '') + '</select></label>' : '') +
-      '<div class="note" id="cs-nocar">Helmets and suits go in the main paints folder, so there\'s no car folder to choose.</div>' +
-      `<div class="note">${!cur.folder ? 'No iRacing paints folder linked yet.' : cur.cars.length ? 'Folder linked: ' + esc(cur.folder) : `No car folders found in ${esc(cur.folder)}. Link the iRacing paints folder itself.`}</div>` +
-      `<div class="drow" title="Every saved livery is also kept in this folder as an .overspray file, updated within a minute of a change. Optional"><span>Backup folder</span><span class="pair" id="cs-bk"></span></div>`;
-    const p = ask({ title: 'Car setup', body, ok: 'Save' });
+      '<div class="prefs" id="cs-cars"></div>' +
+      '<div class="note" id="cs-nocar">Helmets and suits go in the main paints folder, so there\'s no car folder to choose.</div>' });
     let picked = ''; // the car folder chosen, kept while this is a helmet or suit
     // a helmet or suit has no number of its own and no car folder: both greyed out, saying why
     const carOnly = () => {
@@ -1713,39 +1770,55 @@ export function initUI(app, actions, version) {
       else if (car && none) { none.remove(); sel.value = picked; }
     };
     $('cs-target').onchange = carOnly;
+    carRow();
     carOnly();
-    // the backup folder's row: each button works straight away, from its own click (the browser asks for that)
-    const bk = $('cs-bk'), b = cur.backup;
-    const row = (st) => {
-      const btn = (id, label, title = '') => `<button type="button" class="btn" data-bk="${id}"${title ? ` title="${title}"` : ''}>${label}</button>`;
-      bk.innerHTML = !b.can() ? '<span class="note">Needs Chrome or Edge</span>'
-        : !st ? btn('pick', 'Choose…')
-        : `<b title="${esc(st.name)}">${esc(st.name)}</b>` + (st.paused ? btn('allow', 'Allow', 'The browser wants a click before it lets the page write there again') : '') + btn('pick', 'Change…') + btn('stop', 'Stop', 'No more backups. The files already there stay');
-    };
-    bk.onclick = async (e) => { const t = e.target.closest('[data-bk]'); if (t) row(await b[t.dataset.bk]()); };
-    row(await b.now());
+    if (needFolder) paintsRow(null, async () => { Object.assign(cur, await cur.look()); if ($('cs-cars')) { carRow(); carOnly(); } }); // its cars can be chosen now
     if (!await p) return null;
-    return { custid: $('cs-id').value, target: $('cs-target').value, customNumber: $('cs-num').checked, car: $('cs-car') ? ($('cs-target').value === 'car' ? $('cs-car').value : picked) : null };
+    return { custid: needId ? $('cs-id').value : cur.custid, target: $('cs-target').value, customNumber: $('cs-num').checked, cars: cur.cars.length, car: $('cs-car') ? ($('cs-target').value === 'car' ? $('cs-car').value : picked) : null };
   }
   // Livery colours: each one's colour (picker or hex) and name. The base
   // coat's keeps its name, so it goes on the base coat wherever a palette of
   // them is used. `save`: kept as a palette, so it asks the palette's name too.
   // → { name, colors: [{ name, color }] } or null
+  // An imported palette's colours join as more rows, and nothing is kept until Apply.
   async function liveryColours(rows, save) {
+    const row = (r, k) => `<div class="lcrow"><input id="lc-pick-${k}" type="color" value="${esc(r.color)}" title="Choose a colour" aria-label="Colour"><input id="lc-hex-${k}" class="mono" type="text" maxlength="7" spellcheck="false" value="${esc(r.color)}" aria-label="Hex">` +
+      `<input id="lc-n-${k}" type="text" maxlength="40" value="${esc(r.name)}" aria-label="Name"${k ? '' : ' disabled title="The Base coat colour keeps this name, so it goes on the Base coat wherever a palette of these is used"'}></div>`;
     const p = ask({
       title: save ? 'Save as a palette' : 'Livery colours', ok: save ? 'Save' : 'Apply',
-      body: (save ? `<label><span>Palette name</span><input id="lc-name" type="text" maxlength="40" value="${esc(app.doc.name || 'My palette')}"></label>` : '<div class="note">Change a colour here and everything in it changes too.</div>') +
-        rows.map((r, k) => `<div class="lcrow"><input id="lc-pick-${k}" type="color" value="${esc(r.color)}" title="Choose a colour" aria-label="Colour"><input id="lc-hex-${k}" class="mono" type="text" maxlength="7" spellcheck="false" value="${esc(r.color)}" aria-label="Hex">` +
-          `<input id="lc-n-${k}" type="text" maxlength="40" value="${esc(r.name)}" aria-label="Name"${k ? '' : ' disabled title="The Base coat colour keeps this name, so it goes on the Base coat wherever a palette of these is used"'}></div>`).join(''),
+      body: (save ? `<label><span>Palette name</span><input id="lc-name" type="text" maxlength="40" value="${esc(app.doc.name || 'My palette')}"></label>` : '<div class="note" id="lc-note" role="status">Change a colour here and everything in it changes too.</div>') +
+        rows.map(row).join(''),
     });
-    rows.forEach((r, k) => {
+    const wire = (k) => {
       $('lc-pick-' + k).oninput = () => { $('lc-hex-' + k).value = $('lc-pick-' + k).value; };
       $('lc-hex-' + k).oninput = () => { const v = hexOf($('lc-hex-' + k).value); if (v) $('lc-pick-' + k).value = v; };
-    });
+    };
+    rows.forEach((r, k) => wire(k));
+    const palettes = [];
+    if (!save) {
+      acts.innerHTML = '<button type="button" class="btn" title="A palette file: its colours are added below">Import palette…</button>';
+      acts.onclick = async () => {
+        const list = await actions.readPaletteFile();
+        if (!list || !$('lc-note')) return; // cancelled, or the window was closed meanwhile
+        const before = rows.length;
+        let base = false;
+        for (const c of list.flatMap((x) => x.colors.map((y) => ({ ...y, from: x.name })))) {
+          if (c.name.trim().toLowerCase() === rows[0].name.toLowerCase()) { $('lc-pick-0').value = $('lc-hex-0').value = c.color; base = true; continue; }
+          if (rows.some((r, k) => hexOf($('lc-pick-' + k).value) === c.color)) continue;
+          rows.push(c);
+          $('dlg-body').insertAdjacentHTML('beforeend', row(c, rows.length - 1));
+          wire(rows.length - 1);
+        }
+        palettes.push(...list);
+        const n = rows.length - before;
+        $('lc-note').textContent = !list.length ? 'No colours found in that file.' : (n ? `${n} colour${n > 1 ? 's' : ''} added below` : 'Every colour in that palette is here already') + (base ? ', and the base coat changed to the one in it' : '') + '. Apply keeps this.';
+        if (n) $('lc-n-' + (rows.length - 1)).scrollIntoView({ block: 'nearest' });
+      };
+    }
     if (!await p) return null;
     const name = save ? $('lc-name').value.trim() : '';
     if (save && !name) return null;
-    return { name, colors: rows.map((r, k) => ({ name: $('lc-n-' + k).value.trim() || r.name, color: hexOf($('lc-pick-' + k).value) || r.color })) };
+    return { name, palettes, colors: rows.map((r, k) => ({ name: $('lc-n-' + k).value.trim() || r.name, color: hexOf($('lc-pick-' + k).value) || r.color })) };
   }
   // The saved palettes. → { act: 'save' | 'import' | 'use' | 'export' | 'delete', i } or null
   const fontNames = (p) => (p.fonts ? [...p.fonts.google, ...p.fonts.custom.map((f) => f.name)] : []);
@@ -1849,7 +1922,7 @@ export function initUI(app, actions, version) {
           `<button type="button" class="btn" data-lib="shapefile:" title="What the file fills becomes a shape: it takes a colour and works as a stamp or a repeat's shape">Shape from an SVG file…</button>` : '';
       const grid = tab === 'logos' ? lib.logos.map((it) => tile('logos', it, `<img alt="" src="${esc(it.thumb || it.src || '')}">`, true)).join('')
         : sets.map((it) => tile('sets', it, `<img alt="" src="${esc(it.thumb)}">`, true)).join('') + lib.shapes.map((it) => tile('shapes', it, shapeSvg(it), true)).join('');
-      const empty = tab === 'logos' ? 'Pictures you bring in are kept here.' : 'Shapes you save, search for or bring in from a file are kept here. Select several layers and use Edit › Save to library to keep them as one.';
+      const empty = tab === 'logos' ? 'Pictures you bring in are kept here.' : 'Shapes you save, search for or bring in from a file are kept here. Select several layers, right-click one and choose More › Save to library to keep them as one.';
       $('dlg-body').innerHTML = `<div class="tabs">${tabs.map(([k, name]) => `<button type="button" data-libtab="${k}" aria-pressed="${k === tab}">${name}</button>`).join('')}</div>` +
         (kitOf() ? kitBody(kitOf())
           : tab === 'kits' ? `<div class="tiles">${kits.map(kitTile).join('')}</div>`
@@ -2040,6 +2113,7 @@ export function initUI(app, actions, version) {
     if (act.startsWith('show:')) { const k = act.slice(5); app.show[k] = !app.show[k]; actions.redraw(); actions.saveView(); return; } // a view choice: nothing in the livery changes
     if (act.startsWith('theme:')) return actions.setTheme(act.slice(6));
     if (act.startsWith('accent:')) return actions.setAccent(act.slice(7));
+    if (act.startsWith('pickPaint:')) return actions.pickPaint(act.slice(10));
     if (act.startsWith('kitSet:')) return actions.showKitSet(+act.slice(7));
     if (act.startsWith('renameColour:')) return actions.renameColour(act.slice(13));
     if (act.startsWith('recolour:')) return recolour(act.slice(9));
@@ -2212,5 +2286,5 @@ export function initUI(app, actions, version) {
 
   // put the cursor in a Properties box, ready to type over what is there
   const focusField = (id) => { const el = $(id); if (el) { el.focus(); if (el.select) el.select(); } };
-  return { pickStop, refresh, refreshChrome, say, ask, askText, zoneSubmit, pictureParts, pickList, oldItems, pickProject, carSetup, shortcuts, whatsNew, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
+  return { pickStop, refresh, refreshChrome, say, ask, askText, zoneSubmit, pictureParts, pickList, oldItems, pickProject, carSetup, preferences, shortcuts, whatsNew, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
 }
