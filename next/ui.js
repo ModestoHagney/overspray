@@ -5,7 +5,7 @@
 import { pieces, hue, pairList, partName, PAIR_COLOURS } from './map.js';
 import { SHAPES, PLAIN_SHAPES, roundedOf, plainOf, hollowOf, hollowed, softened, boxOutline, aspect, hasInner } from '../js/shapes.js';
 import { PATTERNS, PATTERN_LIMITS, patternKind, patternPicture } from '../js/patterns.js';
-import { partSets, PARTS } from '../js/pieces.js';
+import { PARTS, isBoard, onCar, theBoard, boardOf } from '../js/pieces.js';
 import { CARBON_SIZE, TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops, strayExtras, mostBend } from '../js/engine.js';
 import { FINISHES, finishName, finishLabel, finishList, layerColour, isArea, readFinish, presetOf } from '../js/finish.js';
 import { MIRROR_NAMES, groupNames, inGroup, panelLabel } from '../js/regions.js';
@@ -49,7 +49,6 @@ const I = { // 20x20 line icons
   mplace: '<rect x="2.5" y="11" width="6" height="6" rx="1"/><path d="M11 3h6v6h-6z" stroke-dasharray="2 2"/><path d="m7 9 4.5-4.5M8.5 4.5h3v3"/>',
   // a bar of colour blocks: one fade over the whole car
   // a toolbox: the car's own colours beyond the paint, such as the pit box's
-  extras: '<rect x="3" y="7" width="14" height="9" rx="1.5"/><path d="M7.5 7V5h5v2M3 11h14"/>',
   cargrad: '<rect x="2.5" y="6" width="15" height="8" rx="1.5"/><path d="M6.5 6v8M9.5 6v8M11.5 6v8M12.8 6v8"/>',
   eye: '<path d="M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5z"/><circle cx="10" cy="10" r="2.2"/>',
   close: '<path d="m5 5 10 10M15 5 5 15"/>',
@@ -113,7 +112,6 @@ const TIPS = {
   image: ['Library', '', 'Your pictures, icons, flags and patterns.', 'library'],
   piece: ['Fill panel', 'G', 'Click a panel to fill it with the colour. Panels you click share a layer; pick the tool again for a new one.', 'painting'],
   cargrad: ['Car gradient', '', 'One fade that runs along the whole car.', 'gradients'],
-  extras: ['Car extras', '', 'Mirrors, pit box, colour squares and pitboard.', 'painting'],
   mpick: ['Select', '', 'Click a panel to name it and set its twin.', 'maps'],
   mcentre: ['Centreline', '', 'For a panel that crosses the middle of the car, such as the bonnet.', 'maps'],
   mpair: ['Pair panels', '', 'Match the left and right twins, so Mirrored paints both.', 'maps'],
@@ -127,12 +125,14 @@ const FINISH_LINES = {
 };
 // The strip on the left: [name, its tools]. The first few of a group show (two, or as many as
 // the third entry says); clicking its name lists them all.
-const TOOLS = [['', ['select', 'hand']], ['Draw', ['shape', 'pen', 'band', 'stamp']], ['Add', ['text', 'image']], ['Fill', ['piece', 'cargrad', 'extras']]];
+const TOOLS = [['', ['select', 'hand']], ['Draw', ['shape', 'pen', 'band', 'stamp']], ['Add', ['text', 'image']], ['Fill', ['piece', 'cargrad']]];
+// Parts mode: nothing to draw with until the pitboard or a name plate is picked
+const PART_TOOLS = [['', ['select', 'hand']]], BOARD_TOOLS = [...PART_TOOLS, ['Draw', ['shape', 'pen']], ['Add', ['text', 'image']]];
 // Finish mode: the same drawing tools, but what they draw is an area
 const FINISH_TOOLS = [['', ['select', 'hand']], ['Draw', ['shape', 'pen']], ['Add', ['text', 'image']], ['Fill', ['piece']]];
 // tools and Properties controls that need the template's panels: greyed out without one
 const NEEDS = 'Open a blank template first';
-const PANEL_TOOLS = ['piece', 'cargrad', 'extras'];
+const PANEL_TOOLS = ['piece', 'cargrad'];
 const PANEL_CONTROLS = '[data-act="separate"], [data-act="trim"], [data-act="trimClear"], #f-continues, #f-mirrorFlip, #f-mirrored';
 const MAP_TOOLS = [['', ['mpick', 'hand']], ['Match', ['mpair', 'mcentre', 'mlink']], ['Parts', ['mplace']]];
 // drawing a shape: text is a picture and there are no panels to fill, so those are put away
@@ -279,15 +279,15 @@ export function initUI(app, actions, version) {
     return [['Shape', '', '', { sub: [['Merge', 'Ctrl+E', 'merge', { off: !can.merge }], ['Wrap', '', 'wrap', { off: !can.wrap }], ['Split', '', 'split', { off: !can.split }], ['Fill in', '', 'fillIn', { off: !can.fillIn }]] }]];
   };
   const layerItems = () => [
-    ['Copy', 'Ctrl+C', 'copy', { off: !hasLayer() }], ['Paste', 'Ctrl+V', 'paste', { off: !app.clipboard }], ['Duplicate', 'Ctrl+D', 'duplicate', { off: !hasLayer() }], 0,
+    ['Copy', 'Ctrl+C', 'copy', { off: !hasLayer() }], ['Paste', 'Ctrl+V', 'paste', { off: !app.clipboard || (app.mode === 'parts' && !app.board) }], ['Duplicate', 'Ctrl+D', 'duplicate', { off: !hasLayer() }], 0,
     ['Arrange', '', '', { sub: [['Bring to front', 'Ctrl+Shift+]', 'front', { off: !hasLayer() }], ['Bring forward', 'Ctrl+]', 'forward', { off: !hasLayer() }],
       ['Send backward', 'Ctrl+[', 'backward', { off: !hasLayer() }], ['Send to back', 'Ctrl+Shift+[', 'back', { off: !hasLayer() }]] }], 0,
     ['Save to library', '', 'saveShape', { off: ((actions.selected() || {}).type !== 'fill' || !!actions.selected().pattern) && actions.selectedLayers().length < 2 }],
     ['Export PNG', '', 'exportLayerPng', { off: !hasLayer() }],
     ...(app.zonesAsk ? [['Make exclusion zone', '', 'makeZone', { off: !hasLayer(), tip: 'Everything this layer covers becomes the exclusion zone for this car' }]] : []),
     ...shapeItems(), 0,
-    ['Mirrored', 'Ctrl+M', 'mirror', { off: !hasLayer(), needs: 1, tick: !!(actions.selected() || {}).mirrored }],
-    ['Flip', '', '', { sub: [['Left/Right', '', 'flipH', { off: !hasLayer() }], ['Top/Bottom', '', 'flipV', { off: !hasLayer() }]] }], ['Trim', '', 'trim', { off: !hasLayer(), needs: 1 }], 0,
+    ['Mirrored', 'Ctrl+M', 'mirror', { off: !hasLayer() || app.mode === 'parts', needs: 1, tick: !!(actions.selected() || {}).mirrored }],
+    ['Flip', '', '', { sub: [['Left/Right', '', 'flipH', { off: !hasLayer() }], ['Top/Bottom', '', 'flipV', { off: !hasLayer() }]] }], ['Trim', '', 'trim', { off: !hasLayer() || app.mode === 'parts', needs: 1 }], 0,
     ['Delete', 'Del', 'remove', { off: !hasLayer() }],
   ];
   // the right-click menu: what is wanted most, the rest under More
@@ -399,10 +399,11 @@ export function initUI(app, actions, version) {
     nm.hidden = !app.projectId;
     if (document.activeElement !== nm) nm.value = app.doc.name || '';
     const bare = !app.doc.template;
-    $('modes').innerHTML = [['map', 'Map', bare ? NEEDS : 'Map: which panel is which, their twins and where they meet. Mirrored uses it'], ['paint', 'Paint', 'Paint: shapes, text and logos'], ['finish', 'Spec', 'Spec map: Gloss, Matte, Chrome']].filter(([id]) => id !== 'finish' || app.doc.target === 'car').map(([id, name, tip]) =>
-      `<button data-mode="${id}"${tip ? ` title="${tip}"` : ''}${bare && id === 'map' ? ' disabled' : ''} aria-pressed="${app.mode === id}">${name}</button>`).join('');
-    const strip = app.workshop ? SHAPE_TOOLS : app.mode === 'map' ? MAP_TOOLS : app.mode === 'finish' ? FINISH_TOOLS : TOOLS;
-    const attrs = (id) => `data-tool="${id}" aria-label="${TIPS[id][0]}"${bare && PANEL_TOOLS.includes(id) ? ' aria-disabled="true"' : ''} aria-pressed="${id === 'extras' ? !!actions.swatchAt(app.sel) : app.tool === id}"`;
+    const suit = app.doc.target === 'suit';
+    $('modes').innerHTML = [['map', 'Map', bare ? NEEDS : 'Map: which panel is which, their twins and where they meet. Mirrored uses it'], ['paint', 'Paint', 'Paint: shapes, text and logos'], ['parts', suit ? 'Gloves' : 'Parts', bare ? NEEDS : suit ? 'Gloves: the colours of the driver\'s gloves' : 'Parts: mirrors, door handles, name plate, pit box and pitboard'], ['finish', 'Spec', 'Spec map: Gloss, Matte, Chrome']].filter(([id]) => (id !== 'finish' || app.doc.target === 'car') && (id !== 'parts' || app.doc.target !== 'helmet')).map(([id, name, tip]) =>
+      `<button data-mode="${id}"${tip ? ` title="${tip}"` : ''}${bare && (id === 'map' || id === 'parts') ? ' disabled' : ''} aria-pressed="${app.mode === id}">${name}</button>`).join('');
+    const strip = app.workshop ? SHAPE_TOOLS : app.mode === 'map' ? MAP_TOOLS : app.mode === 'finish' ? FINISH_TOOLS : app.mode === 'parts' ? (app.board ? BOARD_TOOLS : PART_TOOLS) : TOOLS;
+    const attrs = (id) => `data-tool="${id}" aria-label="${TIPS[id][0]}"${bare && PANEL_TOOLS.includes(id) ? ' aria-disabled="true"' : ''} aria-pressed="${app.tool === id}"`;
     const pic = (id) => svg(id === 'shape' ? app.shapeKind : id);
     $('tools').innerHTML = strip.map(([name, ids]) => `<div class="tgrp"${name ? ` role="group" aria-label="${name}"` : ''}><div class="tpair">${ids.map((id) => `<button class="tool" ${attrs(id)}>${pic(id)}</button>`).join('')}</div>${name ? `<div class="gname" aria-hidden="true">${name}</div>` : ''}</div>`).join('<hr>');
     // The tool's own choices are the first card in the pane. Without the pane (hidden, or while a
@@ -439,20 +440,22 @@ export function initUI(app, actions, version) {
     if (l.src && l.src.length < 300000 && /^data:image\/[\w+.-]+;base64,[\w+/=]+$/.test(l.src)) return `background-image:url(${l.src})`;
     return 'background:var(--hover)';
   };
+  // room at the left for the arrows, in a list where something folds
+  const gutted = (html) => (html.includes('class="twist"') ? `<div class="gut">${html}</div>` : html);
+  const layerRow = (l) => `<div class="row${actions.selectedLayers().includes(l) ? ' sel' : ''}${l.groupId || app.mode === 'parts' ? ' grouped' : ''}" data-layer="${esc(l.id)}" draggable="true"><span class="sw" style="${swatch(l)}"></span><span class="name">${esc(l.name)}</span>${l.mirrored ? '<span class="tags"><i title="Mirrored">⇄</i></span>' : ''}<button class="rowx" data-del="${esc(l.id)}" title="Delete" aria-label="Delete ${esc(l.name)}">${svg('close')}</button><button class="eye${l.visible ? '' : ' off'}" data-eye="${esc(l.id)}" title="Show or hide" aria-label="Show or hide ${esc(l.name)}">${svg('eye')}</button></div>`;
   function layersHtml() {
     const d = app.doc;
     const picked = new Set(actions.selectedLayers().map((l) => l.id));
     const groups = new Map((d.groups || []).map((g) => [g.id, g]));
-    const shown = [...d.layers].reverse().filter((l) => !isArea(l)); // an area is Finish mode's, and shows there
-    const one = (l) => `<div class="row${picked.has(l.id) ? ' sel' : ''}${l.groupId ? ' grouped' : ''}" data-layer="${esc(l.id)}" draggable="true"><span class="sw" style="${swatch(l)}"></span><span class="name">${esc(l.name)}</span>${l.mirrored ? '<span class="tags"><i title="Mirrored">⇄</i></span>' : ''}<button class="rowx" data-del="${esc(l.id)}" title="Delete" aria-label="Delete ${esc(l.name)}">${svg('close')}</button><button class="eye${l.visible ? '' : ' off'}" data-eye="${esc(l.id)}" title="Show or hide" aria-label="Show or hide ${esc(l.name)}">${svg('eye')}</button></div>`;
+    const shown = [...d.layers].reverse().filter((l) => !isArea(l) && !boardOf(d, l)); // an area is Finish mode's, and what is on a board the Parts tab's: they show there
     // A group is one row when it is folded: its name, its colours in the swatch,
     // and how many layers it holds. Unfolded, that row heads its layers.
     const head = (g, ms) => {
       const cols = [...new Set(ms.map((l) => layerColour(l)).filter(Boolean))].slice(0, 4), n = cols.length;
       const sw = n ? `background:linear-gradient(90deg, ${cols.map((c, i) => `${esc(c)} ${i / n * 100}% ${(i + 1) / n * 100}%`).join(', ')})` : swatch(ms[0]);
-      const seen = ms.some((l) => l.visible), open = !g.collapsed;
-      return `<div class="row grouped ghead${ms.some((l) => picked.has(l.id)) ? ' sel' : ''}" data-layer="${esc(ms[0].id)}" data-group="${esc(g.id)}" draggable="true" title="A group of ${ms.length} layers. Double-click its name to rename it.">` +
-        `<button class="twist" data-fold="${esc(g.id)}" aria-expanded="${open}" title="${open ? 'Fold it to one row' : 'Show its layers'}" aria-label="${open ? 'Fold' : 'Unfold'} ${esc(g.name)}">${svg('chev')}</button>` +
+      const seen = ms.some((l) => l.visible), parts = g.id === PARTS && app.doc.target === 'car', open = !g.collapsed && !parts;
+      return `<div class="row grouped ghead${ms.some((l) => picked.has(l.id)) ? ' sel' : ''}" data-layer="${esc(ms[0].id)}" data-group="${esc(g.id)}" draggable="true" title="${parts ? 'The car\'s parts that have a colour of their own. Click it to open the Parts tab' : `A group of ${ms.length} layers. Double-click its name to rename it.`}">` +
+        (parts ? '' : `<button class="twist" data-fold="${esc(g.id)}" aria-expanded="${open}" title="${open ? 'Fold it to one row' : 'Show its layers'}" aria-label="${open ? 'Fold' : 'Unfold'} ${esc(g.name)}">${svg('chev')}</button>`) +
         `<span class="sw" style="${sw}"></span><span class="name">${esc(g.name)}</span><span class="count">${ms.length}</span>` +
         `<button class="rowx" data-delg="${esc(g.id)}" title="Delete the group and its layers" aria-label="Delete ${esc(g.name)}">${svg('close')}</button><button class="eye${seen ? '' : ' off'}" data-eyeg="${esc(g.id)}" title="Show or hide" aria-label="Show or hide ${esc(g.name)}">${svg('eye')}</button></div>`;
     };
@@ -460,10 +463,10 @@ export function initUI(app, actions, version) {
     for (const l of shown) {
       const g = l.groupId && groups.get(l.groupId);
       if (g && !headed.has(g.id)) { headed.add(g.id); rows.push(head(g, shown.filter((x) => x.groupId === g.id))); }
-      if (!g || !g.collapsed) rows.push(one(l));
+      if (!g || (!g.collapsed && !(g.id === PARTS && d.target === 'car'))) rows.push(layerRow(l));
     }
     rows.push(`<div class="row${app.sel === 'base' ? ' sel' : ''}" data-layer="base"><span class="sw" style="background:${esc(d.baseColor)}"></span><span class="name">Base coat</span></div>`);
-    return headed.size ? `<div class="gut">${rows.join('')}</div>` : rows.join('');
+    return gutted(rows.join(''));
   }
   const field = (label, html) => `<label class="field"><span>${label}</span>${html}</label>`;
   // Across, or from the middle: which way the fade line runs. Shown with
@@ -603,18 +606,28 @@ export function initUI(app, actions, version) {
   // livery uses and the ones saved with it, to pick from. What is set to a saved colour
   // follows it when it is changed. l: the layer it is about, null for the next shape's
   function colourCard(l) {
-    const d = app.doc, sel = actions.selected(), linked = app.sel === 'base' ? d.baseRef : sel ? sel.colorRef : null;
-    const cur = hexOf(actions.currentColour()) || '#000000', named = d.palette.find((c) => c.id === linked);
+    return fold('f-colour', 'Colour', colourPick(l), colourState());
+  }
+  // what the current colour is called, for the card while it is closed
+  function colourState() {
+    const { cur, named } = colourNow();
+    return `<i class="sdot" style="--c:${esc(cur)}"></i>${esc(named ? named.name : cur.toUpperCase())}`;
+  }
+  function colourNow() {
+    const d = app.doc, sel = actions.selected() || actions.swatchAt(app.sel), linked = app.sel === 'base' ? d.baseRef : sel ? sel.colorRef || sel.ref : null;
+    return { linked, cur: hexOf(actions.currentColour()) || '#000000', named: d.palette.find((c) => c.id === linked) };
+  }
+  // l: the layer, for its opacity and fade (none for a part or the next shape)
+  function colourPick(l = null) {
+    const d = app.doc, { linked, cur, named } = colourNow();
     const many = actions.selectedLayers(), kept = many.length > 0 && many.every((x) => x.keepColour);
     const square = (c, attr, title, on) => `<button type="button" ${attr} class="${on ? 'on' : ''}" style="--c:${esc(c)}" title="${esc(title)}" aria-label="${esc(title)}"></button>`;
     const saved = d.palette.map((c) => String(c.color).toLowerCase()), used = usedColours().filter((c) => !saved.includes(c));
-    return fold('f-colour', 'Colour',
-      colourRow('c-pick', cur, `data-colour="pick" title="${kept ? 'This logo keeps its own colours' : named ? esc(named.name) : 'Choose a colour'}"${kept ? ' disabled' : ''}`, 'Colour',
+    return colourRow('c-pick', cur, `data-colour="pick" title="${kept ? 'This logo keeps its own colours' : named ? esc(named.name) : 'Choose a colour'}"${kept ? ' disabled' : ''}`, 'Colour',
         l ? `<label class="pct" title="How strong it is: 0 is see-through"><input class="nbox" data-for="f-opacity" type="number" min="0" max="100" value="${Math.round((l.opacity ?? 1) * 100)}" aria-label="Opacity"></label>` : '') +
       (l && l.type === 'fill' ? fadeHtml(l) : '') +
       (used.length ? `<div class="field"><span>Colours in use</span><div class="sws">${used.map((c) => square(c, `data-col="${c}"`, c.toUpperCase(), c === cur)).join('')}</div></div>` : '') +
-      (pane.saved === 'always' ? '' : `<div class="field"><span>Saved colours</span>${savedHtml(linked)}</div>`),
-      `<i class="sdot" style="--c:${esc(cur)}"></i>${esc(named ? named.name : cur.toUpperCase())}`);
+      (pane.saved === 'always' ? '' : `<div class="field"><span>Saved colours</span>${savedHtml(linked)}</div>`);
   }
   const savedHtml = (linked) => (app.doc.palette.length ? `<div class="sws">${app.doc.palette.map((c) => `<button type="button" data-pal="${esc(c.id)}" class="${c.id === linked ? 'on' : ''}" style="--c:${esc(c.color)}" title="${esc(`${c.name} · ${c.color.toUpperCase()}\nWhat is set to it changes when it does. Right-click to rename, change or delete it.`)}" aria-label="${esc(c.name)}"></button>`).join('')}</div>` : '') +
     '<div class="acts"><button class="btn" data-act="saveColour" title="Save the current colour with this livery, and set what is selected to it">Save colour</button><button class="btn" data-act="liveryColours" title="Name and change every colour in the livery, everywhere it is used (File › Livery colours)">Edit all</button></div>';
@@ -634,29 +647,60 @@ export function initUI(app, actions, version) {
   // Where layers show on the car, the same in Properties and the Finish panel: what stays on or
   // off is a switch, what does something is a button. more: that panel's own buttons, after these
   function onCarHtml(ls, l, more = '') {
+    if (app.mode === 'parts') return flipBtns(); // what is on a board stays on it
     const on = (k) => (ls.some((x) => x[k]) ? ' checked' : ''), pics = ls.filter((x) => x.type === 'text' || x.type === 'image');
     return `<label class="switch" title="On the twin panel too, or across the centreline${app.mode === 'paint' ? ' (Ctrl+M)' : ''}">Mirrored<input id="f-mirrored" type="checkbox"${on('mirrored')}></label>` +
       (pics.length ? `<label class="switch" title="Off: it reads the right way round on both sides. On: a true mirror image.">Reverse the other side<input id="f-mirrorFlip" type="checkbox"${pics.some((x) => x.mirrorFlip) ? ' checked' : ''}${pics.some((x) => x.mirrored) ? '' : ' disabled'}></label>` : '') +
       `<label class="switch" title="Where it hangs over an edge linked in the Map tab, it carries on onto the panel that edge meets.">Continue across edges<input id="f-continues" type="checkbox"${on('continues')}></label>` +
       (app.mode === 'paint' ? flipBtns() : '') + panelEdge(ls.find((x) => trimCount(x)) || l) + (more ? `<div class="acts">${more}</div>` : '');
   }
-  // Car extras: the map's groups and placed parts. A colour on one is a layer that fills it
-  function partsHtml(parts, piece) {
-    if (!parts.length) return '';
-    const tiles = parts.map((set) => {
-      const id = 'pc:' + set.ids[0], p = actions.swatchAt(id), says = p.own ? esc(p.color.toUpperCase()) : p.placed ? 'Matches the car' : 'Not painted';
-      return `<div class="extile${piece && piece.ids.includes(set.ids[0]) ? ' on' : ''}" data-loose="${esc(set.ids[0])}" data-swpick="${esc(id)}"><button class="tsw${p.own ? '' : ' match'}" data-swcolour="${esc(id)}" title="${says}. Click to fill it with a colour" aria-label="Colour of ${esc(set.name)}"${p.own ? ` style="background:${esc(p.color)}"` : ''}>${p.own ? '' : p.placed ? 'Match' : 'Not painted'}</button><button class="tname" data-swpick="${esc(id)}" title="${esc(set.name)}">${esc(set.name)}</button></div>`;
-    }).join('');
-    return `<div class="sub">Car parts</div><div class="extiles">${tiles}</div>` + (piece ? partHtml(piece) : '');
+  // ---------- the Parts tab's two panels ----------
+  // On the car: its parts from the map (a group, or a piece placed on a panel), then the areas drawn on
+  // the sheet for its headlights and windows. Under them what is no part of its paint: the pit box and the
+  // rest of the small squares, and the pitboard. What is on a board is listed under it, front first.
+  const shutBoards = new Set(); // the ones folded to one row, this visit
+  function partsListHtml() {
+    const all = app.doc.swatches || [], stray = strayExtras(all), suit = app.doc.target === 'suit';
+    const row = (id, name, sw, says = '', more = '', cls = '') => `<div class="row${app.sel === id ? ' sel' : ''}${cls}" data-swpick="${esc(id)}">${more}<span class="sw${sw[0]}" style="${sw[1]}"></span><span class="name">${name}</span>${says ? `<span class="count">${says}</span>` : ''}</div>`;
+    const parts = actions.carParts().map((set) => {
+      const id = 'pc:' + set.ids[0], p = actions.swatchAt(id);
+      return row(id, esc(set.name), p.own ? ['', `background:${esc(p.color)}`] : [' area', ''], p.own ? '' : p.placed ? 'Matches the car' : 'Not painted');
+    });
+    const square = (p, i) => {
+      const kids = isBoard(p) ? app.doc.layers.filter((l) => boardOf(app.doc, l) === p).reverse() : [], open = !shutBoards.has(p.name);
+      return row('sw' + i, esc(p.name) + (stray.has(i) ? ' *' : ''), p.hole ? [' glass', ''] : p.clear ? [' none', ''] : ['', `background:${esc(p.color)}`], kids.length ? kids.length : '',
+        kids.length ? `<button class="twist" data-foldboard="${esc(p.name)}" aria-expanded="${open}" title="${open ? 'Fold it to one row' : 'Show what is on it'}" aria-label="${open ? 'Fold' : 'Unfold'} ${esc(p.name)}">${svg('chev')}</button>` : '', isBoard(p) ? ' board' : '') +
+        (open ? kids.map(layerRow).join('') : '');
+    };
+    const pick = (f) => all.map((p, i) => (f(p) ? square(p, i) : '')).join('');
+    const part = (title, html) => (html ? (suit ? '' : `<div class="sub">${title}</div>`) + html : '');
+    return gutted(part('On the car', parts.join('') + pick(onCar)) + part('Pit box, pitboard and small trim', pick((p) => !onCar(p)))) ||
+      '<div class="note">This template has no parts of its own, or it was not loaded as a PSD. Panels grouped or placed on the Map tab show here.</div>';
   }
-  // the picked part's own settings
-  function partHtml(p) {
-    const f = p.texture ? readFinish(p.texture.material, p.texture.matParams) : {};
-    return `<div class="acts"><button class="btn" data-act="matchCar" title="${p.placed ? 'It shows what is painted at its spot on the car again' : 'It shows the base coat again'}"${p.own ? '' : ' disabled'}>Clear colour</button></div>` +
-      (p.own ? paintOverHtml(p.layer) : '') +
-      `<label class="switch" title="A carbon weave over whatever paint and finish it has">Carbon<input id="pt-carbon" type="checkbox"${f.carbon ? ' checked' : ''}></label>` +
-      `<label class="switch" title="Specks that catch the light, over whatever paint and finish it has">Sparkle<input id="pt-sparkle" type="checkbox"${f.sparkle ? ' checked' : ''}></label>` +
-      (f.carbon || f.sparkle ? `<div class="acts"><button class="btn full" data-act="partSettings" title="Its size, strength and the rest, on the Spec tab">${f.carbon ? 'Carbon' : 'Sparkle'} settings</button></div>` : '');
+  // the settings of the part, square or board picked there
+  function partCards(p) {
+    if (p.ids) {
+      const now = actions.finishNow(), f = readFinish(now ? now.material : 'gloss', now && now.params), l = actions.finishLayer(), under = !now || (!!l && l.under === true), preset = !under && presetOf(f);
+      return partColour(p, p.own ? paintOverHtml(p.layer) : '', `<div class="acts"><button class="btn" data-act="matchCar" title="${p.placed ? 'It shows what is painted at its spot on the car again' : 'It shows the base coat again'}"${p.own ? '' : ' disabled'}>Clear colour</button></div>`) +
+        fold('f-finish', 'Finish', finishTiles(preset) + `<div class="acts"><button class="btn full" data-under aria-pressed="${under}" title="It has the finish of the paint it shows">Same as the paint under it</button></div>` +
+          (under ? '' : finishSliders(f, preset)), under ? 'Same as the paint' : preset ? finishName(preset) : 'Custom') +
+        fold('f-sparkle', 'Sparkle', sparkleHtml(f, false), f.sparkle ? 'On' : 'Off') +
+        fold('f-carbon', 'Carbon', carbonHtml(f, false), f.carbon ? (f.carbon.weave ? 'Forged' : 'Twill') : 'Off');
+    }
+    const plate = isBoard(p) && onCar(p);
+    const back = plate ? lrow('Shows', `<div class="seg">${[['colour', 'Colour', 'The plate is painted its colour'], ['livery', 'Livery', 'What is under the plate shows: your livery, or the pitboard'], ['clear', 'Clear', 'See-through glass on the car. Any layer over the plate still shows']]
+      .map(([k, n, tip]) => `<button data-plate="${k}" title="${tip}" aria-pressed="${k === (p.hole ? 'clear' : p.clear ? 'livery' : 'colour')}">${n}</button>`).join('')}</div>`)
+      : p.points ? `<label class="switch" title="Paint no colour here, so your livery under it shows">Transparent background<input id="f-swclear" type="checkbox"${p.clear ? ' checked' : ''}></label>` : '';
+    const stray = strayExtras(app.doc.swatches).has((app.doc.swatches || []).indexOf(p));
+    return partColour(p, back) + (isBoard(p) ? `<div class="note">Text, logos and shapes you add now go on ${esc(theBoard(p))}.</div>`
+      : p.points ? '' : app.doc.target === 'suit' ? (/glove/i.test(p.name) ? '<div class="note">These are the driver\'s gloves. The big glove shapes on the sheet are the pit crew\'s.</div>' : '')
+      : '<div class="note">One flat colour only: iRacing takes it from a small square on the sheet.</div>') +
+      (stray ? '<div class="note">* Not found on the car. This square may set a colour that only shows in a session, or may not be used.</div>' : '');
+  }
+  // its Colour card: the plain colour, no fade and no opacity
+  function partColour(p, first = '', last = '') {
+    const none = p.ids ? !p.own : p.hole || p.clear, state = none ? (p.ids ? (p.placed ? 'Matches the car' : 'Not painted') : p.hole ? 'Clear' : 'Livery') : null;
+    return fold('f-colour', isBoard(p) ? 'Background' : 'Colour', (p.ids ? '' : first) + colourPick() + (p.ids ? first : '') + last, state || colourState());
   }
   const paintOverHtml = (l) => `<label class="switch" title="Off: it looks fitted after the car was painted, and nothing running across the panel covers it. On: what is above Parts in the Layers list goes over it. A logo put on the part itself always shows.">Livery on top<input id="f-paintover" type="checkbox"${l.paintOver ? ' checked' : ''}></label>`;
   // nothing is selected: a tool that paints shows the colour it will use
@@ -664,24 +708,8 @@ export function initUI(app, actions, version) {
   const toolCard = () => { const html = toolOpts(); return html && fold('f-tool', app.tool === 'shape' ? 'Shape to draw' : TIPS[app.tool][0], html); };
   function propsHtml() {
     if (app.sel === 'base') return colourCard(null);
-    if (actions.swatchAt(app.sel)) { // Car extras: the pit box, colour squares, pitboard and name plate, one at a time
-      const all = app.doc.swatches || [], parts = partSets(app.doc.regionMap), piece = actions.swatchAt(app.sel).ids ? actions.swatchAt(app.sel) : null, board = !!actions.swatchAt(app.sel).points;
-      const plate = board && /name\s*plate/i.test(actions.swatchAt(app.sel).name) ? actions.swatchAt(app.sel) : null;
-      const part = /^headlight/i.test(actions.swatchAt(app.sel).name) ? 'headlight tape' : 'pitboard';
-      const stray = strayExtras(all), named = (i) => esc(all[i].name) + (stray.has(i) ? ' *' : '');
-      // just its name: the colour is changed in the pop-up its swatch opens, which holds the used and
-      // saved colours too; the colour box it reports to is out of sight, moved under the swatch clicked
-      return `<input data-colour="pick" id="c-pick" type="color" value="${esc(actions.currentColour())}" tabindex="-1" aria-hidden="true" style="position:fixed;opacity:0;pointer-events:none;width:1px;height:1px;left:0;top:0">` +
-        partsHtml(parts, piece) + [['Pit box, cockpit and small trim', false], ['Pitboard, name plate and headlight tape', true]].map(([title, area]) => (!all.some((p) => !!p.points === area) ? '' : `<div class="sub">${title}</div><div class="extiles">${all.map((p, i) => (!!p.points !== area ? '' : `<div class="extile${app.sel === 'sw' + i ? ' on' : ''}" data-swpick="sw${i}"><button class="tsw${p.hole ? ' glass' : p.clear ? ' none' : ''}" data-swcolour="sw${i}" title="${p.hole ? 'See-through' : p.clear ? 'No colour' : esc(p.color.toUpperCase())}. Click to choose a colour" aria-label="Colour of ${named(i)}"${p.hole || p.clear ? '' : ` style="background:${esc(p.color)}"`}></button><button class="tname" data-swpick="sw${i}" aria-pressed="${app.sel === 'sw' + i}">${named(i)}</button></div>`)).join('')}</div>`)).join('') +
-        (plate ? `<div class="sub">Background</div><div class="seg">${[['colour', 'Colour', 'The plate is painted its colour'], ['livery', 'Livery', 'What is under the plate shows: your livery, or the pitboard'], ['clear', 'See-through', 'Clear glass on the car. Any layer over the plate still shows']]
-          .map(([k, n, tip]) => `<button data-plate="${k}" title="${tip}" aria-pressed="${k === (plate.hole ? 'clear' : plate.clear ? 'livery' : 'colour')}">${n}</button>`).join('')}</div>` +
-          '<div class="note">Logos, text and shapes you add while it\'s selected stay inside the name plate.</div>'
-          : board ? `<label class="switch" title="Paint no colour here, so your livery under it shows. Text added here still shows">Transparent background<input id="f-swclear" type="checkbox"${actions.swatchAt(app.sel).clear ? ' checked' : ''}></label>` +
-          `<div class="note">The ${part}'s colour is its background. Logos, text and shapes you add while it's selected stay inside the ${part}.</div>`
-          : piece || !all.length ? '' : (app.doc.target === 'suit' && all.some((p) => /glove/i.test(p.name)) ? '<div class="note">The driver\'s gloves are coloured here. The big glove shapes on the sheet are the pit crew\'s.</div>' : '') +
-            '<div class="note">iRacing colours these from small squares on the sheet. Flat colours only: a fade there just blends or makes patterns.</div>') +
-        (stray.size ? '<div class="note small">* Not found on the car. This square may set a colour that only shows in a session, or may not be used.</div>' : '');
-    }
+    if (actions.swatchAt(app.sel)) return partCards(actions.swatchAt(app.sel));
+    if (app.mode === 'parts' && !hasLayer()) return '<div class="note">Click a part in the list, or on the sheet, to change it.</div>';
     const many = actions.selectedLayers();
     if (many.length > 1) { // several: what can be done to them together
       const grouped = many.some((x) => x.groupId);
@@ -695,7 +723,7 @@ export function initUI(app, actions, version) {
         fold('f-place', 'Place', posBoxes() + (turn === null ? '' : slider('f-turn', -180, 180, turn, 'Turn', 'They turn as one, about their middle. A group keeps its angle; a loose selection starts at 0 each time.')) +
           onCarHtml(many, l0), many.some((x) => x.mirrored) ? 'Mirrored' : '') +
         fold('f-look', 'Look', lookTail(l0), pct(l0)) +
-        repeatHtml(many.find((x) => x.repeat) || many[0]);
+        (app.mode === 'parts' ? '' : repeatHtml(many.find((x) => x.repeat) || many[0]));
     }
     const l = app.doc.layers.find((x) => x.id === app.sel);
     if (app.picking || (l && l.pattern)) return patternHtml(l && l.pattern ? l : null);
@@ -708,6 +736,8 @@ export function initUI(app, actions, version) {
         (!several && !n && !app.trimming ? '' : lrow(`<span class="says">${app.trimming ? 'Click panels on the sheet' : n ? `On ${n} panel${n > 1 ? 's' : ''}` : 'On all panels'}</span>`, `<button class="btn" data-act="trim" aria-pressed="${!!app.trimming}" title="${app.trimming ? 'Click again when done' : 'Choose which panels this gradient paints'}">${app.trimming ? 'Done' : n ? 'Change…' : 'Choose panels…'}</button>` + (n && !app.trimming ? trimClear(l) : ''))) +
         fold('f-look', 'Look', lookTail(l), pct(l));
     }
+    if (app.mode === 'paint' && app.doc.target === 'car' && (l.groupId === PARTS || boardOf(app.doc, l))) return colourCard(l) + // its other settings are there
+      `<div class="note">${l.groupId === PARTS ? 'This is the colour of a part.' : `This is on ${esc(theBoard(boardOf(app.doc, l)))}.`}</div><div class="acts"><button class="btn" data-act="openPart" title="The rest of its settings are there">Open in the Parts tab</button></div>`;
     const isText = l.type === 'text', isPic = isText || l.type === 'image';
     const fx = l.fx || {};
     const lined = isText && String(l.text || '').includes('\n'); // settings that only mean something with several lines
@@ -739,7 +769,8 @@ export function initUI(app, actions, version) {
       `<button class="btn" data-act="makeShapes" title="${shapeHow}"${off(isPic && !l.keepColour)}>Make shapes</button>` +
       `<button class="btn" data-act="ownColours" title="Take the colour off again"${off(l.type === 'image' && l.color && !l.keepColour)}>Original colours</button>` +
       `${partsBtn(l.type === 'image')}</div>`;
-    return head + (l.groupId === PARTS ? paintOverHtml(l) : '') + fold('f-place', 'Place', place, l.mirrored ? 'Mirrored' : '') + fold('f-look', 'Look', look, pct(l)) + (l.specOnly ? '' : repeatHtml(l)) + fold('f-shape', 'Shape', turnInto);
+    if (app.mode === 'parts') return head + fold('f-place', 'Place', place) + fold('f-look', 'Look', look, pct(l));
+    return head + fold('f-place', 'Place', place, l.mirrored ? 'Mirrored' : '') + fold('f-look', 'Look', look, pct(l)) + (l.specOnly ? '' : repeatHtml(l)) + fold('f-shape', 'Shape', turnInto);
   }
   const partsBtn = (can = true) => `<button class="btn full" data-act="partsOff" title="For a flat-colour picture such as a flag or logo: click the parts to leave out. It stays one picture, and they can be turned on again."${can ? '' : ' disabled'}>Turn off parts…</button>`;
   // what a text layer says, and in what font: in Properties, and at the top of the Finish panel for text in the shine
@@ -802,6 +833,7 @@ export function initUI(app, actions, version) {
   // for an area (it paints nothing) or a picture; a car gradient's colours, left to right
   function targetColour() {
     const t = app.ftarget;
+    if (app.mode === 'parts') { const p = actions.swatchAt(app.sel); return p && p.own ? p.color : '#9aa0ab'; }
     if (!t) return '#9aa0ab';
     if (t.kind === 'colour') return t.colour;
     const layer = app.doc.layers.find((l) => l.id === t.id);
@@ -838,6 +870,17 @@ export function initUI(app, actions, version) {
     };
     next();
   }
+  // The settings of a finish, the same on the Spec tab and on a part's cards. why: what greys out
+  // the ones that show in the paint, or false
+  const finishTiles = (on) => `<div class="finishes">${FINISHES.map((k) => `<button data-finish="${k}" aria-pressed="${k === on}" title="${FINISH_TIPS[k]}"><span class="sq"></span>${finishName(k)}</button>`).join('')}</div>`;
+  const finishSliders = (f, preset) => slider('fn-met', 0, 255, f.met, 'Metallic') + slider('fn-rough', 0, 255, f.rough, 'Roughness') + slider('fn-clear', 0, 255, f.clear, 'Clearcoat') +
+      `<div class="acts"><button class="btn" data-act="resetFinish" title="Put the three sliders back"${preset ? ' disabled' : ''}>Reset</button></div>`;
+  const sparkleHtml = (f, why) => `<label class="switch" title="Specks or chips that catch the light, over this finish">Sparkle<input id="fn-sparkle" type="checkbox"${f.sparkle ? ' checked' : ''}></label>` +
+      (!f.sparkle ? '' : slider('fn-amount', 1, 60, f.sparkle.amount, 'Amount') + slider('fn-size', 1, 12, f.sparkle.size, 'Size') + slider('fn-strength', 0, 100, f.sparkle.strength, 'Strength') + slider('fn-bright', 0, 100, f.sparkle.bright, 'Brightness', why || 'Each fleck also lightens the paint under it, so it shows bright even when it has nothing to mirror', 1, !!why));
+  const carbonHtml = (f, why) => `<label class="switch" title="A carbon weave in the shine, over whatever paint is there">Carbon<input id="fn-carbon" type="checkbox"${f.carbon ? ' checked' : ''}></label>` +
+      (!f.carbon ? '' : `<div class="seg"><button data-weave="0" aria-pressed="${!f.carbon.weave}" title="Woven strands, stepping diagonally">Twill</button><button data-weave="1" aria-pressed="${!!f.carbon.weave}" title="Short chips pressed together, lying every way">Forged</button></div>` +
+        slider('fn-c-size', ...CARBON_SIZE, f.carbon.size, 'Size', 'How wide a strand is, in pixels of the sheet', 0.5) + slider('fn-c-contrast', 0, 100, f.carbon.contrast, 'Contrast', 'How differently the strands shine') + slider('fn-c-show', 0, 100, f.carbon.show, 'Show in paint', why || 'Shades the weave into the paint too, so it shows in the shade. For bare carbon: near-black paint, and a little of this', 1, !!why) +
+        (f.carbon.weave ? '' : `<label class="switch" title="On: the weave runs on from panel to panel over their linked edges. Off: each panel looks like a piece of its own.">Weave across panels<input id="fn-c-across" type="checkbox"${f.carbon.across ? ' checked' : ''}></label>`));
   function finishHtml() {
     const t = app.ftarget, d = app.doc;
     if (!t) return app.picking ? pickingHtml() : '<div class="note">Click a colour or a layer on the sheet</div>';
@@ -865,17 +908,10 @@ export function initUI(app, actions, version) {
     return (app.picking ? pickingHtml() + '<hr class="rule">' : '') + (words ? textHtml(layer) + slider('f-outlineWidth', 0, 30, layer.outlineWidth || 0, 'Outline', 'Thickens the letters') + '<hr class="rule">' : '') +
       '<div class="ftile"><canvas id="f-tile" width="330" height="330" aria-hidden="true"></canvas></div>' +
       `<div class="ftarget"><span id="f-target">${label}</span><b id="f-label"></b></div>` + scope +
-      `<div class="finishes">${FINISHES.map((k) => `<button data-finish="${k}" aria-pressed="${!under && k === preset}" title="${FINISH_TIPS[k]}"><span class="sq"></span>${finishName(k)}</button>`).join('')}</div>` +
+      finishTiles(!under && preset) +
       (onPart ? `<div class="acts"><button class="btn full" data-under aria-pressed="${under}" title="The finish that is under it stays. Only the carbon or sparkle below is added">Same as the paint</button></div>` : '') +
       same +
-      (under ? '' : slider('fn-met', 0, 255, f.met, 'Metallic') + slider('fn-rough', 0, 255, f.rough, 'Roughness') + slider('fn-clear', 0, 255, f.clear, 'Clearcoat') +
-      `<div class="acts"><button class="btn" data-act="resetFinish" title="Put the three sliders back"${preset ? ' disabled' : ''}>Reset</button></div>`) +
-      `<label class="switch" title="Specks or chips that catch the light, over this finish">Sparkle<input id="fn-sparkle" type="checkbox"${f.sparkle ? ' checked' : ''}></label>` +
-      (!f.sparkle ? '' : slider('fn-amount', 1, 60, f.sparkle.amount, 'Amount') + slider('fn-size', 1, 12, f.sparkle.size, 'Size') + slider('fn-strength', 0, 100, f.sparkle.strength, 'Strength') + slider('fn-bright', 0, 100, f.sparkle.bright, 'Brightness', noBright ? NOT_PAINT : 'Each fleck also lightens the paint under it, so it shows bright even when it has nothing to mirror', 1, noBright)) +
-      `<label class="switch" title="A carbon weave in the shine, over whatever paint is there">Carbon<input id="fn-carbon" type="checkbox"${f.carbon ? ' checked' : ''}></label>` +
-      (!f.carbon ? '' : `<div class="seg"><button data-weave="0" aria-pressed="${!f.carbon.weave}" title="Woven strands, stepping diagonally">Twill</button><button data-weave="1" aria-pressed="${!!f.carbon.weave}" title="Short chips pressed together, lying every way">Forged</button></div>` +
-        slider('fn-c-size', ...CARBON_SIZE, f.carbon.size, 'Size', 'How wide a strand is, in pixels of the sheet', 0.5) + slider('fn-c-contrast', 0, 100, f.carbon.contrast, 'Contrast', 'How differently the strands shine') + slider('fn-c-show', 0, 100, f.carbon.show, 'Show in paint', areas && !onPart ? NOT_PAINT : 'Shades the weave into the paint too, so it shows in the shade. For bare carbon: near-black paint, and a little of this', 1, areas && !onPart) +
-        (f.carbon.weave ? '' : `<label class="switch" title="On: the weave runs on from panel to panel over their linked edges. Off: each panel looks like a piece of its own.">Weave across panels<input id="fn-c-across" type="checkbox"${f.carbon.across ? ' checked' : ''}></label>`)) +
+      (under ? '' : finishSliders(f, preset)) + sparkleHtml(f, noBright && NOT_PAINT) + carbonHtml(f, areas && !onPart && NOT_PAINT) +
       (!pattern ? '' : '<hr class="rule"><div class="sub">Pattern</div>' + (app.picking ? '' : choosePanels(pattern)) + patternKinds(pattern) + shineFade(pattern) + patternSliders(pattern)) +
       // where it shows on the car, at the bottom so the finishes stay put
       (areas && layer && held.length === many && !app.picking ? '<hr class="rule"><div class="sub">Place</div>' + (onPanels ? panelEdge(held.find((x) => trimCount(x)) || layer) : onCarHtml(held, layer, lone && layer.type === 'image' ? partsBtn() : '')) : '');
@@ -1042,7 +1078,7 @@ export function initUI(app, actions, version) {
   }
   function drawHeads() {
     const inMap = app.mode === 'map', inFinish = app.mode === 'finish', what = aboutWhat();
-    panels.layers.querySelector('h2').textContent = inMap ? 'Panels' : inFinish ? 'Spec map' : 'Layers';
+    panels.layers.querySelector('h2').textContent = inMap ? 'Panels' : inFinish ? 'Spec map' : app.mode !== 'parts' ? 'Layers' : app.doc.target === 'suit' ? 'Gloves' : 'Parts';
     panels.props.querySelector('h2').innerHTML = (inMap ? 'Panel' : inFinish ? 'Finish' : 'Properties') + (what ? `: <span>${esc(what)}</span>` : '');
   }
   let was = ''; // what the panel was about when it was last built
@@ -1054,15 +1090,15 @@ export function initUI(app, actions, version) {
     const at = same ? SCROLLS.map((q) => (props.querySelector(q) || {}).scrollTop) : [], hold = document.activeElement && document.activeElement.id === 'f-fontq';
     if (!same) { was = about; fontQ = ''; }
     drawHeads();
-    panels.layers.querySelector('.body').innerHTML = inMap ? piecesHtml() : inFinish ? finishesHtml() : layersHtml();
+    panels.layers.querySelector('.body').innerHTML = inMap ? piecesHtml() : inFinish ? finishesHtml() : app.mode === 'parts' ? partsListHtml() : layersHtml();
     props.innerHTML = inMap ? pieceHtml() : toolCard() + (inFinish ? finishHtml() : propsHtml());
     // something else picked, and none of its cards is one left open: its first one opens
     const cards = [...props.querySelectorAll(':scope > .card')];
     if (!same && cards.length && !cards.some((c) => c.open)) cards[0].open = true;
     if (!same) props.scrollTop = 0;
-    const bar = panels.props.querySelector('.savedbar'), sel = actions.selected();
-    bar.hidden = pane.saved !== 'always' || app.mode !== 'paint';
-    bar.innerHTML = bar.hidden ? '' : '<b>Saved colours</b>' + savedHtml(app.sel === 'base' ? app.doc.baseRef : sel ? sel.colorRef : null);
+    const bar = panels.props.querySelector('.savedbar');
+    bar.hidden = pane.saved !== 'always' || (app.mode !== 'paint' && app.mode !== 'parts');
+    bar.innerHTML = bar.hidden ? '' : '<b>Saved colours</b>' + savedHtml(colourNow().linked);
     if (fontQ) findFonts();
     SCROLLS.forEach((q, i) => {
       const box = props.querySelector(q), on = box && box.querySelector('[aria-pressed="true"]');
@@ -1075,7 +1111,7 @@ export function initUI(app, actions, version) {
     if (props.querySelector('.fonts')) for (const f of GOOGLE_FONTS) showFont(f);
     for (const f of app.doc.googleFonts || []) if (props.querySelector('.fonts')) showFont(f);
     const cur = panels.layers.querySelector('.row.sel');
-    if (inMap && cur && !actions.groupEditing()) cur.scrollIntoView({ block: 'nearest' });
+    if ((inMap || app.mode === 'parts') && cur && !actions.groupEditing()) cur.scrollIntoView({ block: 'nearest' });
   }
   const refreshChrome = () => drawChrome();
   const refresh = () => { drawChrome(); drawPanels(); if (app.reviewPage) drawReviews(); if (app.mapperPage) drawMapper(); };
@@ -1269,6 +1305,7 @@ export function initUI(app, actions, version) {
     if (!row || !dragId || row.dataset.layer === dragId) return null;
     const box = row.getBoundingClientRect(), y = (e.clientY - box.top) / box.height;
     if (row.dataset.layer === 'base') return { row, at: 'above' }; // nothing goes behind the base coat
+    if (row.dataset.group === PARTS && app.doc.target === 'car') return { row, at: y < 0.5 ? 'above' : 'below' }; // nothing else goes in with the parts
     if (row.dataset.group && !dragWhole) return { row, at: y < 0.25 ? 'above' : 'into' };
     return { row, at: y < 0.5 ? 'above' : 'below' };
   };
@@ -1293,7 +1330,8 @@ export function initUI(app, actions, version) {
     // above a row in the list = in front of that layer on the sheet
     // (a group's own row stands for its front layer: into the group = in front of that one, in the group;
     // a layer dropped beside one of a group's layers is in that group, beside any other row it is in none)
-    const { row, at } = spot, id = row.dataset.layer, gid = row.dataset.group;
+    const { row, at } = spot, gid = row.dataset.group;
+    const id = gid === PARTS && at === 'below' ? app.doc.layers.find((l) => l.groupId === PARTS).id : row.dataset.layer; // under all of them
     const join = gid ? (at === 'into' ? gid : null) : (app.doc.layers.find((l) => l.id === id) || {}).groupId || null;
     actions.reorder(dragId, id, at !== 'below', dragWhole, join);
   });
@@ -1304,7 +1342,7 @@ export function initUI(app, actions, version) {
   let nameClick = { key: null, at: 0 };
   panels.layers.addEventListener('click', (e) => {
     const row = e.target.closest('.row[data-layer]');
-    if (!row || row.dataset.layer === 'base' || e.target.matches('.rename') || !e.target.closest('.name') || e.shiftKey || e.ctrlKey || e.metaKey || app.mode !== 'paint') return;
+    if (!row || row.dataset.layer === 'base' || e.target.matches('.rename') || !e.target.closest('.name') || e.shiftKey || e.ctrlKey || e.metaKey || row.dataset.group === PARTS && app.doc.target === 'car' || (app.mode !== 'paint' && app.mode !== 'parts')) return;
     const gid = row.dataset.group, key = gid || row.dataset.layer, sel = actions.selectedLayers();
     const twice = nameClick.key === key && performance.now() - nameClick.at < 450;
     const already = gid ? sel.length === app.doc.layers.filter((l) => l.groupId === gid).length && sel.every((l) => l.groupId === gid) : sel.length === 1 && sel[0].id === key;
@@ -1340,9 +1378,9 @@ export function initUI(app, actions, version) {
     box.focus();
     box.select();
   }
-  // Car extras: the tile under the pointer lights its part
-  panels.props.addEventListener('pointerover', (e) => { const t = e.target.closest('[data-loose]'); actions.looseHover(t ? t.dataset.loose : null); });
-  panels.props.addEventListener('pointerleave', () => actions.looseHover(null));
+  // Parts tab: the row under the pointer lights its part
+  panels.layers.addEventListener('pointerover', (e) => { const t = e.target.closest('[data-swpick]'); actions.looseHover(t ? t.dataset.swpick : null); });
+  panels.layers.addEventListener('pointerleave', () => actions.looseHover(null));
   // the name of the group being picked: kept as it is typed, as each panel clicked rebuilds the box
   panels.props.addEventListener('input', (e) => { if (e.target.id === 'm-groupname') actions.groupName(e.target.value); });
   panels.props.addEventListener('keydown', (e) => {
@@ -1411,7 +1449,7 @@ export function initUI(app, actions, version) {
   }, true);
   panels.props.addEventListener('change', (e) => {
     const id = e.target.id;
-    if (id === 'pt-carbon' || id === 'pt-sparkle') return actions.partTexture(id.slice(3), e.target.checked);
+    if (app.mode === 'parts' && (id === 'fn-carbon' || id === 'fn-sparkle')) return actions.partTexture(id.slice(3), e.target.checked);
     if (id === 'f-paintover') return actions.setPaintOver(e.target.checked);
     if (id === 'fn-carbon') return actions.setCarbon('on', e.target.checked);
     if (id === 'fn-c-across') return actions.setCarbon('across', e.target.checked ? 1 : 0);
@@ -1997,7 +2035,7 @@ export function initUI(app, actions, version) {
       m.querySelector('.drop').hidden = !on;
       return;
     }
-    const t = e.target.closest('button, .row, .extile');
+    const t = e.target.closest('button, .row');
     if (!t || !t.closest('.drop')) closeMenus();
     if (!t || t.disabled) return;
     if (t.dataset.act !== undefined) { closeMenus(); return run(t.dataset.act); }
@@ -2019,7 +2057,6 @@ export function initUI(app, actions, version) {
     if (t.dataset.editgroup) return actions.groupStart(t.dataset.editgroup);
     if (t.dataset.pairrow) return actions.pairOpen(t.dataset.pairrow);
     if (t.dataset.tool === 'image') return actions.openLibrary(); // nothing to arm: it opens the library
-    if (t.dataset.tool === 'extras') return actions.openExtras(); // nor here: it shows the car's extras in Properties
     if (t.dataset.tool === 'cargrad') return actions.addCarGradient(); // nor here: it adds one and opens its window
     if (t.dataset.tool) return actions.setTool(t.dataset.tool);
     if (t.dataset.pat) return actions.setPattern('id', t.dataset.pat);
@@ -2041,16 +2078,9 @@ export function initUI(app, actions, version) {
       if (l) { l.visible = !l.visible; actions.change(); }
       return;
     }
-    if (t.dataset.swpick || t.dataset.swcolour) { // a swatch opens its colour; the rest of its tile only picks it, for its settings
-      const id = t.dataset.swpick || t.dataset.swcolour;
-      actions.select(id);
-      const pick = $('c-pick'), swatch = document.querySelector(`[data-swcolour="${id}"]`); // the panel is new: find the swatch again
-      if (t.dataset.swpick || !pick || !swatch) return;
-      const r = swatch.getBoundingClientRect(); // the pop-up opens under the colour box: put it where the swatch is
-      Object.assign(pick.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
-      pick.click();
-      return;
-    }
+    if (t.dataset.foldboard) { shutBoards.has(t.dataset.foldboard) ? shutBoards.delete(t.dataset.foldboard) : shutBoards.add(t.dataset.foldboard); return refresh(); }
+    if (t.dataset.swpick) return actions.select(t.dataset.swpick);
+    if (t.dataset.group === PARTS && app.doc.target === 'car') return actions.openPart();
     if (t.dataset.layer) { // Shift: the whole run from the row clicked last to this one; Ctrl: add or take out this one
       if (e.shiftKey && t.dataset.layer !== 'base' && panels.layers.contains(t)) return actions.selectRange(t.dataset.layer);
       // a layer's own row is that layer alone, even in a group; the group's row is the group
@@ -2082,10 +2112,10 @@ export function initUI(app, actions, version) {
   });
   panels.layers.addEventListener('contextmenu', (e) => {
     const row = e.target.closest('.row[data-layer]');
-    if (!row || app.mode !== 'paint') return;
+    if (!row || (app.mode !== 'paint' && app.mode !== 'parts')) return;
     e.preventDefault();
     const id = row.dataset.layer;
-    if (id === 'base') return; // nothing in the menu applies to the base coat
+    if (id === 'base' || (row.dataset.group === PARTS && app.doc.target === 'car')) return; // nothing in the menu applies to the base coat or the parts
     if (!actions.selectedLayers().some((l) => l.id === id)) actions.select(id); // the menu is about what is selected
     openCtx(e, ctxItems());
   });

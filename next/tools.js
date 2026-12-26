@@ -23,7 +23,7 @@ import { regionOutline, regionById, snapToOutline, trimShape, growOutline, point
 import { drawLayer, clipPolys, fadeStyleOf, repeatOffsets, copyLook, repeatAim } from '../js/engine.js';
 import { fadesAlong } from '../js/patterns.js';
 import { pieceAt } from '../js/mirror.js';
-import { fillOutline } from '../js/pieces.js';
+import { fillOutline, PARTS, theBoard } from '../js/pieces.js';
 
 const GRAB = 9;        // px: how close counts as "on" a point or dot
 const EDGE = 6;        // px: how close counts as "on" a line
@@ -95,7 +95,7 @@ export function initTools(app, env) {
   // The fade line on show: the selected shape's, or with several selected the
   // first one's that has one. They share it: dragging a dot moves it for them all.
   // On the Spec tab only a pattern has one: its finish fades out. One that fades along the car has arrows, and no dots.
-  const fadeMates = () => (app.mode === 'map' ? [] : env.selectedLayers().filter(l => hasAim(l) && !fadesAlong(l) && !l.locked && l.visible && (app.mode === 'paint' || (l.specOnly && l.pattern))));
+  const fadeMates = () => (app.mode === 'map' ? [] : env.selectedLayers().filter(l => hasAim(l) && !fadesAlong(l) && !l.locked && l.visible && (app.mode !== 'finish' || (l.specOnly && l.pattern))));
   const selFade = () => fadeMates()[0] || null;
   // the selected layer's Repeat, when its copies fade out or shrink: two dots of its own aim that.
   // ponytail: the dots stay put when the layer turns; turn them with it if that's ever missed
@@ -385,6 +385,7 @@ export function initTools(app, env) {
       const l = app.doc.layers[i];
       if (!l.visible || l.locked || l.car) continue; // a car gradient covers the sheet: picked from the Layers panel
       if (l.specOnly && app.mode !== 'finish') continue; // an area belongs to Finish mode
+      if (app.mode === 'parts' && !env.listed(l)) continue; // only what is on a board is picked there
       // ponytail: a sheet-sized box or picture would swallow every click, so it
       // is only picked from the Layers panel; give it a real hit shape later
       const big = isShape(l) || l.pattern ? false : isRegionLayer(l) ? l.rw * l.rh > BIG * SIZE * SIZE
@@ -541,6 +542,12 @@ export function initTools(app, env) {
       if (!hit || !hit.specOnly || more) return; // and only an area can be dragged here
     }
     const adding = e.shiftKey || e.ctrlKey || e.metaKey;
+    if (!hit && app.mode === 'parts') { // a part of the car, a square or a board; a drag still draws a box round what is on it
+      const id = env.partAt(p);
+      if (id && id !== app.sel) env.select(id);
+      drag = { kind: 'marquee', a: p, b: p, start: s, went: false, part: id };
+      return;
+    }
     if (!hit) {
       // a click on the mirrored side of a layer selects the layer it belongs to
       const owner = mirrorOwnerAt(p);
@@ -676,13 +683,15 @@ export function initTools(app, env) {
     const d = drag;
     drag = null;
     if (d.kind === 'marquee') {
-      if (!d.went) { if (app.sel !== null && !/^sw\d+$/.test(app.sel)) env.select(null); return; } // Car extras stay picked: Esc or a layer leaves them
+      if (!d.went && app.mode === 'parts') { if (!d.part) env.toBoard(); return; } // off everything: the part stays picked, and what is on a board is let go of
+      if (!d.went) { if (app.sel !== null) env.select(null); return; }
       const x0 = Math.min(d.a.x, d.b.x), x1 = Math.max(d.a.x, d.b.x), y0 = Math.min(d.a.y, d.b.y), y1 = Math.max(d.a.y, d.b.y);
-      env.selectMany(app.doc.layers.filter((l) => {
-        if (!l.visible || l.locked || l.specOnly || l.car) return false;
+      const inBox = app.doc.layers.filter((l) => {
+        if (!l.visible || l.locked || l.specOnly || l.car || !env.listed(l) || l.groupId === PARTS) return false; // the car's parts are picked on the Parts tab
         const b = boxOf(l);
         return b && b.x0 <= x1 && b.x1 >= x0 && b.y0 <= y1 && b.y1 >= y0; // touches the box
-      }).map(l => l.id));
+      }).map(l => l.id);
+      if (inBox.length || app.mode !== 'parts') env.selectMany(inBox);
       requestDraw();
       return;
     }
@@ -754,6 +763,7 @@ export function initTools(app, env) {
     }
     if (app.tool === 'piece') return 'Click panels to fill them · they share one layer · Alt+click fills one panel of a group by itself · G starts a new one';
     if (app.tool === 'text') return 'Click where the text goes';
+    if (app.mode === 'parts' && app.tool === 'select' && !env.selectedLayers().length) return app.board ? `Add text, a logo or a shape: it goes on ${theBoard(app.board.p)}` : 'Click a part on the sheet, or pick one from the list';
     if (app.tool === 'select' && selRepAim() && !selFade()) return 'Drag the two dots: the copies fade or shrink to nothing as far from the ring as the dot is · Shift holds 45°';
     if (app.tool === 'select' && selFade()) return fadeMates().length > 1 ? 'Drag the two dots to aim the fade for all of them · Shift holds 45°' : 'Drag the two dots to aim the fade · Shift holds 45°';
     if (app.tool === 'select' && env.selectedLayers().length > 1) return `${env.selectedLayers().length} layers · drag to move them · white corners resize them · the round handle turns them · ${env.selectedLayers().every(l => l.groupId && l.groupId === env.selectedLayers()[0].groupId) ? 'double-click one to pick it alone' : 'Ctrl+G groups'}`;
@@ -810,8 +820,8 @@ export function initTools(app, env) {
       ctx.beginPath(); ctx.rect(q.x - r, q.y - r, r * 2, r * 2); ctx.fill(); ctx.stroke();
     };
     ctx.lineJoin = 'round';
-    // Car extras: the part picked there or under the pointer
-    const loose = app.looseHover ? 'pc:' + app.looseHover : app.sel, set = env.looseSet(loose); // null unless it is one
+    // Parts tab: the part picked there or under the pointer in its list
+    const loose = app.looseHover || app.sel, set = env.looseSet(loose); // null unless it is one
     for (const id of set ? set.ids : []) {
       path(regionOutline(regionById(app.doc.regionMap, id)), true);
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 5; ctx.stroke(); ctx.strokeStyle = accent; ctx.lineWidth = 3; ctx.stroke();

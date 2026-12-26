@@ -1594,6 +1594,7 @@ export function serializeDoc(doc) {
       finishOwn: l.finishOwn ? true : undefined,
       under: (l.specOnly && l.under) || undefined, // an area on a part, over all its paint: true when it only adds carbon or sparkle to the finish that is there, 'own' with a finish of its own
       paintOver: l.paintOver ? true : undefined, // a part's colour that later paint goes over (see pieces.js)
+      board: l.board || undefined, // the pitboard or name plate it is on, by name: it stays inside it and is listed under it, on the Parts tab (see pieces.js boardOf)
       keepColour: l.keepColour ? true : undefined, // a logo whose owner wants its colours left alone
       credits: Array.isArray(l.credits) && l.credits.length ? l.credits : undefined, // see cleanCredits
       repeat: l.repeat || undefined, // copies in a line or a grid, see repeatOffsets
@@ -1658,7 +1659,7 @@ export function cleanPalette(palette) {
 // fonts: { google: [names], custom: [{ name, data (base64) }] }, left out when none.
 // → the palettes in it that have a colour or a font, each colour a 6-digit hex.
 // `fallback`: the name for one that has none, such as the file's name.
-// Car extras whose square is the odd one out on its template layer: the
+// The car's extra colours whose square is the odd one out on its template layer: the
 // rest share one size and this one is another. The Chevrolet SS's Hoodpin Tape
 // is four 6 x 22 strips by the bonnet pins and one 39 x 26 block, and the
 // Camry's Tape the same; what that block colours has not been found on the car.
@@ -1867,6 +1868,7 @@ export async function deserializeDoc(data) {
     if (l.finishOwn) loaded.get(l.id).finishOwn = true;
     if (l.under && l.specOnly) loaded.get(l.id).under = l.under === 'own' ? 'own' : true;
     if (l.paintOver) loaded.get(l.id).paintOver = true;
+    if (typeof l.board === 'string' && l.board) loaded.get(l.id).board = l.board.slice(0, 40);
     if (l.keepColour) loaded.get(l.id).keepColour = true;
     if (l.linearMix) loaded.get(l.id).linearMix = true;
     const at = (q) => (q && Number.isFinite(q.x) && Number.isFinite(q.y) ? { x: q.x, y: q.y } : null);

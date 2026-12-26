@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 // pieces.js pulls in engine.js; stub the DOM it touches at import
 globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => null }) };
-const { placeOf, placeAt, laidOver, shifted, setPlace, dropPlace, partSets, partLayer, paintPart, unpaintPart, refillPart, partTexture, textPart, PARTS, stripsOf, withPieces, linesNear, snapTo } = await import('../js/pieces.js');
+const { placeOf, placeAt, laidOver, shifted, setPlace, dropPlace, partSets, partLayer, paintPart, unpaintPart, refillPart, partTexture, textPart, PARTS, isBoard, boardOf, stripsOf, withPieces, linesNear, snapTo } = await import('../js/pieces.js');
 const { createDoc, createFillLayer, serializeDoc, deserializeDoc } = await import('../js/engine.js');
 const { bounds, joined } = await import('../js/shapes.js');
 const { finishList } = await import('../js/finish.js');
@@ -207,4 +207,15 @@ test('several panels filled as one layer: the part on a placed piece goes over i
   Object.assign(both, { rx: x, ry: y, rw: w, rh: h });
   const out = withPieces({ ...createDoc(), regionMap: m, layers: [both] });
   assert.deepEqual(out.layers.map(l => [l.id, !!l.onPiece, (l.clip || []).length]), [[both.id, false, 0], [both.id, true, 1]]);
+});
+
+test('what is on the pitboard is known by its board, and still is after a save', async () => {
+  const doc = createDoc(), points = box(0, 0, 100, 50), area = (name, x) => ({ name, x, y: 0, w: 100, h: 50, points, color: '#ffffff', ref: null });
+  doc.swatches = [area('Pitboard', 0), area('Name plate 1', 200), area('Headlight 1', 400), { name: 'Pit box', x: 0, y: 100, w: 9, h: 9, color: '#112233', ref: null }];
+  assert.deepEqual(doc.swatches.map(isBoard), [true, true, false, false], 'nothing goes on headlight tape or a colour square');
+  doc.layers = [{ ...shape('#ff0000', 0, 0, 10, 10), board: 'Name plate 1' }, shape('#00ff00', 0, 0, 10, 10), { ...shape('#0000ff', 0, 0, 10, 10), board: 'Headlight 1' }];
+  const back = await deserializeDoc(JSON.parse(JSON.stringify(serializeDoc(doc))));
+  assert.deepEqual(back.layers.map(l => (boardOf(back, l) || {}).name), ['Name plate 1', undefined, undefined]);
+  back.swatches = back.swatches.filter(s => s.name !== 'Name plate 1'); // another template, without it
+  assert.equal(boardOf(back, back.layers[0]), null, 'then it is a layer like any other');
 });
