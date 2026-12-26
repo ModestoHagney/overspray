@@ -21,7 +21,7 @@ import { moveIn, leftBehind, withoutItems, textSum, libraryFile, readLibraryFile
 import { loadTemplate, templatesNamed } from '../js/template.js';
 import { psdToLayers, xcfToLayers } from '../js/psd.js';
 import { saveToIracing, keepPaint, putPaintBack, paintStamps, nextLivePart, paintFilenames, validCustid, exportPaintCanvas, paintsDir, carFolders, isPaintsFolder, matchCar, templateTarget } from '../js/iracing.js';
-import { initUI } from './ui.js';
+import { initUI, ACCENTS } from './ui.js';
 import * as maplib from './maplib.js';
 import { hexToRgb } from './picker.js';
 import { initTools, isShape, isBox, moveLayer, setShape, fadeEnds, hasFade, hasAim } from './tools.js';
@@ -68,6 +68,7 @@ export const app = {
   canUndo: false,
   canRedo: false,
   theme: 'system',
+  accent: 'slate',
   colour: '#111214',                  // what the next new shape is filled with
   clipboard: null,                    // a copied layer
   shapeKind: 'ellipse',               // which ready-made shape the Shape tool draws
@@ -408,7 +409,7 @@ function draw() {
     ctx.closePath();
   };
   if (app.mode === 'map') {
-    if (mapTools && !(app.review && app.review.zone)) mapTools.drawOverlay(ctx, getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#1f5fe0');
+    if (mapTools && !(app.review && app.review.zone)) mapTools.drawOverlay(ctx, getComputedStyle(document.documentElement).getPropertyValue('--sheet-line').trim() || '#1f5fe0');
     $('zoom-readout').textContent = Math.round(app.view.zoom * 100) + '%';
     $('empty').hidden = !!(doc.template || doc.layers.length);
     return;
@@ -425,7 +426,7 @@ function draw() {
       ctx.strokeStyle = onLight ? '#101114' : '#ffffff'; ctx.lineWidth = 1.5; ctx.stroke();
     }
   }
-  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#1f5fe0';
+  const accent = getComputedStyle(document.documentElement).getPropertyValue('--sheet-line').trim() || '#1f5fe0';
   const sel = doc.layers.find(l => l.id === app.sel);
   if (sel && sel.visible && !sel.car && !sel.pattern && !(isShape(sel) && app.tool === 'select')) { // a car gradient has no box of its own // a shape shows its own outline and points
     try {
@@ -3654,7 +3655,13 @@ const actions = {
     if (theme === 'system') delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = theme;
     try { localStorage.setItem('next-theme', theme); } catch { /* fine */ }
-    requestDraw(); // the selection outline takes the accent colour
+    requestDraw(); // the outlines on the sheet are a lighter blue in dark
+    ui.refreshChrome();
+  },
+  setAccent(accent) {
+    app.accent = accent;
+    document.documentElement.dataset.accent = accent; // its colours are in app.css
+    try { localStorage.setItem('next-accent', accent); } catch { /* fine */ }
     ui.refreshChrome();
   },
 
@@ -3862,9 +3869,9 @@ new ResizeObserver(() => (app.workshop || !$('empty').hidden ? fit() : requestDr
 // browser over a reload. Nothing here is the livery, which the autosave keeps.
 // _lab shares the live site's origin, so it keeps its own view as it keeps its own database:
 // otherwise a tab of one moved where the other came back after a reload
-const VIEW_KEY = persist.DB_NAME === 'overspray' ? 'next-view' : 'next-view-lab';
+const VIEW_KEY = 'next-view' + persist.COPY;
 // the version whose change notes were last opened here; _lab has its own again
-const NOTES_KEY = persist.DB_NAME === 'overspray' ? 'next-notes-seen' : 'next-notes-seen-lab';
+const NOTES_KEY = 'next-notes-seen' + persist.COPY;
 const NOTES_ASK = 'next-notes-open'; // this tab is reloading for Update now: open the notes after it
 // After an update: the notes open by themselves if Update now was clicked,
 // else What's new glows in the bar until they are opened. Goes by VERSION, so
@@ -3915,6 +3922,7 @@ function within(p, ms = 10e3) {
 
 async function boot() {
   try { applyStoredTheme(localStorage.getItem('next-theme')); } catch { /* default theme */ }
+  try { applyStoredAccent(localStorage.getItem('next-accent')); } catch { /* slate blue */ }
   app.doc = newDoc();
   splashSay('Loading settings…');
   app.custid = (await within(persist.loadSetting('custid')).catch(() => '')) || '';
@@ -4128,6 +4136,11 @@ function applyStoredTheme(theme) {
   if (theme !== 'light' && theme !== 'dark') return;
   app.theme = theme;
   document.documentElement.dataset.theme = theme;
+}
+function applyStoredAccent(accent) {
+  if (!ACCENTS.some(([k]) => k === accent)) return;
+  app.accent = accent;
+  document.documentElement.dataset.accent = accent;
 }
 boot().catch(() => splashFail('Overspray did not finish loading. Reload the page to try again'));
 

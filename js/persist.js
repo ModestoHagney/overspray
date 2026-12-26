@@ -5,8 +5,11 @@
 import { itemKey, sameItems } from './library.js';
 
 // The test copy (/_lab/overspray) shares the live site's origin, so it keeps
-// its own database, or testing would overwrite the live autosave.
-export const DB_NAME = globalThis.location?.pathname.includes('/_lab/') ? 'overspray-lab' : 'overspray';
+// its own database, or testing would overwrite the live autosave. The new
+// look's test copy (/_lab/overspray-ui) has one apart from both.
+const at = globalThis.location?.pathname || '';
+export const COPY = at.includes('/_lab/overspray-ui') ? '-ui' : at.includes('/_lab/') ? '-lab' : '';
+export const DB_NAME = 'overspray' + COPY;
 const STORE = 'kv'; // one key/value store holds everything
 
 // The database, opened once and kept: a save started as the tab closes must

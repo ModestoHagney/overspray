@@ -84,7 +84,7 @@ export function initCarGradient(app, env) {
         (bl.length > 1 ? `<button class="mx" data-cgdrop="${k}" title="Take this colour out" aria-label="Take colour ${k + 1} out">${X}</button>` : '') + '</div>').join('') + '</div>') +
       '<div class="cg-lines">' + lines().map((cl, k) => {
         const lo = Math.min(cl.a, cl.b), hi = Math.max(cl.a, cl.b), on = k === editing, who = esc(names(cl.regions));
-        return `<div class="cg-line${on ? ' on' : ''}${k === fresh ? ' cue' : ''}" data-line="${k}" style="--c:${esc(cl.color || 'var(--accent)')}"><b>${k + 1}</b>` +
+        return `<div class="cg-line${on ? ' on' : ''}${k === fresh ? ' cue' : ''}" data-line="${k}" style="--c:${esc(cl.color || 'var(--sheet-line)')}"><b>${k + 1}</b>` +
           `<div class="cg-track" title="${who}. Drag to move it, drag an end to stretch it, or past the other end to turn it round. Click to change its panels."><span class="cg-bar${cl.a <= cl.b ? '' : ' rev'}" style="left:${lo * 100}%;width:${(hi - lo) * 100}%"><i data-lend="${cl.a <= cl.b ? 'a' : 'b'}"></i><i data-lend="${cl.a <= cl.b ? 'b' : 'a'}"></i></span></div>` +
           `<button class="icon" data-lineout="${k}" title="Take ${who} off" aria-label="Take ${who} off">${X}</button></div>`;
       }).join('') + '</div>' +

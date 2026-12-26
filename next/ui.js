@@ -15,6 +15,9 @@ import { carCss } from './cargrad.js';
 import { kitColours, kitVariant } from '../js/logos.js';
 import { partAt, partsIn, withoutParts } from '../js/parts.js';
 
+// Accent colours, by the name app.css knows them as
+export const ACCENTS = [['slate', 'Slate blue'], ['red', 'Red'], ['orange', 'Orange'], ['lime', 'Lime'], ['purple', 'Purple'], ['pink', 'Pink']];
+
 const $ = (id) => document.getElementById(id);
 
 const I = { // 20x20 line icons
@@ -253,7 +256,8 @@ export function initUI(app, actions, version) {
         ['Kit decals', '', 'toggleKitOnCar', { tick: actions.kitOnCar('decals'), needs: 1, off: !actions.kitSets(), tip: `Paints the kit decals on show onto the car, so you can see them in the sim. ${SIM_TIP}` }],
         ['Number and sponsor boxes', '', 'toggleBoxesOnCar', { tick: actions.kitOnCar('boxes'), needs: 1, off: !actions.hasBoxes(), tip: `Paints the number and sponsor boxes onto the car, so you can see them in the sim. ${SIM_TIP}` }],
       ] }], 0,
-      ['Theme', '', '', { sub: [['Light', '', 'theme:light', { tick: app.theme === 'light' }], ['Dark', '', 'theme:dark', { tick: app.theme === 'dark' }], ['Match system', '', 'theme:system', { tick: app.theme === 'system' }]] }], 0,
+      ['Theme', '', '', { sub: [['Light', '', 'theme:light', { tick: app.theme === 'light' }], ['Dark', '', 'theme:dark', { tick: app.theme === 'dark' }], ['Match system', '', 'theme:system', { tick: app.theme === 'system' }]] }],
+      ['Accent colour', '', '', { sub: ACCENTS.map(([k, name]) => [name, '', 'accent:' + k, { tick: app.accent === k }]) }], 0,
       ['Fit to screen', 'F', 'fit'],
     ],
     Help: [...(app.mapperPage ? [] : [['Tutorials', '', '', { sub: [['Getting set up', '', 'tour', { tip: 'The screen dims and walks you through the tabs, a template, Live and your first painted panel' }], ['Painting', '', 'tour:painting', { tip: 'The tools on the left, picking a colour, and the spec map' }], ['Maps', '', 'tour:maps', { tip: 'Finding a map for your car, or making one: pairs, centrelines and links' }], ['Gradients', '', 'tour:gradients', { tip: 'The car gradient: one fade along the whole car, and which panels sit where' }], ['Library', '', 'tour:library', { tip: 'Your pictures and shapes, and searching for icons' }], ['Drawing shapes', '', 'tour:shapes', { tip: 'Drawing a shape of your own and keeping it in the library' }]] }], 0]), ['Keyboard shortcuts…', 'F1', 'shortcuts'], ["What's new…", '', 'whatsnew', { tip: 'What changed in each version' }], ['About…', '', 'about']],
@@ -1258,7 +1262,7 @@ export function initUI(app, actions, version) {
       `<canvas class="partsview" width="${w}" height="${h}" style="aspect-ratio: ${w} / ${h}; width: min(100%, calc((60vh - 110px) * ${w / h}))"></canvas>` +
       '<div class="acts"><button type="button" class="btn" id="parts-on">Turn all on</button></div>' });
     dlg.classList.add('wide');
-    const cv = $('dlg-body').querySelector('canvas'), g = cv.getContext('2d'), accent = getComputedStyle(dlg).getPropertyValue('--accent').trim();
+    const cv = $('dlg-body').querySelector('canvas'), g = cv.getContext('2d'), accent = getComputedStyle(dlg).getPropertyValue('--sheet-line').trim();
     const sheet = (data) => { const c = document.createElement('canvas'); c.width = w; c.height = h; if (data) c.getContext('2d').putImageData(new ImageData(data, w, h), 0, 0); return c; };
     const whole = sheet(px), lit = sheet();
     let left, over = -1, from = null, to = null;
@@ -1712,6 +1716,7 @@ export function initUI(app, actions, version) {
     if (!act) return;
     if (act.startsWith('show:')) { const k = act.slice(5); app.show[k] = !app.show[k]; actions.redraw(); actions.saveView(); return; } // a view choice: nothing in the livery changes
     if (act.startsWith('theme:')) return actions.setTheme(act.slice(6));
+    if (act.startsWith('accent:')) return actions.setAccent(act.slice(7));
     if (act.startsWith('kitSet:')) return actions.showKitSet(+act.slice(7));
     if (act.startsWith('tour:')) return actions.tour(act.slice(5));
     if (act === 'shortcuts') return shortcuts();

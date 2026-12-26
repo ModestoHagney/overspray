@@ -1,36 +1,47 @@
 /* Overspray. The sheet takes the screen; one menu bar, one slim
    tool strip, panels that are cards over the canvas and fold away. */
+/* The palette. Same in light and dark unless it says light-dark(). */
 :root {
-  --bar: #ffffff; --panel: #ffffff; --stage: #e4e7ec; --line: #d5d9e0;
-  --fg: #1c2128; --muted: #5d6673; --hover: #eef1f5;
-  --accent: #1f5fe0; --accent-fg: #ffffff; --accent-soft: #e3ecff;
-  --live: #16885a; --warn: #d98a00; --bad: #c0362c; --shade: rgba(20, 30, 50, .2);
+  color-scheme: light dark; /* follows the system; Theme in the View menu pins one */
+  --on-fill: #FFFFFF; --main: #55749A; --main-hover: #476181;
+  --grey: #707276; --grey-hover: #5E5F63; --delete: #C55146; --delete-hover: #A5443A;
+  --confirm: #39854D; --confirm-hover: #306F40; --warning: #AA5C50; --saved: #4E7C58;
+  --news: #F28C28; --news-hover: #CA7521; --on-news: #1D1206;
+  --page: light-dark(#F1F1F1, #181919); --panel: light-dark(#FFFFFF, #242526);
+  --text: light-dark(#202122, #EBEBEB); --text-quiet: light-dark(#5E6061, #A5A7A8);
+  --outline: light-dark(#777A7B, #838687); --track: light-dark(#D2D3D3, #4C4D4D);
+  --selected-bg: color-mix(in srgb, var(--main) 14%, var(--panel));
+  --warning-bg: color-mix(in srgb, var(--warning) 16%, var(--panel));
+  --saved-bg: color-mix(in srgb, var(--saved) 16%, var(--panel));
+  /* the main colour as words: its button colour is too dim to read on a dark panel */
+  --link: light-dark(var(--link-light, var(--main-hover)), var(--link-dark, #8FAACB));
   --ui: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
-  color-scheme: light;
+  /* the names the rules below were written with */
+  --bar: var(--panel); --stage: var(--page); --line: var(--track); --hover: var(--page);
+  --fg: var(--text); --muted: var(--text-quiet);
+  --accent: var(--main); --accent-fg: var(--on-fill); --accent-soft: var(--selected-bg);
+  --live: var(--confirm); --warn: var(--warning); --bad: var(--delete); --shade: rgba(0, 0, 0, .25);
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bar: #24272d; --panel: #2b2f36; --stage: #3b4049; --line: #454a54;
-    --fg: #eef0f3; --muted: #a9b1bd; --hover: #373c45;
-    --accent: #7aa5ff; --accent-fg: #0d1830; --accent-soft: #2e3d60;
-    --live: #4fd18e; --warn: #d98a00; --bad: #ff8a7d; --shade: rgba(0, 0, 0, .45);
-    color-scheme: dark;
-  }
-}
-:root[data-theme="dark"] {
-  --bar: #24272d; --panel: #2b2f36; --stage: #3b4049; --line: #454a54;
-  --fg: #eef0f3; --muted: #a9b1bd; --hover: #373c45;
-  --accent: #7aa5ff; --accent-fg: #0d1830; --accent-soft: #2e3d60;
-  --live: #4fd18e; --warn: #d98a00; --bad: #ff8a7d; --shade: rgba(0, 0, 0, .45);
-  color-scheme: dark;
-}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+/* Accent colour: only the main colour changes. White words stay on every one. */
+[data-accent="red"] { --main: #D53C46; --main-hover: #B43139; --link-dark: #FE8A88; }
+[data-accent="orange"] { --main: #EC620E; --main-hover: #CC530A; --link-light: #B34707; --link-dark: #FF9560; }
+[data-accent="lime"] { --main: #47A01A; --main-hover: #3B8813; --link-light: #31740F; --link-dark: #7FD155; }
+[data-accent="purple"] { --main: #8B5AD9; --main-hover: #7742C4; --link-dark: #BC9CFF; }
+[data-accent="pink"] { --main: #CD3C82; --main-hover: #AD306D; --link-dark: #FA86B6; }
+/* Outlines and handles on the sheet: one bright blue whatever the accent, to show over paint.
+   Registered as a colour so the canvas code reads a plain value, not light-dark(). */
+@property --sheet-line { syntax: "<color>"; inherits: true; initial-value: #1f5fe0; }
+:root { --sheet-line: light-dark(#1f5fe0, #7aa5ff); }
 
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body { background: var(--stage); color: var(--fg); font: 13px/1.35 var(--ui); overflow: hidden; }
 [hidden] { display: none !important; }
 button, input, select { font: inherit; color: inherit; }
+a { color: var(--link); }
 button { cursor: pointer; background: none; border: 0; border-radius: 6px; padding: 0; }
 button:disabled { cursor: default; opacity: .38; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -61,7 +72,7 @@ body.workshop .docname { display: none; }
 .drop button > span { flex: 1; }
 .drop kbd { font: 11px var(--mono); color: var(--muted); }
 .drop hr { border: 0; border-top: 1px solid var(--line); margin: 5px 0; }
-.drop .tick::after { content: "✓"; width: 14px; text-align: right; color: var(--accent); }
+.drop .tick::after { content: "✓"; width: 14px; text-align: right; color: var(--link); }
 .submenu { position: relative; }
 .submenu > .drop { display: none; top: -6px; left: calc(100% + 2px); }
 .submenu.flip > .drop { left: auto; right: calc(100% + 2px); }
@@ -71,6 +82,7 @@ body.workshop .docname { display: none; }
 .modes { display: flex; padding: 2px; background: var(--hover); border-radius: 8px; margin-inline: auto; }
 .modes button { padding: 4px 16px; font-weight: 500; color: var(--muted); }
 .modes button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); box-shadow: 0 1px 3px var(--shade); }
+.modes button[aria-pressed="true"]:hover { background: var(--main-hover); }
 .right { display: flex; align-items: center; gap: 6px; }
 .icon { width: 30px; height: 30px; display: grid; place-items: center; color: var(--muted); }
 .icon:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
@@ -90,6 +102,7 @@ body.workshop .docname { display: none; }
 .tool { position: relative; width: 36px; height: 36px; display: grid; place-items: center; color: var(--muted); }
 .tool:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
 .tool[aria-pressed="true"], .tool[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent); color: var(--accent-fg); opacity: 1; }
+.tool[aria-pressed="true"]:hover:not(:disabled) { background: var(--main-hover); }
 .tool svg { width: 20px; height: 20px; }
 .tool::after { content: attr(data-tip); position: absolute; left: calc(100% + 8px); top: 50%; translate: 0 -50%; z-index: 20; white-space: nowrap; padding: 4px 8px; border-radius: 6px; background: var(--fg); color: var(--bar); font-size: 12px; opacity: 0; pointer-events: none; transition: opacity .12s; }
 .tool:hover::after, .tool:focus-visible::after { opacity: 1; }
@@ -120,7 +133,7 @@ body.workshop .docname { display: none; }
 @keyframes puff { 0%, 100% { opacity: 0; } 30%, 60% { opacity: 1; } }
 @keyframes shake { 0%, 100%, 30% { transform: rotate(0); } 10% { transform: rotate(-6deg); } 20% { transform: rotate(4deg); } }
 .splash.bad .spin { display: none; }
-.splash.bad p { color: var(--bad); }
+.splash.bad p { color: var(--fg); }
 /* the review page (?review): only the shared maps, so what is for a livery is put away */
 body.reviewpage :is(#modes, #doc-name, #btn-news, [data-menu="File"], [data-menu="Edit"], [data-menu="Help"]), body.reviewlist :is(#btn-live, .dock, .panel, #tools, #menus, .foot, #btn-undo, #btn-redo) { display: none !important; }
 /* the mapping page (?mapper): only the map is kept, so there is no Paint or Spec to go to */
@@ -134,16 +147,14 @@ body.mapperpage.reviewlist #menus { display: flex !important; }
 .empty p { margin: 0; color: var(--muted); font-size: 14px; }
 .empty .btn, .empty a { pointer-events: auto; }
 .empty p.small { font-size: 13px; }
-.empty a { color: var(--accent); }
-/* tutorials and updates: orange, so they never look like the app's own blue buttons */
-.btn.tour, .btn.news { background: #f28c28; border-color: #f28c28; color: #1d1206; font-weight: 500; pointer-events: auto; }
-.btn.tour:hover:not(:disabled), .btn.news:hover:not(:disabled) { background: #f28c28; filter: brightness(1.08); }
-#btn-news { margin-right: 10px; box-shadow: 0 0 14px 4px #f28c28; }
+/* tutorials and updates: orange, so they never look like the app's own buttons */
+.btn.tour, .btn.news { background: var(--news); border-color: var(--news); color: var(--on-news); font-weight: 500; pointer-events: auto; }
+.btn.tour:hover:not(:disabled), .btn.news:hover:not(:disabled) { background: var(--news-hover); border-color: var(--news-hover); }
+#btn-news { margin-right: 10px; }
 .tour-dim { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .6); pointer-events: none; }
-.tour-spot { position: fixed; z-index: 50; border: 2px solid #f28c28; border-radius: 8px; pointer-events: none; }
+.tour-spot { position: fixed; z-index: 50; border: 2px solid var(--news); border-radius: 8px; pointer-events: none; }
 .tour-bubble { position: fixed; z-index: 51; width: 320px; max-width: calc(100vw - 16px); padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--fg); box-shadow: 0 4px 16px var(--shade); font-size: 13px; }
 .tour-bubble p { margin: 0 0 10px; line-height: 1.45; }
-.tour-bubble a { color: var(--accent); }
 .tour-bubble footer { display: flex; gap: 6px; align-items: center; }
 .tour-bubble footer span { margin-right: auto; color: var(--muted); }
 .tour-bubble footer + footer { margin-top: 8px; justify-content: flex-end; }
@@ -161,7 +172,7 @@ body.mapperpage.reviewlist #menus { display: flex !important; }
 .pos input { width: 56px; font: 12px var(--mono); padding: 3px 4px; }
 .toasts { position: absolute; left: 50%; top: 14px; translate: -50% 0; z-index: 35; display: flex; flex-direction: column; align-items: center; gap: 6px; width: min(380px, calc(100% - 32px)); pointer-events: none; }
 .toast { pointer-events: auto; padding: 7px 14px; border-radius: 14px; background: var(--fg); color: var(--bar); font-size: 12.5px; line-height: 1.4; text-align: center; box-shadow: 0 8px 24px var(--shade); }
-.toast.bad { display: flex; align-items: flex-start; gap: 8px; padding-right: 8px; text-align: left; background: var(--bad); color: #fff; }
+.toast.bad { display: flex; align-items: flex-start; gap: 8px; padding-right: 8px; text-align: left; background: var(--bad); color: var(--on-fill); }
 .toastx { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; color: inherit; }
 .toastx:hover { background: rgba(255,255,255,.2); }
 .toastx svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
@@ -281,9 +292,11 @@ input[type="color"] { width: 38px; height: 26px; padding: 0; border: 1px solid v
 .tsw.none { background: linear-gradient(135deg, transparent 47%, var(--bad) 47% 53%, transparent 53%), #fff; }
 .tname { flex: 1; margin: 0 -3px; padding: 4px 0 2px; line-height: 1.15; overflow-wrap: anywhere; display: flex; justify-content: center; }
 .icon.on { background: var(--accent); color: var(--accent-fg); }
+.icon.on:hover:not(:disabled) { background: var(--main-hover); color: var(--accent-fg); }
 .seg button { padding: 6px 4px; font-size: 12px; color: var(--muted); }
 .seg button + button { border-left: 1px solid var(--line); }
 .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
+.seg button[aria-pressed="true"]:hover:not(:disabled) { background: var(--main-hover); }
 .toolopts { position: absolute; left: 8px; top: 10px; z-index: 5; display: flex; gap: 4px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 4px 14px var(--shade); }
 .toolopts .tool::after { left: 50%; top: calc(100% + 8px); translate: -50% 0; }
 .toolopts.rows { flex-direction: column; gap: 0; }
@@ -300,7 +313,7 @@ input[type="color"] { width: 38px; height: 26px; padding: 0; border: 1px solid v
 .chipwrap:hover .chipedit, .chipedit:focus-visible { opacity: 1; }
 .field input.mono { font-family: var(--mono); text-transform: uppercase; }
 .note { padding: 4px 6px; color: var(--muted); font-size: 12px; }
-button.link { all: unset; color: var(--accent); cursor: pointer; }
+button.link { all: unset; color: var(--link); cursor: pointer; }
 button.link:hover { text-decoration: underline; }
 button.link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .acts { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 6px 2px; }
@@ -337,9 +350,9 @@ button.link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1p
 .btn { padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--bar); }
 .btn:hover:not(:disabled) { background: var(--hover); }
 .btn.main { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 500; }
-.btn.main:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+.btn.main:hover:not(:disabled) { background: var(--main-hover); border-color: var(--main-hover); }
 .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 500; }
-.btn[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+.btn[aria-pressed="true"]:hover:not(:disabled) { background: var(--main-hover); border-color: var(--main-hover); }
 .btn:disabled { opacity: .4; cursor: default; }
 
 .ctx { position: absolute; z-index: 40; top: 0; left: 0; }
@@ -521,7 +534,8 @@ body.workshop .bar .brand::after { content: " · drawing a shape"; font: 400 14p
 .prow { display: flex; gap: 6px; }
 .pacts { display: flex; flex-direction: column; gap: 4px; } /* stacked, so the two fill the row's height */
 .pacts .btn { flex: 1; min-width: 80px; } /* Confirm takes Delete's place without the row moving */
-.pacts .btn.bad { background: var(--bad); border-color: var(--bad); color: var(--panel); font-weight: 500; }
+.pacts .btn.bad { background: var(--bad); border-color: var(--bad); color: var(--on-fill); font-weight: 500; }
+.pacts .btn.bad:hover:not(:disabled) { background: var(--delete-hover); border-color: var(--delete-hover); }
 .pbtn { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 3px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; text-align: left; }
 .pbtn:hover { background: var(--hover); }
 .pbtn i { width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--line); }
@@ -592,7 +606,7 @@ option.sect, option.act { text-align: left; text-align-last: left; }
 .cg-line.cue .cg-track, .btn.cue { animation: cg-cue 1.2s ease-in-out infinite; }
 .cgsw { width: 40px; height: 40px; flex: none; border-radius: 6px; border: 1px solid var(--line); }
 /* Map › Pair panels: the list of twins to check */
-.row .tags.weak { color: #d98a00; font-weight: 600; }
+.row .tags.weak { padding: 0 5px; border-radius: 4px; background: var(--warning-bg); color: var(--fg); font-weight: 600; }
 .pairbox { display: grid; gap: 6px; padding: 6px 6px 8px 12px; border-bottom: 1px solid var(--line); }
 .pairbox .pname { display: flex; align-items: center; gap: 6px; }
 .pairbox .pname .sw { width: 16px; height: 16px; border-radius: 4px; flex: none; }
