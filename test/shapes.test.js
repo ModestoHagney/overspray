@@ -92,6 +92,11 @@ test('joined: two shapes become one list, the second starting a new piece', () =
   assert.equal(nextIndex(pts, 7), 4);
 });
 
+test('nextIndex: the same answer as going through the pieces, for every point of a shape of many', () => {
+  const pts = Array.from({ length: 60 }, (_, i) => ({ x: i, y: i % 7, ...([3, 10, 11, 30, 57].includes(i) ? { m: true } : {}) }));
+  for (const [a, b] of pieces(pts)) for (let i = a; i < b; i++) assert.equal(nextIndex(pts, i), i + 1 < b ? i + 1 : a, `point ${i}`);
+});
+
 test('pieces: inside either, not in the gap between; bounds span both', () => {
   const pts = two();
   assert.equal(contains(pts, 50, 50), true);

@@ -12,7 +12,7 @@ import {
   serializeDoc, deserializeDoc, regenerateText, bendPicture, textFont, TEXT_FONTS, layerCorners, layerMatrix, newId,
   createTextLayer, createImageLayer, createFillLayer, loadImage, registerCustomFont, paintLayers,
   MATERIALS, resolveParams, fadeStyleOf, cleanCredits, cleanRepeat, readPalettes,
-  isClear,
+  isClear, isTape
 } from '../js/engine.js';
 import { canvasToTGA, decodeTGA } from '../js/tga.js';
 import * as persist from '../js/persist.js';
@@ -1530,7 +1530,7 @@ const actions = {
       leaveTab();
       // the template's extra colours; ones already set keep their colours
       app.board = null;
-      d.swatches = t.swatches.map((p) => { const had = (d.swatches || []).find(o => o.name === p.name); if (!had) return { ...p, ref: null }; const { clear, ...rest } = p; return { ...rest, color: had.color, ref: had.ref, ...(had.clear && p.points ? { clear: true } : {}), ...(had.hole && p.points ? { hole: true } : {}) }; });
+      d.swatches = t.swatches.map((p) => { const had = (d.swatches || []).find(o => o.name === p.name); if (!had) return { ...p, ref: null }; const { clear, ...rest } = p; return { ...rest, color: had.color, ref: had.ref, ...(had.clear && (p.points || isTape(p)) ? { clear: true } : {}), ...(had.hole && p.points ? { hole: true } : {}) }; });
       if (!fixedSel() && !d.layers.some(l => l.id === app.sel)) app.sel = 'base';
       if (!d.name || /^untitled livery( \d+)?$/i.test(d.name)) d.name = await freeName(t.carName || 'Untitled livery'); // named after the car
       if (app.mapperPage) await startMapping(d, t.carName);
@@ -2532,10 +2532,10 @@ const actions = {
   },
   // Continues: what hangs over a linked edge of the layer's panel is painted
   // on the panel that edge meets, and follows every edit
-  // Parts tab: the picked pitboard paints nothing, so what is under it shows
+  // Parts tab: the picked pitboard, or strip of tape, paints nothing, so what is under it shows
   clearBackground(on) {
     const p = swatchAt(app.sel);
-    if (!p || !p.points) return;
+    if (!p || !(p.points || isTape(p))) return;
     if (on) p.clear = true; else delete p.clear;
     change({ now: true });
   },

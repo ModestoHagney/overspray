@@ -1659,6 +1659,9 @@ export function cleanPalette(palette) {
 // fonts: { google: [names], custom: [{ name, data (base64) }] }, left out when none.
 // → the palettes in it that have a colour or a font, each colour a 6-digit hex.
 // `fallback`: the name for one that has none, such as the file's name.
+// The black tape by the bonnet pins on some NASCARs, small squares on the bonnet
+// itself: one can be left unpainted (clear), so the livery shows there
+export const isTape = (s) => !s.points && /\btape\b/i.test(s.name);
 // The car's extra colours whose square is the odd one out on its template layer: the
 // rest share one size and this one is another. The Chevrolet SS's Hoodpin Tape
 // is four 6 x 22 strips by the bonnet pins and one 39 x 26 block, and the
@@ -1785,7 +1788,7 @@ export async function deserializeDoc(data) {
   doc.swatches = (Array.isArray(sw) ? sw : []).slice(0, 24)
     .filter(p => p && /^#[0-9a-f]{6}$/i.test(p.color))
     .map((p, i, all) => ({ name: typeof p.name === 'string' && p.name ? p.name.slice(0, 40) : all.length > 1 ? `Pit box ${i + 1}` : 'Pit box', x: n(p.x), y: n(p.y), w: n(p.w), h: n(p.h), color: p.color, ref: doc.palette.some(c => c.id === p.ref) ? p.ref : null,
-      ...(Array.isArray(p.points) && p.points.length >= 3 ? { points: p.points.slice(0, 2000).map(q => ({ x: n(q && q.x), y: n(q && q.y) })), ...(p.clear ? { clear: true } : {}), ...(p.hole ? { hole: true } : {}) } : {}) }));
+      ...(Array.isArray(p.points) && p.points.length >= 3 ? { points: p.points.slice(0, 2000).map(q => ({ x: n(q && q.x), y: n(q && q.y) })), ...(p.clear ? { clear: true } : {}), ...(p.hole ? { hole: true } : {}) } : p.clear && isTape(p) ? { clear: true } : {}) }));
   // the livery's own fonts go live first, so its text is drawn in them
   doc.fontWarnings = []; // fonts that would not load: their text is drawn in a stand-in
   doc.missingPictures = []; // names of picture layers that would not load: kept blank, see below
