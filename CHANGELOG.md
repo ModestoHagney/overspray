@@ -2,9 +2,6 @@
 
 ## v0.16.0 (27 Dec 2026)
 
-### Heads up
-- Some older liveries may look slightly different: text, logos and shapes that cross a linked edge may shift a little.
-
 ### New
 - A new look!
 - Layers and Properties share one pane beside the car, settings are in cards that fold away, and tools are in named groups with new icons and shorter tooltips.
@@ -18,6 +15,9 @@
 - Choose a templates folder in Preferences, and Open blank template… will open in that folder.
 - File › Import has a line for each kind of file, and Edit all can import a colour palette.
 - Eight more patterns: Geometric, Shards, Bubbles, Diamonds, Nuts, Capsules, Leaves and Beetles.
+
+### Heads up
+- Some older liveries may look slightly different: text, logos and shapes that cross a linked edge may shift a little.
 
 ### Fixed
 - Fixed how text, logos and shapes are calculated across linked edges, so they keep their shape.
