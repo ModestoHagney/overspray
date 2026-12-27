@@ -89,6 +89,7 @@ export function parseRegionMap(data) {
           if (e.mids.length) out[side].mids = e.mids.map(q => ({ t: q.t, x: q.x, y: q.y })).sort((p, q) => p.t - q.t);
         }
       }
+      if (l.apart === true) out.apart = true; // its two sides of the car are set by hand (see setApart)
       return out;
     });
     tidyLinks(map);
@@ -387,6 +388,31 @@ export function setMirrorKind(map, region, kind) {
   region.mirrorKind = partner.mirrorKind = kind;
   for (const [l, t] of pairs) syncTwin(map, l, t);
   return pairs.length + addTwins(map).length;
+}
+
+// Moving a panel's centreline: → a function that sets it, as often as a drag needs, and
+// lays the links on the panel to match. One side of each stays where it is and the
+// other follows: the one worked on last, by lastDone(link) → { n, t } (n: higher is
+// later; t: the point of a link across the middle), or else the one made first
+export function recentre(map, region, lastDone = () => null) {
+  const pairs = [], across = [], done = new Set();
+  if (!region.mirror) for (const l of map.links || []) {
+    if (done.has(l) || l.apart || ![l.a.region, l.b.region].includes(region.id)) continue;
+    const t = twinOf(map, l), at = lastDone(l), other = t && lastDone(t);
+    if (t) { done.add(t); pairs.push(other && other.n > (at ? at.n : -1) ? [t, l] : [l, t]); }
+    else if (centreOf(map, l)) {
+      const late = !!at && at.t > 0.5, keep = linkMids(map, l).map(q => q.t).filter(t => t > 0.5 === late);
+      across.push([l, keep]);
+    }
+  }
+  return (center) => {
+    region.center = center;
+    for (const [l, t] of pairs) syncTwin(map, l, t);
+    for (const [l, ts] of across) {
+      for (const t of ts) dropMid(l, roundT(1 - t));
+      for (const t of ts) mirrorMid(map, l, t);
+    }
+  };
 }
 
 // Pair a region with its mirror partner on the other side of the car (or,
@@ -875,7 +901,7 @@ export function addTwins(map) {
   const added = [];
   tidyLinks(map);
   for (const l of [...(map.links || [])]) {
-    const t = !twinOf(map, l) && twinLink(map, l);
+    const t = !l.apart && !twinOf(map, l) && twinLink(map, l);
     if (t) { map.links.push(t); added.push(t); }
   }
   return added;
@@ -900,9 +926,32 @@ function tidyLinks(map) {
 // the link already in the map that is this one's twin (made with it, and maybe
 // nudged a little since), or null
 export function twinOf(map, link) {
+  return link.apart ? null : otherSide(map, link);
+}
+// the same, for a link set apart from its twin too: the two may have been moved well
+// away from each other by then, so the nearest one set apart as well is it
+// ponytail: up to 100 px; a pair moved further apart than that is not known as one again
+export function otherSide(map, link) {
   if (centreOf(map, link)) return null;
   const out = carriedLink(map, link);
-  return (out && (map.links || []).find(l => l !== link && sameLink(l, out, 30))) || null;
+  if (!out) return null;
+  const all = (map.links || []).filter(l => l !== link && !l.apart === !link.apart);
+  if (!link.apart) return all.find(l => sameLink(l, out, 30)) || null;
+  let best = null, near = 100;
+  for (const l of all) { const d = linkGap(l, out); if (d < near) { near = d; best = l; } }
+  return best;
+}
+// can what is done to this link be done on the other side of the car too?
+export const hasOtherSide = (map, link) => !!(link.apart || centreOf(map, link) || otherSide(map, link));
+// A panel is not always drawn even, so a link and its twin can be set apart: each is
+// then moved by itself. Nothing moves as they part. Put back, the twin is laid to
+// match this link again (one across the centreline: at its next change) → the twin, or null
+export function setApart(map, link, apart) {
+  const twin = otherSide(map, link);
+  for (const l of [link, twin]) if (l) { if (apart) l.apart = true; else delete l.apart; }
+  if (!apart && twin) syncTwin(map, link, twin);
+  else if (!apart) addTwins(map); // the other one was removed meanwhile
+  return twin;
 }
 // after a link is edited: its twin (from twinOf, found before the edit) set to
 // match it again, carried across the same way it was made → false if it can't be
@@ -912,10 +961,12 @@ export function syncTwin(map, link, twin) {
   return !!out;
 }
 // the same two stretches, either way round, ends within tol px
-export function sameLink(l, o, tol) {
-  const near = (p, q) => Math.hypot(p.x - q.x, p.y - q.y) < tol;
-  const same = (s, t) => s.region === t.region && ((near(s.from, t.from) && near(s.to, t.to)) || (near(s.from, t.to) && near(s.to, t.from)));
-  return (same(l.a, o.a) && same(l.b, o.b)) || (same(l.a, o.b) && same(l.b, o.a));
+export const sameLink = (l, o, tol) => linkGap(l, o) < tol;
+// how far (px) the worst end of one link is from the other's, either way round; Infinity on other panels
+function linkGap(l, o) {
+  const d = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+  const gap = (s, t) => (s.region !== t.region ? Infinity : Math.min(Math.max(d(s.from, t.from), d(s.to, t.to)), Math.max(d(s.from, t.to), d(s.to, t.from))));
+  return Math.min(Math.max(gap(l.a, o.a), gap(l.b, o.b)), Math.max(gap(l.a, o.b), gap(l.b, o.a)));
 }
 function carriedLink(map, link) {
   const out = {};
@@ -1094,7 +1145,7 @@ export function endsPastCorners(map, link, reach = 30) {
 export function twinGap(map, link) {
   const want = carriedLink(map, link);
   if (!want) return null;
-  const twin = twinOf(map, link) || (centreOf(map, link) || sameLink(link, want, 30) ? link : null);
+  const twin = otherSide(map, link) || (centreOf(map, link) || sameLink(link, want, 30) ? link : null);
   if (!twin) return { twin: null, off: 0, uneven: 0 };
   const d = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
   const gap = (s, t) => (s.region !== t.region ? Infinity : Math.min(Math.max(d(s.from, t.from), d(s.to, t.to)), Math.max(d(s.from, t.to), d(s.to, t.from))));
@@ -1211,7 +1262,7 @@ function roomOf(st, t) {
 // is put where that one's spots land there (on `only` one side, or both). Where
 // there is no room for it (that half is shorter) the point has none.
 function mirrorMid(map, link, t, only = null) {
-  if (!centreOf(map, link)) return;
+  if (link.apart || !centreOf(map, link)) return;
   const v = roundT(1 - t), spots = {}, had = (link.a.mids || []).some(sameT(v));
   for (const k of only && had ? [only] : ['a', 'b']) {
     const q = (link[k].mids || []).find(sameT(t)), st = linkStretch(map, link, k), p = q && mirrorAcross(regionById(map, link[k].region), q.x, q.y);
@@ -1282,7 +1333,7 @@ export function shiftMid(map, link, side, t, x, y) {
 // Take off the point at t (and its match across the centreline)
 export function removeMid(map, link, t) {
   dropMid(link, t);
-  if (centreOf(map, link)) dropMid(link, roundT(1 - t));
+  if (!link.apart && centreOf(map, link)) dropMid(link, roundT(1 - t));
 }
 
 // One side of a link, ends and middle points together, `d` px along its

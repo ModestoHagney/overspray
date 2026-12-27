@@ -8,7 +8,7 @@ import { PATTERNS, PATTERN_LIMITS, patternKind, patternPicture } from '../js/pat
 import { PARTS, isBoard, onCar, theBoard, boardOf } from '../js/pieces.js';
 import { CARBON_SIZE, TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops, strayExtras, mostBend } from '../js/engine.js';
 import { FINISHES, finishName, finishLabel, finishList, layerColour, isArea, readFinish, presetOf } from '../js/finish.js';
-import { MIRROR_NAMES, groupNames, inGroup, panelLabel } from '../js/regions.js';
+import { MIRROR_NAMES, hasOtherSide, groupNames, inGroup, panelLabel } from '../js/regions.js';
 import { renderTile } from './preview.js';
 import { initPicker, esc } from './picker.js';
 import { carCss } from './cargrad.js';
@@ -365,7 +365,7 @@ export function initUI(app, actions, version) {
         ['Off', '', 'kitSet:-1', { tick: !app.show.kitDecals, needs: 1, off: !actions.kitSets() }],
         ...actions.kitSetNames().map((n, i) => [esc(n), '', 'kitSet:' + i, { tick: app.show.kitDecals && actions.kitSetOn() === i, needs: 1, tip: i ? 'Decals the template keeps hidden, for another series. Only a view: never painted' : 'The decals the template shows. Only a view: never painted' }]),
       ] }],
-      ['Number and sponsor boxes', '', 'show:kitBoxes', { tick: app.show.kitBoxes, needs: 1, off: !actions.hasBoxes(), tip: 'Shows where the template says the number and sponsor decals go' }], 0,
+      ['Number and sponsor boxes', '', 'show:kitBoxes', { tick: app.show.kitBoxes, needs: 1, off: !actions.hasBoxes(), tip: 'Shows where the template says the number (orange) and sponsor (blue) decals go' }], 0,
       ['Show in sim', '', '', { sub: [
         ['Map', 'C', 'toggleGuide', { tick: actions.guideOn(), needs: 1, tip: 'Paints the map onto the car. Pick which parts on the Map tab, under Sim. ' + SIM_TIP }],
         ['Exclusion zone', '', 'toggleZoneOnCar', { tick: actions.zoneOnCar(), needs: 1, tip: 'Paints the exclusion zone onto the car, so you can see it in the sim. ' + SIM_TIP }],
@@ -1037,9 +1037,10 @@ export function initUI(app, actions, version) {
   // the links of one panel, by the panel each one meets
   function linksList(m, r, mine) {
     const cols = linkColours(m), name = (id) => (m.regions.find((x) => x.id === id) || { name: id }).name;
-    return `<div>${mine.map((l) => {
+    const sides = new Set(mine.filter((l) => hasOtherSide(m, l))); // the ones with another side to match
+    return (sides.size ? '<div class="linkhead">Match other side</div>' : '') + `<div>${mine.map((l) => {
       const i = m.links.indexOf(l), to = name(l.a.region === r.id ? l.b.region : l.a.region);
-      return `<div class="row still" data-link="${i}"><span class="sdot" style="--c:${cols[i]}"></span><span class="name">${esc(to)}</span><button class="rowx" data-droplink="${i}" title="Remove this link, and its twin on the other side" aria-label="Remove the link to ${esc(to)}">${svg('close')}</button></div>`;
+      return `<div class="row still" data-link="${i}"><span class="sdot" style="--c:${cols[i]}"></span><span class="name">${esc(to)}</span>${sides.has(l) ? `<label class="switch" title="Off: adjust each side separately, for a panel that isn\'t drawn evenly. Turning it on copies this side to the other"><input type="checkbox" data-linkmatch="${i}" aria-label="Match the other side: link to ${esc(to)}"${l.apart ? '' : ' checked'}></label>` : ''}<button class="rowx" data-droplink="${i}" title="Remove this link${l.apart ? '' : ', and its twin on the other side'}" aria-label="Remove the link to ${esc(to)}">${svg('close')}</button></div>`;
     }).join('') || '<div class="note">Linked edges carry paint from one panel to the next.</div>'}</div>` +
       `<div class="acts"><button class="btn" data-act="linkStart" title="Click an edge, then the edge it meets">${mine.length ? 'Link another edge' : 'Link an edge'}</button></div>`;
   }
@@ -1057,6 +1058,7 @@ export function initUI(app, actions, version) {
   function panelHtml(m, r, list) {
     const pl = (m.places || []).find((x) => x.piece.region === r.id), on = pl && list.find((x) => x.id === pl.at.region); // a loose piece placed where it sits on the car
     return field('Name', `<input id="m-name" type="text" value="${esc(r.name)}">`) +
+      `<div class="acts"><button class="btn" data-act="findPanel" title="Turns it pink and every other panel grey, here and on the car (P)">${app.finding ? 'Stop finding' : 'Find on car'}</button></div>` +
       field('Twin', `<select id="m-pair" title="The same panel on the other side of the car">${opt('', 'None', !r.mirror)}${list.filter((x) => x !== r).map((x) => opt(x.id, x.name, x.id === r.mirror)).join('')}</select>`) +
       (r.mirror ? field('Flip', `<select id="m-flip" title="Which way round the twin is on the sheet">${Object.entries(MIRROR_NAMES).map(([k, v]) => opt(k, v, k === (r.mirrorKind || 'flip'))).join('')}</select>`) : '') +
       (r.group ? field('Group', `<span>${esc(r.group)}</span>`) : '') +
@@ -1441,6 +1443,7 @@ export function initUI(app, actions, version) {
   panels.props.addEventListener('pointerover', (e) => { const row = e.target.closest('[data-link]'); actions.linkHover(row ? +row.dataset.link : null); });
   panels.props.addEventListener('pointerleave', () => actions.linkHover(null));
   panels.props.addEventListener('change', (e) => {
+    if (e.target.dataset.linkmatch) return actions.linkMatch(+e.target.dataset.linkmatch, e.target.checked);
     if (e.target.dataset.rname) actions.pairRename(e.target.dataset.rname, e.target.value.trim());
   });
   panels.layers.addEventListener('dragend', () => { dragId = null; dropMark(null); });
@@ -2061,7 +2064,7 @@ export function initUI(app, actions, version) {
     ]],
     ['View', [
       ['Pan', ['Space', 'Drag'], ['Middle-drag']], ['Zoom', ['Scroll']], ['Zoom in', ['+']], ['Zoom out', ['−']], ['Fit to screen', ['F']], ['Show or hide the side pane', ['Tab']],
-      ['Map in sim', ['C']], ['Panel colours in sim', ['1']], ['Linked edges in sim', ['2']], ['Centrelines in sim', ['3']],
+      ['Find panel on car (Map)', ['P']], ['Map in sim', ['C']], ['Panel colours in sim', ['1']], ['Linked edges in sim', ['2']], ['Centrelines in sim', ['3']],
     ]],
     ['Selection', [
       ['Select all', ['Ctrl', 'A']], ['Deselect', ['Esc']], ['Add to selection', ['Ctrl', 'Click'], ['Shift', 'Click']], ['Select a range in Layers', ['Shift', 'Click']], ['Select one layer of a group', ['Double-click']], ['Marquee select', ['Drag']],

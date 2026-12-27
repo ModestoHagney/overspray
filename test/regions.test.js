@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REGIONS_FORMAT, MAP_LIMITS, mapFit, createRegionMap, parseRegionMap, regionById, regionAt, uniqueRegionId, detectPieces, piecesRegionMap, simplifyOutline, renameRegion, labelPoint, pointInPolygon, snapToOutline, slideAlong, edgeSpan, matchPoint, linkPoints, linkLength, linkDir, twinLink, twinOf, syncTwin, addTwins, nearestIsStretch, setMirrorKind, seamField, carriedOnto, centerLine, mirrorAcross, setMirror, trimShape, growOutline, guessMirrorKind, regionOutline, suggestPairs, edgeAt, edgeSide, edgeLink, swapLinkEnds, linkMids, midsFit, addMid, moveMid, removeMid, slideSide, shiftMid, centreSpot, linkParts, setGroup, groupOf, groupNames, inGroup, editGroup, togglePick } from '../js/regions.js';
+import { REGIONS_FORMAT, MAP_LIMITS, mapFit, createRegionMap, parseRegionMap, regionById, regionAt, uniqueRegionId, detectPieces, piecesRegionMap, simplifyOutline, renameRegion, labelPoint, pointInPolygon, snapToOutline, slideAlong, edgeSpan, matchPoint, linkPoints, linkLength, linkDir, twinLink, twinOf, otherSide, setApart, recentre, syncTwin, addTwins, nearestIsStretch, setMirrorKind, seamField, carriedOnto, centerLine, mirrorAcross, setMirror, trimShape, growOutline, guessMirrorKind, regionOutline, suggestPairs, edgeAt, edgeSide, edgeLink, swapLinkEnds, linkMids, midsFit, addMid, moveMid, removeMid, slideSide, shiftMid, centreSpot, linkParts, setGroup, groupOf, groupNames, inGroup, editGroup, togglePick } from '../js/regions.js';
 
 // Two doors, each the other's twin. Fields in `extra` replace the map's own.
 const rawMap = (extra = {}) => ({
@@ -1064,4 +1064,67 @@ test('a group is picked by clicking panels on and off, and made or changed in on
   assert.deepEqual(now(), { mirrors: 'ab', Doors: 'cd' }); // nothing changed by the ones refused
   assert.equal(editGroup(m, 'mirrors', 'Mirrors', ['a', 'c']), null); // b out, c over from Doors, a capital
   assert.deepEqual(now(), { Mirrors: 'ac', Doors: 'd' });
+});
+
+test('a link set apart from its twin is adjusted by itself, stays so when the map is read again, and matches again when put back', () => {
+  const box = (id, x, more) => ({ id, x, y: 0, w: 100, h: 100, ...more });
+  let map = parseRegionMap({
+    format: REGIONS_FORMAT, car: 'test',
+    regions: [box('l', 0, { mirror: 'r', mirrorKind: 'flip' }), box('r', 300, { mirror: 'l', mirrorKind: 'flip' }), { id: 'mid', x: 0, y: 200, w: 400, h: 100, center: { a: { x: 0, y: 200 }, b: { x: 400, y: 200 } } }],
+    links: [{ a: { region: 'l', from: { x: 0, y: 100 }, to: { x: 100, y: 100 } }, b: { region: 'mid', from: { x: 0, y: 200 }, to: { x: 100, y: 200 } } }] });
+  assert.equal(addTwins(map).length, 1);
+  const before = JSON.stringify(map.links[1]);
+  assert.equal(setApart(map, map.links[0], true), map.links[1]);
+  map = parseRegionMap(JSON.parse(JSON.stringify(map)));
+  const [l, t] = map.links;
+  assert.deepEqual([l.apart, t.apart, twinOf(map, l)], [true, true, null]);
+  assert.equal(JSON.stringify({ a: t.a, b: t.b }), before); // nothing moved
+  l.b.to = { x: 60, y: 200 }; // further than a twin that still matches would be known by
+  assert.equal(addTwins(map).length, 0);
+  assert.equal(otherSide(map, l), t);
+  assert.equal(setApart(map, l, false), t);
+  assert.deepEqual([t.b.from, t.b.to, 'apart' in l, 'apart' in t], [{ x: 400, y: 200 }, { x: 340, y: 200 }, false, false]);
+  assert.equal(twinOf(map, l), t);
+  // its twin removed while apart: put back, it gets a new one
+  setApart(map, l, true); map.links.pop();
+  setApart(map, l, false);
+  assert.equal(map.links.length, 2);
+});
+
+test('a link across the centreline, set apart: a point on one half has none on the other', () => {
+  const map = centred(), [l] = map.links;
+  setApart(map, l, true);
+  addMid(map, l, 0.25);
+  assert.deepEqual(linkMids(map, l).map(q => q.t), [0.25]);
+  setApart(map, l, false);
+  assert.equal(map.links.length, 1);
+});
+
+test('moving a centreline lays the links to match: the side made first stays, or the one worked on last; one set apart stays as it is', () => {
+  const box = (id, x, more) => ({ id, x, y: 0, w: 100, h: 100, ...more });
+  const make = () => {
+    const map = parseRegionMap({ format: REGIONS_FORMAT, car: 'test',
+      regions: [box('l', 0, { mirror: 'r', mirrorKind: 'flip' }), box('r', 300, { mirror: 'l', mirrorKind: 'flip' }), { id: 'mid', x: 0, y: 200, w: 400, h: 100, center: { a: { x: 0, y: 200 }, b: { x: 400, y: 200 } } }],
+      links: [{ a: { region: 'l', from: { x: 0, y: 100 }, to: { x: 100, y: 100 } }, b: { region: 'mid', from: { x: 20, y: 200 }, to: { x: 100, y: 200 } } }] });
+    addTwins(map);
+    return { map, mid: regionById(map, 'mid'), l: map.links[0], t: map.links[1] };
+  };
+  const moved = { a: { x: 0, y: 200 }, b: { x: 396, y: 200 } }, xs = (k) => [k.b.from.x, k.b.to.x];
+  let { map, mid, l, t } = make();
+  const set = recentre(map, mid);
+  set({ a: { x: 0, y: 200 }, b: { x: 340, y: 200 } }); set(moved); // a drag there and back: only where it ends counts
+  assert.deepEqual([xs(l), xs(t)], [[20, 100], [376, 296]]);
+  ({ map, mid, l, t } = make());
+  recentre(map, mid, (k) => (k === t ? { n: 1, t: 0 } : null))(moved);
+  assert.deepEqual([xs(t), xs(l)], [[380, 300], [16, 96]]);
+  ({ map, mid, l, t } = make());
+  setApart(map, l, true);
+  recentre(map, mid)(moved);
+  assert.deepEqual([xs(l), xs(t)], [[20, 100], [380, 300]]);
+  // across the middle: the points on one half stay, the other half's follow
+  const c = centred(), k = c.links[0], r = regionById(c, k.a.region), side = r.center;
+  addMid(c, k, 0.25);
+  const [p, q] = linkMids(c, k).map(o => o.a.x);
+  recentre(c, r)({ a: side.a, b: { x: side.b.x - 4, y: side.b.y } });
+  assert.deepEqual(linkMids(c, k).map(o => o.a.x), [p, q - 4]);
 });
