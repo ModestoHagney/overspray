@@ -10,7 +10,7 @@
 // from the app is in `env`.
 
 import { placeOf, setPlace, dropPlace } from '../js/pieces.js';
-import { regionOutline, regionById, snapToOutline, edgeLink, swapLinkEnds, twinLink, addTwins, setMirror, setMirrorKind, sameLink, centerLine, cornersAndEdges, linkMatch, linkPoints, endsPastCorners, twinGap, linkMids, midsFit, addMid, moveMid, removeMid, syncTwin, alongLink, renameRegion, cleanName, groupNames, setGroup, MIRROR_KINDS, MAP_LIMITS } from '../js/regions.js';
+import { regionOutline, regionById, snapToOutline, edgeLink, swapLinkEnds, twinLink, addTwins, setMirror, setMirrorKind, sameLink, centerLine, cornersAndEdges, linkMatch, linkPoints, endsPastCorners, twinGap, recentre, linkMids, midsFit, addMid, moveMid, removeMid, syncTwin, alongLink, renameRegion, cleanName, groupNames, setGroup, MIRROR_KINDS, MAP_LIMITS } from '../js/regions.js';
 
 const REACH = 60;        // a position further than this (px) from the edge it is for is a mistake
 const CORNER_PULL = 4;   // a position this near a corner lands on it, as a click does
@@ -141,7 +141,12 @@ export function initMapCommands(app, env) {
   const numberOf = (l) => (l ? map().links.indexOf(l) + 1 : 0);
   function linkSays(l) {
     const m = linkMatch(map(), l), t = twinGap(map(), l);
-    return { link: numberOf(l), a: sideSays(l.a), b: sideSays(l.b), ...(m ? { lengths: [r1(m.a), r1(m.b)], shapesApart: r1(m.off) } : {}), ...(l.a.mids || l.b.mids ? { points: linkMids(map(), l).map((q) => [xy(q.a), xy(q.b)]) } : {}), twin: t && t.twin ? (t.twin === l ? 'itself, across the centreline' : numberOf(t.twin)) : null };
+    return { link: numberOf(l), a: sideSays(l.a), b: sideSays(l.b), ...(m ? { lengths: [r1(m.a), r1(m.b)], shapesApart: r1(m.off) } : {}), ...(l.a.mids || l.b.mids ? { points: linkMids(map(), l).map((q) => [xy(q.a), xy(q.b)]) } : {}), twin: t && t.twin ? (t.twin === l ? 'itself, across the centreline' : numberOf(t.twin)) : null, ...(l.apart ? { matchesTwin: false } : {}) };
+  }
+  // the link on the other side that goes along with this one, or null: none, itself, or set apart from it
+  function follower(m, l) {
+    const t = l.apart ? null : twinGap(m, l);
+    return t && t.twin !== l ? t.twin : null;
   }
   function linkAt(n) {
     const links = map().links || [], l = Number.isInteger(n) ? links[n - 1] : null;
@@ -226,7 +231,7 @@ export function initMapCommands(app, env) {
       if (r.mirror) throw new Wrong(`Panel ${numOf(r)} is paired with ${nameOf(r.mirror)}: a panel has a twin or a centreline, not both`);
       const from = spot(r, a, 'The first corner'), to = spot(r, b, 'The second corner');
       apart(from, to);
-      r.center = { a: from, b: to };
+      recentre(m, r)({ a: from, b: to });
       const added = addTwins(m), cl = centerLine(r);
       return done(`Centreline set on ${r.name}`, () => ({ panel: numOf(r), matching: [xy(from), xy(to)], runs: cl ? [xy(cl.p0), xy(cl.p1)] : null, ...others(added) }));
     },
@@ -252,13 +257,13 @@ export function initMapCommands(app, env) {
     },
 
     swap(n) {
-      const m = map(), l = linkAt(n), t = twinGap(m, l), twin = t && t.twin !== l ? t.twin : null;
+      const m = map(), l = linkAt(n), twin = follower(m, l);
       for (const x of [l, twin]) if (x) swapLinkEnds(m, x);
       return done(`Ends swapped on link ${n}`, () => linkSays(l));
     },
 
     point(n, a, b) {
-      const m = map(), l = linkAt(n), t = twinGap(m, l), twin = t && t.twin !== l ? t.twin : null;
+      const m = map(), l = linkAt(n), twin = follower(m, l);
       const said = (msg) => { if (twin) syncTwin(m, l, twin); return done(msg, () => linkSays(l)); };
       if (a === undefined) throw new Wrong('point() needs a spot on each side of the link: point(4, [x, y], [x, y])');
       if (a === null || b === null) {
@@ -347,7 +352,8 @@ export function initMapCommands(app, env) {
       const m = map(), links = m.links || [], out = [], told = new Set();
       for (const l of links) {
         const look = wrongWith(l), t = twinGap(m, l);
-        if (t && !t.twin) look.push('No match on the other side of the car');
+        if (l.apart) { /* its sides differ on purpose */ }
+        else if (t && !t.twin) look.push('No match on the other side of the car');
         else if (t && t.twin !== l && !told.has(l)) {
           told.add(t.twin);
           const len = Math.max(...Object.values(linkMatch(m, l) || {}).slice(0, 2));
@@ -364,7 +370,7 @@ export function initMapCommands(app, env) {
     },
 
     unlink(n) {
-      const m = map(), l = linkAt(n), t = twinGap(m, l), gone = [l, t && t.twin !== l ? t.twin : null].filter(Boolean), nums = gone.map(numberOf);
+      const m = map(), l = linkAt(n), gone = [l, follower(m, l)].filter(Boolean), nums = gone.map(numberOf);
       m.links = m.links.filter((x) => !gone.includes(x));
       return done(`Link ${n} removed`, () => ({ removed: nums, linksLeft: m.links.length }));
     },

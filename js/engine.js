@@ -973,7 +973,7 @@ function drawLayerContent(ctx, layer, pre = null) {
   ctx.save();
   ctx.transform(a, b, c, d, e, f);
   ctx.imageSmoothingQuality = 'high'; // the usual way is jagged on one drawn much smaller than it is
-  ctx.drawImage(img, -img.width / 2, -img.height / 2);
+  ctx.drawImage(img, -img.width / 2, -img.height / 2, img.width, img.height); // (its size said: an SVG that gives none is drawn at another)
   ctx.restore();
 }
 

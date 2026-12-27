@@ -81,6 +81,7 @@ export const app = {
   board: null,                        // Parts tab: the pitboard or name plate picked, or the one with what is picked on it: { p (its swatch), had (layer ids then) }; what is added since goes on it
   partWas: null,                      // what was picked on the Parts tab when it was last left
   piece: null,                        // Map mode: the selected panel's id
+  finding: false,                     // Find on car: the picked panel is the one lit (see relight)
   lit: null,                          // the panels shown pink, every other one grey, on the sheet and the car: their ids (see relight)
   groupEdit: null,                    // Map mode: the group being picked, { was (its name in the map, null for a new one), name, ids }
   centreFor: null,                    // Map mode: the panel a centreline is being set on, if fixed
@@ -402,7 +403,9 @@ function draw() {
   }
   if (doc.kit) { // the kit's own decals and boxes, to look at only
     const k = doc.kit, set = app.show.kitDecals && kitSet();
-    for (const [p, a] of [[app.show.kitBoxes && k.boxes, 0.6], [set, 1]]) {
+    const boxes = app.show.kitBoxes && k.boxes && boxesPicture();
+    if (boxes) ctx.drawImage(boxes, 0, 0);
+    for (const [p, a] of [[app.show.kitBoxes && !boxes && k.boxes, 0.6], [set, 1]]) {
       const img = p && kitImg(p.src);
       if (img) { ctx.globalAlpha = a; ctx.drawImage(img, p.x, p.y, p.w, p.h); }
     }
@@ -1044,7 +1047,7 @@ async function setDoc(doc, projectId) {
   app.piece = app.centreFor = null;
   app.groupEdit = null;
   if (litOnCar !== null) { setGuidePink(null); pairGuide = null; litOnCar = null; } // the pink panels were the last livery's
-  app.lit = null;
+  app.lit = null; app.finding = false;
   app.trimming = false; app.picking = null; app.board = null;
   app.doc = doc;
   if (!doc.template && app.mode === 'map') actions.setMode('paint'); // Map is greyed out with no template
@@ -1212,8 +1215,9 @@ async function lightCar() {
 }
 // after anything that changes which panels are lit
 function relight() {
-  const g = groupEditing();
-  app.lit = g && g.ids;
+  const g = groupEditing(), look = app.finding && !g && app.mode === 'map' && (app.tool === 'mpick' || (app.tool === 'hand' && handFrom === 'mpick')) && app.piece;
+  if (!look) app.finding = false; // another tool or tab, or no panel: the car is never left grey
+  app.lit = g ? g.ids : look ? [app.piece] : null;
   requestDraw();
   return guideTurn(lightCar);
 }
@@ -1848,7 +1852,19 @@ const actions = {
   pickPiece(id) {
     const g = groupEditing();
     if (g) { if (id) { g.ids = togglePick(g.ids, id); const r = regionById(app.doc.regionMap, id); if (r.group && r.group !== g.was && g.ids.includes(id)) ui.say(`${r.name} is in ${r.group}. Done takes it out of there`); relight(); ui.refresh(); } return; } // a click beside the panels loses nothing
-    app.piece = id; app.mapMark = null; layStart(); requestDraw(); ui.refresh();
+    if (app.finding && !id) return actions.findPanel(); // Esc, or a click beside the panels: only the looking stops
+    app.piece = id; app.mapMark = null; layStart(); requestDraw();
+    if (app.finding) relight();
+    ui.refresh();
+  },
+  // the picked panel pink and the rest grey, on the sheet and the car, until it is asked for again
+  findPanel() {
+    if (groupEditing()) { actions.groupBusy(); return; }
+    if (!app.finding && !regionById(app.doc.regionMap, app.piece)) { ui.say('Click a panel first'); return; }
+    if (!app.finding && app.tool !== 'mpick') actions.setTool('mpick');
+    app.finding = !app.finding;
+    relight(); ui.refresh();
+    if (app.finding && !app.live) ui.say('Turn Live on to see it on the car too');
   },
   // every edit to the map ends here
   async mapChanged(msg) {
@@ -1890,7 +1906,7 @@ const actions = {
     return actions.mapChanged(`${name} deleted. Its panels are still there`);
   },
   // the car is showing the group being picked, so the map can't go on or off it
-  groupBusy() { if (app.lit) ui.say('Finish the group first: Done or Cancel', true); return !!app.lit; },
+  groupBusy() { if (app.lit) ui.say(app.finding ? 'Stop finding the panel first (P)' : 'Finish the group first: Done or Cancel', true); return !!app.lit; },
   mapPair(id) {
     const m = app.doc.regionMap, r = regionById(m, app.piece);
     if (!r) return;
@@ -2077,6 +2093,7 @@ const actions = {
     if (l !== app.linkHover) { app.linkHover = l; requestDraw(); }
   },
   linkRemove(i) { app.linkHover = null; mapTools.removeLink(app.doc.regionMap.links[i]); },
+  linkMatch(i, on) { mapTools.matchSides(app.doc.regionMap.links[i], on); },
   linkStart: () => actions.setTool('mlink'),
   // Place a part: on to the next one, or back to how this one was when it was picked. With none picked, it is over
   layDone: () => actions.pickPiece(null),
@@ -2243,9 +2260,12 @@ const actions = {
   async toggleKitOnCar(name = KIT_LAYER, quietly = false) {
     const old = carLayer(name);
     if (old) { app.doc.layers.splice(app.doc.layers.indexOf(old), 1); change({ now: true }); ui.say(`${name} off the car`); return; }
-    const p = name === KIT_LAYER ? kitSet() : app.doc.kit && app.doc.kit.boxes;
+    let p = name === KIT_LAYER ? kitSet() : app.doc.kit && app.doc.kit.boxes;
     if (!p) { ui.say(app.doc.template ? 'This template has none: they come from the car\'s template PSD' : 'Open the car\'s blank template (PSD) first: these come from it', true); return; }
-    const l = createImageLayer(await loadImage(p.src), p.src, name);
+    if (name === BOXES_LAYER) await loadBoxFont();
+    const own = name === BOXES_LAYER && boxesPicture(), src = own ? own.toDataURL('image/png') : p.src;
+    if (own) p = { x: 0, y: 0, w: SIZE, h: SIZE };
+    const l = createImageLayer(await loadImage(src), src, name);
     Object.assign(l, { scale: p.w / l.img.width, x: p.x + p.w / 2, y: p.y + p.h / 2, locked: true });
     app.doc.layers.push(l);
     change({ now: true });
@@ -3224,10 +3244,13 @@ const actions = {
     // A picture bigger than the sheet is brought down to it: it is never shown
     // larger on the car, and kept at full size it filled memory, the saved
     // livery, every undo step and the library (a 4000px logo is 64 MB decoded)
-    const k = SIZE / Math.max(img.width, img.height);
-    if (k < 1) try {
+    // An SVG is made a picture of that size too, however small it says it is, so it is
+    // sharp in any colour and at any size. One that gives no size comes in like a big picture
+    const drawing = /^data:image\/svg/i.test(src) ? await svgSize(src, img) : null;
+    const own = drawing || { w: img.width, h: img.height }, k = SIZE / Math.max(own.w, own.h);
+    if (k < 1 || drawing) try {
       const c = document.createElement('canvas');
-      c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+      c.width = Math.max(1, Math.round(own.w * k)); c.height = Math.max(1, Math.round(own.h * k));
       const g = c.getContext('2d');
       g.imageSmoothingQuality = 'high';
       g.drawImage(img, 0, 0, c.width, c.height);
@@ -3235,6 +3258,7 @@ const actions = {
       img = await loadImage(src);
     } catch { /* one that cannot be read back (from another site) is kept as it is */ }
     const l = createImageLayer(img, src, name || 'Picture');
+    if (drawing && drawing.said && k > 1) l.scale = Math.min(l.scale, own.w / img.width); // the size it says it is
     if (app.zonesAsk && img.width === SIZE && img.height === SIZE) l.scale = 1; // a sheet (someone's exclusion zones): over the whole sheet, to trace or make a zone from
     if (fit && app.board) l.scale = Math.min(l.scale, app.board.p.w / img.width, app.board.p.h / img.height);
     const sum = keep && textSum(src);
@@ -3933,6 +3957,7 @@ window.addEventListener('keydown', (e) => {
     if (mod) return;
     if (k === 'f') fit();
     else if (k === 'h') actions.setTool('hand');
+    else if (k === 'p') actions.findPanel();
     else if (k === '+' || k === '=') actions.zoomBy(1.25);
     else if (k === '-') actions.zoomBy(0.8);
     else if (k === 'f1') { e.preventDefault(); ui.shortcuts(); }
@@ -4383,6 +4408,54 @@ async function liveForCar() { if (!app.live || app.liveBad) await actions.toggle
 // the kit decal set on show: the one picked, else the first
 const kitSet = () => { const s = (app.doc.kit && app.doc.kit.sets) || []; return s[app.kitSet] || s[0] || null; };
 // a kit picture, once decoded (a redraw follows when it is)
+// how big an SVG is: { w, h, said }. said: false when it gives no size of its own
+// (only its viewBox, or a share of the page), where w and h are just its proportions
+async function svgSize(src, img) {
+  const r = { w: img.width || 300, h: img.height || 150, said: true };
+  try {
+    const root = new DOMParser().parseFromString(await (await fetch(src)).text(), 'image/svg+xml').documentElement;
+    const fixed = (k) => /^\s*[\d.]+\s*(?!%)[a-z]*\s*$/i.test(root.getAttribute(k) || '');
+    if (fixed('width') && fixed('height')) return r;
+    r.said = false;
+    const v = (root.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
+    if (v.length === 4 && v[2] > 0 && v[3] > 0) { r.w = v[2]; r.h = v[3]; }
+  } catch { /* the browser's own reading of it */ }
+  return r;
+}
+// The number and sponsor boxes as they show on the sheet and the car: one colour and a
+// word for each kind, as every template has its own colours. Where they are is read from
+// the template and kept in the map; a map without them shows the template's own picture.
+const BOX_LOOK = { number: ['Number', '#d9650a'], sponsor: ['Sponsor', '#1769d2'] };
+let boxesKept = { key: '', c: null };
+// their font, fetched the first time they are wanted; offline they are in the app's own
+let boxFont = null, boxFontIn = false;
+const loadBoxFont = () => (boxFont ||= loadWebFont('Jost', 500).then((ok) => { boxFontIn = ok; if (ok) requestDraw(); }, () => {}));
+function boxesPicture() {
+  const zones = ((app.doc.regionMap && app.doc.regionMap.regions) || []).filter(r => BOX_LOOK[r.kind]);
+  if (!zones.length) return null;
+  loadBoxFont();
+  const key = boxFontIn + zones.map(r => [r.kind, r.x, r.y, r.w, r.h, r.rot || 0].join()).join('|');
+  if (boxesKept.key === key) return boxesKept.c;
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = c.height = SIZE;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const r of zones) {
+    const [word, colour] = BOX_LOOK[r.kind], tall = r.h > r.w * 1.15; // a tall one, as on a bonnet, is read from the front of the car
+    g.fillStyle = colour; g.globalAlpha = 0.9; g.fillRect(r.x, r.y, r.w, r.h); g.globalAlpha = 1;
+    g.save();
+    g.translate(r.x + r.w / 2, r.y + r.h / 2);
+    g.rotate(((r.rot || 0) + (tall ? 90 : 0)) * Math.PI / 180);
+    const long = tall ? r.h : r.w, short = tall ? r.w : r.h;
+    const face = boxFontIn ? '"Jost"' : '"IBM Plex Sans", sans-serif';
+    g.font = `500 100px ${face}`;
+    const px = Math.max(8, Math.min(short * 0.6, long * 0.86 / g.measureText(word).width * 100));
+    g.font = `500 ${px}px ${face}`;
+    g.fillStyle = '#ffffff'; g.fillText(word, 0, 0);
+    g.restore();
+  }
+  boxesKept = { key, c };
+  return c;
+}
 const kitImgs = new Map();
 function kitImg(src) {
   const had = kitImgs.get(src);
