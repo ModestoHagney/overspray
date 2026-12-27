@@ -1,5 +1,32 @@
 # Changelog
 
+## v0.16.0 (27 Dec 2026)
+
+### Heads up
+- Some older liveries may look slightly different: text, logos and shapes that cross a linked edge may shift a little.
+
+### New
+- A new look!
+- Layers and Properties share one pane beside the car, settings are in cards that fold away, and tools are in named groups with new icons and shorter tooltips.
+- Use the cog above Layers to choose the layout. Layers and Properties can sit side by side, and either one can be closed to give the car more room.
+- The Parts tab replaces Car extras. Mirrors, door handles and other small parts can each have their own colour, finish, carbon or sparkle.
+- Group panels, on the Map tab: panels that belong together, such as the mirrors, are filled together and show on the Parts tab as one part.
+- Place a part, on the Map tab: show where a loose part sits on the car, and it matches the paint there.
+- Linked edges can be lined up more closely. Drag the handle where two colours meet until they match on the car.
+- Panels you haven't named show a big number, so they're easier to tell apart in the sim.
+- File › Preferences has your customer number, folders, theme and accent colour.
+- Choose a templates folder in Preferences, and Open blank template… will open in that folder.
+- File › Import has a line for each kind of file, and Edit all can import a colour palette.
+- Eight more patterns: Geometric, Shards, Bubbles, Diamonds, Nuts, Capsules, Leaves and Beetles.
+
+### Fixed
+- Fixed how text, logos and shapes are calculated across linked edges, so they keep their shape.
+- On the Spec tab, the reset arrow takes a layer's own finish off, so it follows its colour again.
+- With Live on, the car is matte while the Map tab is open, so the map's colours are easier to see.
+- Save to iRacing tries again if another program is using the paint file.
+- Linking an edge that crosses the centreline no longer makes a second link on top.
+- Turn is now called Rotate.
+
 ## v0.15.0 (24 Dec 2026)
 
 ### New
