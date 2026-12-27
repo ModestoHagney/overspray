@@ -6,7 +6,7 @@ import { pieces, hue, linkColours, pairList, partName, PAIR_COLOURS } from './ma
 import { SHAPES, PLAIN_SHAPES, roundedOf, plainOf, hollowOf, hollowed, softened, boxOutline, aspect, hasInner } from '../js/shapes.js';
 import { PATTERNS, PATTERN_LIMITS, patternKind, patternPicture } from '../js/patterns.js';
 import { PARTS, isBoard, onCar, theBoard, boardOf } from '../js/pieces.js';
-import { CARBON_SIZE, TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops, strayExtras, mostBend } from '../js/engine.js';
+import { CARBON_SIZE, TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops, strayExtras, mostBend, isTape } from '../js/engine.js';
 import { FINISHES, finishName, finishLabel, finishList, layerColour, isArea, readFinish, presetOf } from '../js/finish.js';
 import { MIRROR_NAMES, hasOtherSide, groupNames, inGroup, panelLabel } from '../js/regions.js';
 import { renderTile } from './preview.js';
@@ -704,7 +704,8 @@ export function initUI(app, actions, version) {
     const plate = isBoard(p) && onCar(p);
     const back = plate ? lrow('Shows', `<div class="seg">${[['colour', 'Colour', 'The plate is painted its colour'], ['livery', 'Livery', 'What is under the plate shows: your livery, or the pitboard'], ['clear', 'Clear', 'See-through glass on the car. Any layer over the plate still shows']]
       .map(([k, n, tip]) => `<button data-plate="${k}" title="${tip}" aria-pressed="${k === (p.hole ? 'clear' : p.clear ? 'livery' : 'colour')}">${n}</button>`).join('')}</div>`)
-      : p.points ? `<label class="switch" title="No colour here, so the livery shows through">Transparent background<input id="f-swclear" type="checkbox"${p.clear ? ' checked' : ''}></label>` : '';
+      : p.points ? `<label class="switch" title="No colour here, so the livery shows through">Transparent background<input id="f-swclear" type="checkbox"${p.clear ? ' checked' : ''}></label>`
+      : isTape(p) ? `<label class="switch" title="No tape here, so your livery shows">Clear<input id="f-swclear" type="checkbox"${p.clear ? ' checked' : ''}></label>` : '';
     const stray = strayExtras(app.doc.swatches).has((app.doc.swatches || []).indexOf(p));
     return partColour(p, back) + (isBoard(p) ? `<div class="note">Text, logos and shapes you add now go on ${esc(theBoard(p))}.</div>`
       : p.points ? '' : app.doc.target === 'suit' ? (/glove/i.test(p.name) ? '<div class="note">These are the driver\'s gloves. The big glove shapes on the sheet are the pit crew\'s.</div>' : '')

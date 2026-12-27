@@ -18,11 +18,17 @@ export function pieces(pts) {
   for (let i = 1; i <= pts.length; i++) if (i === pts.length || pts[i].m) { out.push([start, i]); start = i; }
   return out;
 }
-const pieceOf = (pts, i) => pieces(pts).find(([a, b]) => i >= a && i < b);
+// looked for outward from i, not through every piece: the outline of a shape of
+// thousands of points asks this of each of them for every frame of a drag
+const startOf = (pts, i) => { while (i > 0 && !pts[i].m) i--; return i; };
+const pieceOf = (pts, i) => {
+  let b = i + 1;
+  while (b < pts.length && !pts[b].m) b++;
+  return [startOf(pts, i), b];
+};
 // the point the line leaving pts[i] runs to: the next one, or its piece's first
 export function nextIndex(pts, i) {
-  const [a, b] = pieceOf(pts, i);
-  return i + 1 < b ? i + 1 : a;
+  return i + 1 < pts.length && !pts[i + 1].m ? i + 1 : startOf(pts, i);
 }
 const prevIndex = (pts, i) => { const [a, b] = pieceOf(pts, i); return i > a ? i - 1 : b - 1; };
 

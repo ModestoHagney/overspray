@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 // pieces.js pulls in engine.js; stub the DOM it touches at import
 globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => null }) };
 const { placeOf, placeAt, laidOver, shifted, setPlace, dropPlace, partSets, partLayer, paintPart, unpaintPart, refillPart, partTexture, textPart, PARTS, isBoard, boardOf, stripsOf, withPieces, linesNear, snapTo } = await import('../js/pieces.js');
-const { createDoc, createFillLayer, serializeDoc, deserializeDoc } = await import('../js/engine.js');
+const { createDoc, createFillLayer, serializeDoc, deserializeDoc, isTape } = await import('../js/engine.js');
 const { bounds, joined } = await import('../js/shapes.js');
 const { finishList } = await import('../js/finish.js');
 const { parseRegionMap, setMirror, placeMatrix, regionById, setGroup } = await import('../js/regions.js');
@@ -218,4 +218,14 @@ test('what is on the pitboard is known by its board, and still is after a save',
   assert.deepEqual(back.layers.map(l => (boardOf(back, l) || {}).name), ['Name plate 1', undefined, undefined]);
   back.swatches = back.swatches.filter(s => s.name !== 'Name plate 1'); // another template, without it
   assert.equal(boardOf(back, back.layers[0]), null, 'then it is a layer like any other');
+});
+
+test('hood pin tape: known by its name, and a strip left clear is saved with the livery', async () => {
+  const sq = (name) => ({ name, x: 10, y: 10, w: 6, h: 22, color: '#ff0000' });
+  assert.deepEqual(['Hoodpin Tape 1', 'Tape 4', 'Rollbar', 'Tapered trim'].map((n) => isTape(sq(n))), [true, true, false, false]);
+  assert.equal(isTape({ ...sq('X tape'), points: box(0, 0, 9, 9) }), false); // an area, not a square
+  const doc = createDoc();
+  doc.swatches = [{ ...sq('Tape 1'), clear: true }, sq('Tape 2'), { ...sq('Rollbar'), clear: true }];
+  const back = await deserializeDoc(JSON.parse(JSON.stringify(serializeDoc(doc))));
+  assert.deepEqual(back.swatches.map((p) => !!p.clear), [true, false, false]);
 });
