@@ -103,7 +103,7 @@ const TIPS = {
   stamp: ['Stamp', 'S', 'Click to put the same shape down again and again.', 'painting'],
   text: ['Text', 'T', 'Click where the words should go, then type.', 'painting'],
   image: ['Library', '', 'Your pictures, icons, flags and patterns.', 'library'],
-  piece: ['Fill panel', 'G', 'Click a panel to fill it with the colour. Panels you click share a layer; pick the tool again for a new one.', 'painting'],
+  piece: ['Fill panel', 'G', 'Click panels to fill them. They share one layer; pick the tool again to start a new one.', 'painting'],
   cargrad: ['Car gradient', '', 'One fade that runs along the whole car.', 'gradients'],
   mpick: ['Select', '', 'Click a panel to name it and set its twin.', 'maps'],
   mcentre: ['Centreline', '', 'For a panel that crosses the middle of the car, such as the bonnet.', 'maps'],
@@ -203,7 +203,7 @@ export function initUI(app, actions, version) {
     dock.append(p);
   }
   panels.props.insertAdjacentHTML('beforeend', '<div class="savedbar" hidden></div>');
-  panels.layers.insertAdjacentHTML('afterend', '<div class="grip" title="Drag to share out the height" aria-hidden="true"></div>');
+  panels.layers.insertAdjacentHTML('afterend', '<div class="grip" title="Drag to resize" aria-hidden="true"></div>');
   const paneBtns = document.createElement('div');
   paneBtns.className = 'panebtns';
   paneBtns.innerHTML = `<button type="button" class="icon" data-cog aria-label="Layout of this pane" title="Layout" aria-expanded="false">${svg('cog')}</button><button type="button" class="icon arrow" data-act="show:pane">${svg('chev')}</button>`;
@@ -247,12 +247,12 @@ export function initUI(app, actions, version) {
     point(own, !isShut('props'), 'Properties');
     paneBtns.querySelector('[data-cog]').setAttribute('aria-expanded', !cog.hidden);
     if (cog.hidden) return;
-    const pick = (key, title, opts, now) => `<div class="field"><span>${title}</span><div class="seg">${opts.map(([v, name]) => `<button type="button" data-cfg="${key}" data-v="${v}" aria-pressed="${v === now}">${name}</button>`).join('')}</div></div>`;
+    const pick = (key, title, opts, now, tip = '') => `<div class="field"${tip ? ` title="${tip}"` : ''}><span>${title}</span><div class="seg">${opts.map(([v, name]) => `<button type="button" data-cfg="${key}" data-v="${v}" aria-pressed="${v === now}">${name}</button>`).join('')}</div></div>`;
     cog.innerHTML =
       `<div class="field"><span>Layout</span><div class="lays">${[['top', 'Layers on top'], ['under', 'Properties on top'], ['side', 'Side by side']].map(([v, name]) => `<button type="button" data-cfg="layout" data-v="${v}" aria-pressed="${pane.layout === v}">${svg('lay-' + v)}${name}</button>`).join('')}</div></div>` +
       pick('side', 'Side of the screen', [['left', 'Left'], ['right', 'Right']], pane.side) +
-      pick('open', 'Open cards', [['one', 'One at a time'], ['several', 'Several']], pane.open) +
-      pick('saved', 'Saved colours', [['card', 'In the Colour card'], ['always', 'Always showing']], pane.saved);
+      pick('open', 'Open cards', [['one', 'One at a time'], ['several', 'Several']], pane.open, 'How many cards stay open in Properties') +
+      pick('saved', 'Saved colours', [['card', 'In the Colour card'], ['always', 'Always showing']], pane.saved, 'Where your saved colours show');
   }
   function setPane(key, v) {
     pane[key] = v;
@@ -275,7 +275,7 @@ export function initUI(app, actions, version) {
   });
 
   // ---------- menus ----------
-  const SIM_TIP = 'It shows in the sim while Live is on (Live comes on with it); saves and exports leave it out';
+  const SIM_TIP = 'Turns Live on. Not saved or exported';
   // [label, shortcut, action, { off, tick, tip }]
   const hasLayer = () => app.sel !== null && app.sel !== 'base' && !actions.swatchAt(app.sel);
   // what can be done to the selected shapes as shapes, and whether each applies now
@@ -319,10 +319,10 @@ export function initUI(app, actions, version) {
     ] : [
       ['New', '', 'newLivery', { tip: 'Start an empty livery. The one open now stays in Open › From this browser…' }],
       ['Open', '', '', { sub: [
-        ['From this browser…', '', 'open', { tip: 'A livery Overspray has kept for you. They are kept in this browser, not as files' }],
+        ['From this browser…', '', 'open', { tip: 'Liveries saved in this browser\'s storage' }],
         ['From a file…', '', 'pickLivery', { tip: 'An .overspray file: a livery exported from Overspray on this or another computer' }],
       ] }],
-      ['Save', 'Ctrl+S', 'save', { tip: 'Every change is kept in this browser by itself, under the name at the top. This saves it right now' }], 0,
+      ['Save', 'Ctrl+S', 'save', { tip: 'Save to browser storage' }], 0,
       ['Open blank template…', '', 'pickTemplate', { tip: "The car's template from Trading Paints (PSD is best): its panels and lines" }],
       ['Get a template…', '', 'getTemplate', { tip: "Where to download your car's template" }],
       ['Car setup…', '', 'carSetup', { tip: 'Which car this livery is for, or a helmet or suit' }], 0,
@@ -412,7 +412,7 @@ export function initUI(app, actions, version) {
     nm.hidden = !app.projectId;
     if (document.activeElement !== nm) nm.value = app.doc.name || '';
     const bare = !app.doc.template;
-    $('modes').innerHTML = [['map', 'Map', bare ? NEEDS : 'Map: which panel is which, their twins and where they meet. Mirrored uses it'], ['paint', 'Paint', 'Paint: shapes, text and logos'], ['parts', 'Parts', bare ? NEEDS : app.doc.target === 'car' ? 'Parts: mirrors, door handles, name plate, pit box and pitboard' : 'Parts: the small parts with a colour of their own'], ['finish', 'Spec', 'Spec map: Gloss, Matte, Chrome']].filter(([id]) => (id !== 'finish' || app.doc.target === 'car')).map(([id, name, tip]) =>
+    $('modes').innerHTML = [['map', 'Map', bare ? NEEDS : 'Which panel is which, their twins and where they meet'], ['paint', 'Paint', 'Shapes, text and logos'], ['parts', 'Parts', bare ? NEEDS : app.doc.target === 'car' ? 'Mirrors, door handles, name plate, pit box and pitboard' : 'The small parts with a colour of their own'], ['finish', 'Spec', 'Finishes: gloss, satin, matte, metallic, chrome and more']].filter(([id]) => (id !== 'finish' || app.doc.target === 'car')).map(([id, name, tip]) =>
       `<button data-mode="${id}"${tip ? ` title="${tip}"` : ''}${bare && (id === 'map' || id === 'parts') ? ' disabled' : ''} aria-pressed="${app.mode === id}">${name}</button>`).join('');
     const strip = app.workshop ? SHAPE_TOOLS : app.mode === 'map' ? MAP_TOOLS : app.mode === 'finish' ? FINISH_TOOLS : app.mode === 'parts' ? (app.board ? BOARD_TOOLS : PART_TOOLS) : TOOLS;
     const attrs = (id) => `data-tool="${id}" aria-label="${TIPS[id][0]}"${bare && PANEL_TOOLS.includes(id) ? ' aria-disabled="true"' : ''} aria-pressed="${id === (actions.groupEditing() && app.tool === 'mpick' ? 'mgroup' : app.tool)}"`;
@@ -492,7 +492,7 @@ export function initUI(app, actions, version) {
   const aimHtml = (l) => (!alongOn(l) ? `<div class="note">Drag the two dots ${l.pattern ? '' : 'on the shape '}to aim it</div>`
     : `<div class="acts"><button class="btn full" data-act="openAlong" title="Which way each panel fades, and which part of the fade it gets">Edit arrows… · ${l.along.lines.length}</button></div>`);
   // a colour: its square (which opens the pop-up), its code to type, and whatever follows it
-  const colourRow = (id, hex, attrs, label, more = '') => `<div class="crow"><input id="${id}" type="color" value="${esc(hex)}" ${attrs} aria-label="${label}"><input class="hex" data-hexfor="${id}" type="text" value="${esc(hex.toUpperCase())}" maxlength="7" spellcheck="false" autocomplete="off" aria-label="${label}: its code"${/\bdisabled\b/.test(attrs) ? ' disabled' : ''}>${more}</div>`;
+  const colourRow = (id, hex, attrs, label, more = '') => `<div class="crow"><input id="${id}" type="color" value="${esc(hex)}" ${attrs} aria-label="${label}"><input class="hex" data-hexfor="${id}" type="text" value="${esc(hex.toUpperCase())}" maxlength="7" spellcheck="false" autocomplete="off" title="Type or paste a colour code" aria-label="${label}: its code"${/\bdisabled\b/.test(attrs) ? ' disabled' : ''}>${more}</div>`;
   // A shape's paint can fade to a second colour, or to nothing.
   // `l`: the shape whose settings show (the first, when several are selected).
   // Its colours are handles on a bar; the one picked has its own row under it.
@@ -546,8 +546,8 @@ export function initUI(app, actions, version) {
   }
   function patternSliders(l) {
     const s = (k, label, title) => slider(`f-pat-${k}`, ...PATTERN_LIMITS[k], l.pattern[k], label, title);
-    return '<label class="switch" title="The gaps take the colour or finish, and the shapes are left see-through">Reverse<input id="f-pat-reverse" type="checkbox"' + (l.pattern.reverse ? ' checked' : '') + (l.locked ? ' disabled' : '') + '></label>' +
-      s('size', 'Size', 'How big the pattern is') + s('turn', 'Turn', 'Which way the pattern runs, on the largest panel. The others follow it') +
+    return '<label class="switch" title="Colours the gaps instead of the shapes">Reverse<input id="f-pat-reverse" type="checkbox"' + (l.pattern.reverse ? ' checked' : '') + (l.locked ? ' disabled' : '') + '></label>' +
+      s('size', 'Size', 'How big the pattern is') + s('turn', 'Rotate', 'Which way the pattern runs, on the largest panel. The others follow it') +
       `<div class="two">${s('dx', 'Across', 'Slides the pattern across the largest panel')}${s('dy', 'Down', 'Slides the pattern down the largest panel')}</div>`;
   }
   // its fade on the Spec tab: there is no second colour to fade to, only the finish under it
@@ -560,7 +560,7 @@ export function initUI(app, actions, version) {
   // what every kind of layer has: how strong it is, and how it is laid over what is under it
   const pct = (l) => Math.round((l.opacity ?? 1) * 100) + '%';
   const lookTail = (l) => slider('f-opacity', 0, 100, (l.opacity ?? 1) * 100, 'Opacity') +
-    field('Blend', `<select id="f-blend" title="Multiply darkens what is under it, for a texture such as worn cardboard">${opt('', 'Normal', !l.blend)}${opt('multiply', 'Multiply', l.blend === 'multiply')}</select>`);
+    field('Blend', `<select id="f-blend" title="Multiply darkens what's under it, good for textures">${opt('', 'Normal', !l.blend)}${opt('multiply', 'Multiply', l.blend === 'multiply')}</select>`);
   // Repeat: the layer copied in a line, a grid, or scattered, from where it
   // is. `l`: the layer whose settings show (the first, when several are selected).
   function repeatHtml(l) {
@@ -574,7 +574,7 @@ export function initUI(app, actions, version) {
     const ownShape = !r || l.type !== 'fill' ? '' : l.shape === 'path' && Array.isArray(l.pts)
       ? shapeSvg({ pts: l.pts.map((q) => ({ x: q.x - l.rx, y: q.y - l.ry, ...(q.c ? { c: { x: q.c.x - l.rx, y: q.c.y - l.ry } } : {}), ...(q.m ? { m: true } : {}) })), w: l.rw, h: l.rh })
       : SHAPES[l.shape] ? svg(l.shape) : shapeSvg({ shape: l.shape, w: l.rw, h: l.rh });
-    return fold('f-repfold', 'Repeat', `<label class="switch" title="Copies of this layer in a line, a grid, or scattered, starting from where it is. They follow every change to it.">Repeat<input id="f-rep-on" type="checkbox"${r ? ' checked' : ''}></label>` +
+    return fold('f-repfold', 'Repeat', `<label class="switch" title="Copies of this layer in a line, a grid or scattered">Repeat<input id="f-rep-on" type="checkbox"${r ? ' checked' : ''}></label>` +
       (!r ? '' :
         field('Way', `<select id="f-rep-way">${[['across', 'Across'], ['down', 'Down'], ['grid', 'Grid'], ['scatter', 'Scatter']].map(([v, n]) => opt(v, n, v === way)).join('')}</select>`) +
         (scatter ?
@@ -598,8 +598,8 @@ export function initUI(app, actions, version) {
           '</span></div>') +
         (!several ? '' : field('Mix', `<select id="f-rep-mix">${opt('turn', 'In turn', r.mix === 'turn')}${opt('random', 'Random', r.mix === 'random')}</select>`)) +
         slider('f-rep-rSize', 0, 100, r.rSize, 'Random size') +
-        slider('f-rep-rTurn', 0, 100, r.rTurn, 'Random turn') +
-        `<div class="acts"><button class="btn" data-act="repeatReroll" title="Roll again"${scatter || r.rSize || r.rTurn || (several && r.mix === 'random') ? '' : ' disabled'}>Re-roll</button></div>` +
+        slider('f-rep-rTurn', 0, 100, r.rTurn, 'Random rotation') +
+        `<div class="acts"><button class="btn" data-act="repeatReroll" title="Try another random mix"${scatter || r.rSize || r.rTurn || (several && r.mix === 'random') ? '' : ' disabled'}>Re-roll</button></div>` +
         `<label class="switch" title="The copies get fainter the further they are from the layer">Fade out<input id="f-rep-fadeOut" type="checkbox"${r.fadeOut ? ' checked' : ''}></label>` +
         `<label class="switch" title="The copies get smaller the further they are from the layer">Shrink<input id="f-rep-shrink" type="checkbox"${r.shrink ? ' checked' : ''}></label>`), r ? 'On' : 'Off');
   }
@@ -640,8 +640,8 @@ export function initUI(app, actions, version) {
       (used.length ? `<div class="field"><span>Colours in use</span><div class="sws">${used.map((c) => square(c, `data-col="${c}"`, c.toUpperCase(), c === cur)).join('')}</div></div>` : '') +
       (pane.saved === 'always' ? '' : `<div class="field"><span>Saved colours</span>${savedHtml(linked)}</div>`);
   }
-  const savedHtml = (linked) => (app.doc.palette.length ? `<div class="sws">${app.doc.palette.map((c) => `<button type="button" data-pal="${esc(c.id)}" class="${c.id === linked ? 'on' : ''}" style="--c:${esc(c.color)}" title="${esc(`${c.name} · ${c.color.toUpperCase()}\nWhat is set to it changes when it does. Right-click to rename, change or delete it.`)}" aria-label="${esc(c.name)}"></button>`).join('')}</div>` : '') +
-    '<div class="acts"><button class="btn" data-act="saveColour" title="Save the current colour with this livery, and set what is selected to it">Save colour</button><button class="btn" data-act="liveryColours" title="Name and change every colour in the livery, everywhere it is used (Edit › Livery colours)">Edit all</button></div>';
+  const savedHtml = (linked) => (app.doc.palette.length ? `<div class="sws">${app.doc.palette.map((c) => `<button type="button" data-pal="${esc(c.id)}" class="${c.id === linked ? 'on' : ''}" style="--c:${esc(c.color)}" title="${esc(`${c.name} · ${c.color.toUpperCase()}\nRight-click to rename, change or delete`)}" aria-label="${esc(c.name)}"></button>`).join('')}</div>` : '') +
+    '<div class="acts"><button class="btn" data-act="saveColour" title="Keep this colour with the livery">Save colour</button><button class="btn" data-act="liveryColours" title="Name or change any colour in the livery">Edit all</button></div>';
   // A card: a group of settings that opens and closes by itself. state: a word shown while it
   // is closed, such as On or Off. An empty one is left out.
   const fold = (id, title, body, state = '') => (!body ? '' : `<details class="card" id="${id}"${openFolds.has(id) ? ' open' : ''}><summary>${svg('chev')}<span>${title}</span><span class="st">${state}</span></summary><div class="bd">${body}</div></details>`);
@@ -650,9 +650,9 @@ export function initUI(app, actions, version) {
   const posBoxes = () => {
     const at = actions.selCorner();
     const box = (k, v) => `<label class="xy">${k.toUpperCase()}<input id="f-pos-${k}" class="num" type="number" step="1" value="${v}"></label>`;
-    return !at ? '' : `<div title="Where its top-left corner is on the sheet, in pixels. Type a number to move it there.">${lrow('Position', box('x', at.x) + box('y', at.y))}</div>`;
+    return !at ? '' : `<div title="Top-left corner, in pixels">${lrow('Position', box('x', at.x) + box('y', at.y))}</div>`;
   };
-  const flipBtns = () => lrow('Flip', '<button class="btn" data-act="flipH" title="Turn it over, left to right">Left/right</button><button class="btn" data-act="flipV" title="Turn it over, top to bottom">Top/bottom</button>');
+  const flipBtns = () => lrow('Flip', '<button class="btn" data-act="flipH" title="Flip it left to right">Left/right</button><button class="btn" data-act="flipV" title="Flip it top to bottom">Top/bottom</button>');
   // trimmed: how many panels it is kept to, and a way to take that off
   const panelEdge = (l) => lrow('Panel edge', trimButtons(l) + (trimCount(l) ? trimClear(l) : ''));
   // Where layers show on the car, the same in Properties and the Finish panel: what stays on or
@@ -660,9 +660,9 @@ export function initUI(app, actions, version) {
   function onCarHtml(ls, l, more = '') {
     if (app.mode === 'parts') return flipBtns(); // what is on a board stays on it
     const on = (k) => (ls.some((x) => x[k]) ? ' checked' : ''), pics = ls.filter((x) => x.type === 'text' || x.type === 'image');
-    return `<label class="switch" title="On the twin panel too, or across the centreline${app.mode === 'paint' ? ' (Ctrl+M)' : ''}">Mirrored<input id="f-mirrored" type="checkbox"${on('mirrored')}></label>` +
+    return `<label class="switch" title="Mirror to paired panel or across centreline${app.mode === 'paint' ? ' (Ctrl+M)' : ''}">Mirrored<input id="f-mirrored" type="checkbox"${on('mirrored')}></label>` +
       (pics.length ? `<label class="switch" title="Off: it reads the right way round on both sides. On: a true mirror image.">Reverse the other side<input id="f-mirrorFlip" type="checkbox"${pics.some((x) => x.mirrorFlip) ? ' checked' : ''}${pics.some((x) => x.mirrored) ? '' : ' disabled'}></label>` : '') +
-      `<label class="switch" title="Where it hangs over an edge linked in the Map tab, it carries on onto the panel that edge meets.">Continue across edges<input id="f-continues" type="checkbox"${on('continues')}></label>` +
+      `<label class="switch" title="Carries on over linked edges onto the next panel">Continue across edges<input id="f-continues" type="checkbox"${on('continues')}></label>` +
       (app.mode === 'paint' ? flipBtns() : '') + panelEdge(ls.find((x) => trimCount(x)) || l) + (more ? `<div class="acts">${more}</div>` : '');
   }
   // ---------- the Parts tab's two panels ----------
@@ -697,14 +697,14 @@ export function initUI(app, actions, version) {
     if (p.ids) {
       const now = actions.finishNow(), f = readFinish(now ? now.material : 'gloss', now && now.params), l = actions.finishLayer(), under = !now || (!!l && l.under === true), preset = !under && presetOf(f);
       return partColour(p, p.own ? paintOverHtml(p.layer) : '', `<div class="acts"><button class="btn" data-act="matchCar" title="${p.placed ? 'It shows what is painted at its spot on the car again' : 'It shows the base coat again'}"${p.own ? '' : ' disabled'}>Clear colour</button></div>`) +
-        fold('f-finish', 'Finish', finishTiles(preset) + `<div class="acts"><button class="btn full" data-under aria-pressed="${under}" title="It has the finish of the paint it shows">Same as the paint under it</button></div>` +
+        fold('f-finish', 'Finish', finishTiles(preset) + `<div class="acts"><button class="btn full" data-under aria-pressed="${under}" title="Uses the finish of the paint under it">Same as the paint under it</button></div>` +
           (under ? '' : finishSliders(f, preset)), under ? 'Same as the paint' : preset ? finishName(preset) : 'Custom') +
         shineCards(f, false, false);
     }
     const plate = isBoard(p) && onCar(p);
     const back = plate ? lrow('Shows', `<div class="seg">${[['colour', 'Colour', 'The plate is painted its colour'], ['livery', 'Livery', 'What is under the plate shows: your livery, or the pitboard'], ['clear', 'Clear', 'See-through glass on the car. Any layer over the plate still shows']]
       .map(([k, n, tip]) => `<button data-plate="${k}" title="${tip}" aria-pressed="${k === (p.hole ? 'clear' : p.clear ? 'livery' : 'colour')}">${n}</button>`).join('')}</div>`)
-      : p.points ? `<label class="switch" title="Paint no colour here, so your livery under it shows">Transparent background<input id="f-swclear" type="checkbox"${p.clear ? ' checked' : ''}></label>` : '';
+      : p.points ? `<label class="switch" title="No colour here, so the livery shows through">Transparent background<input id="f-swclear" type="checkbox"${p.clear ? ' checked' : ''}></label>` : '';
     const stray = strayExtras(app.doc.swatches).has((app.doc.swatches || []).indexOf(p));
     return partColour(p, back) + (isBoard(p) ? `<div class="note">Text, logos and shapes you add now go on ${esc(theBoard(p))}.</div>`
       : p.points ? '' : app.doc.target === 'suit' ? (/glove/i.test(p.name) ? '<div class="note">These are the driver\'s gloves. The big glove shapes on the sheet are the pit crew\'s.</div>' : '')
@@ -716,7 +716,7 @@ export function initUI(app, actions, version) {
     const none = p.ids ? !p.own : p.hole || p.clear, state = none ? (p.ids ? (p.placed ? 'Matches the car' : 'Not painted') : p.hole ? 'Clear' : 'Livery') : null;
     return fold('f-colour', isBoard(p) ? 'Background' : 'Colour', (p.ids ? '' : first) + colourPick() + (p.ids ? first : '') + last, state || colourState());
   }
-  const paintOverHtml = (l) => `<label class="switch" title="Off: it looks fitted after the car was painted, and nothing running across the panel covers it. On: what is above Parts in the Layers list goes over it. A logo put on the part itself always shows.">Livery on top<input id="f-paintover" type="checkbox"${l.paintOver ? ' checked' : ''}></label>`;
+  const paintOverHtml = (l) => `<label class="switch" title="On: designs that cross the panel go over this part. Off: the part covers them">Livery on top<input id="f-paintover" type="checkbox"${l.paintOver ? ' checked' : ''}></label>`;
   // nothing is selected: a tool that paints shows the colour it will use
   const PAINTERS = ['shape', 'pen', 'band', 'stamp', 'text', 'piece'];
   const toolCard = () => { const html = toolOpts(); return html && fold('f-tool', app.tool === 'shape' ? 'Shape to draw' : TIPS[app.tool][0], html); };
@@ -729,12 +729,12 @@ export function initUI(app, actions, version) {
       const grouped = many.some((x) => x.groupId);
       const fills = many.filter((x) => x.type === 'fill' && !x.specOnly);
       const l0 = many.find((x) => x.id === app.sel) || many[0], turn = actions.manyTurn(); // null: nothing among them can turn
-      return `<div class="acts"><button class="btn" data-act="group" title="Pick them up together from now on (Ctrl+G)"${grouped ? ' disabled' : ''}>Group</button>` +
-        `<button class="btn" data-act="ungroup" title="They stop being picked up together (Ctrl+Shift+G)"${grouped ? '' : ' disabled'}>Ungroup</button>` +
-        `<button class="btn" data-act="merge" title="Join them into one. It asks first if they differ in colour or kind. (Ctrl+E)">Merge</button>` +
-        `<button class="btn" data-act="wrap" title="One shape pulled tight round them, like a rubber band: two circles become a slot"${shapeCan().wrap ? '' : ' disabled'}>Wrap</button></div>` +
+      return `<div class="acts"><button class="btn" data-act="group" title="Select and move them together (Ctrl+G)"${grouped ? ' disabled' : ''}>Group</button>` +
+        `<button class="btn" data-act="ungroup" title="Back to separate layers (Ctrl+Shift+G)"${grouped ? '' : ' disabled'}>Ungroup</button>` +
+        `<button class="btn" data-act="merge" title="Join them into one (Ctrl+E)">Merge</button>` +
+        `<button class="btn" data-act="wrap" title="One shape stretched round them all, like a rubber band"${shapeCan().wrap ? '' : ' disabled'}>Wrap</button></div>` +
         colourCard(fills.length ? { ...(fills.find((x) => x.fillType === 'linear' || x.fillType === 'radial') || fills[0]), opacity: l0.opacity } : l0) +
-        fold('f-place', 'Place', posBoxes() + (turn === null ? '' : slider('f-turn', -180, 180, turn, 'Turn', 'They turn as one, about their middle. A group keeps its angle; a loose selection starts at 0 each time.')) +
+        fold('f-place', 'Place', posBoxes() + (turn === null ? '' : slider('f-turn', -180, 180, turn, 'Rotate', 'Rotates them together, around their middle')) +
           onCarHtml(many, l0), many.some((x) => x.mirrored) ? 'Mirrored' : '') +
         fold('f-look', 'Look', lookTail(l0), pct(l0)) +
         (app.mode === 'parts' ? '' : repeatHtml(many.find((x) => x.repeat) || many[0]));
@@ -759,34 +759,34 @@ export function initUI(app, actions, version) {
     const head = (isText ? fold('f-textc', 'Text', textHtml(l), esc(l.font || '')) : '') + colourCard(l);
     const inPieces = Array.isArray(l.pts) && l.pts.some((q) => q.m);
     const place = l.locked ? '' : posBoxes() +
-      (isPic ? slider('f-rotation', -180, 180, Math.round(l.rotation || 0), 'Turn') :
-        l.type === 'fill' ? slider('f-turn', -180, 180, ((l.turn || 0) % 360 + 540) % 360 - 180, 'Turn') : '') +
-      onCarHtml([l], l, `<button class="btn full" data-act="separate" title="Make the mirrored side a layer of its own"${l.mirrored ? '' : ' disabled'}>Separate</button>`);
+      (isPic ? slider('f-rotation', -180, 180, Math.round(l.rotation || 0), 'Rotate') :
+        l.type === 'fill' ? slider('f-turn', -180, 180, ((l.turn || 0) % 360 + 540) % 360 - 180, 'Rotate') : '') +
+      onCarHtml([l], l, `<button class="btn full" data-act="separate" title="Separate mirrored layers"${l.mirrored ? '' : ' disabled'}>Separate</button>`);
     const look = (!isText ? '' :
-      `<div class="with">${slider('f-outlineWidth', 0, 30, l.outlineWidth || 0, 'Outline')}<input id="f-outlineColor" type="color" value="${esc(hexOf(l.outlineColor || '') || '#000000')}" ${l.keepColour ? 'disabled ' : ''}aria-label="Outline colour"></div>` +
+      `<div class="with">${slider('f-outlineWidth', 0, 30, l.outlineWidth || 0, 'Outline')}<input id="f-outlineColor" type="color" value="${esc(hexOf(l.outlineColor || '') || '#000000')}" ${l.keepColour ? 'disabled ' : ''}title="Outline colour" aria-label="Outline colour"></div>` +
       slider('f-letterSpacing', -40, 40, l.letterSpacing || 0, 'Spacing') +
       slider('f-curve', -180, 180, l.curve || 0, 'Curve', 'Or pull the blue dot under it on the sheet') +
       (!lined ? '' : slider('f-lineSpacing', 60, 300, l.lineSpacing || 120, 'Line spacing') +
         field('Lines', `<select id="f-align">${[['left', 'Left'], ['center', 'Centred'], ['right', 'Right']].map(([v, n]) => opt(v, n, v === (l.align || 'center'))).join('')}</select>`)) +
-      `<label class="switch" title="Slanted letters">Italic<input id="f-italic" type="checkbox"${l.italic ? ' checked' : ''}></label>`) +
+      `<label class="switch">Italic<input id="f-italic" type="checkbox"${l.italic ? ' checked' : ''}></label>`) +
       (l.type !== 'image' ? '' : curveSlider(l)) +
       (!isPic ? '' :
-      `<div class="with">${slider('f-fx-shadow', 0, 60, fx.shadow || 0, 'Shadow')}<input id="f-fx-shadowColor" type="color" value="${esc(hexOf(fx.shadowColor || '') || '#000000')}" aria-label="Shadow colour"></div>` +
+      `<div class="with">${slider('f-fx-shadow', 0, 60, fx.shadow || 0, 'Shadow')}<input id="f-fx-shadowColor" type="color" value="${esc(hexOf(fx.shadowColor || '') || '#000000')}" title="Shadow colour" aria-label="Shadow colour"></div>` +
       `<div class="two">${slider('f-fx-shadowDX', -60, 60, fx.shadowDX ?? 8, 'Across', 'Where the shadow falls: across')}${slider('f-fx-shadowDY', -60, 60, fx.shadowDY ?? 8, 'Down', 'Where the shadow falls: down')}</div>`) +
       lookTail(l);
     // what turns it into something else
     const off = (can) => (can ? '' : ' disabled');
     const shapeHow = l.type === 'image' ? 'For a flat-colour picture such as a logo: one shape for each colour in it, with the background left out. Each shape then takes a colour like any other.'
       : isText ? 'The lettering becomes a shape, so it can fade and be reshaped. It can no longer be retyped.' : 'For a picture or text';
-    const turnInto = l.locked ? '' : `<div class="acts"><button class="btn" data-act="split" title="Undo a merge: one shape for each piece again"${off(inPieces)}>Split</button>` +
+    const turnInto = l.locked ? '' : `<div class="acts"><button class="btn" data-act="split" title="Undo a merge"${off(inPieces)}>Split</button>` +
       `<button class="btn" data-act="fillIn" title="Make it solid: its holes are filled"${off(inPieces && hasInner(l.pts))}>Fill in</button>` +
       `<button class="btn" data-act="makeShapes" title="${shapeHow}"${off(isPic && !l.keepColour)}>Make shapes</button>` +
-      `<button class="btn" data-act="ownColours" title="Take the colour off again"${off(l.type === 'image' && l.color && !l.keepColour)}>Original colours</button>` +
+      `<button class="btn" data-act="ownColours" title="Go back to its original colours"${off(l.type === 'image' && l.color && !l.keepColour)}>Original colours</button>` +
       `${partsBtn(l.type === 'image')}</div>`;
     if (app.mode === 'parts') return head + fold('f-place', 'Place', place) + fold('f-look', 'Look', look, pct(l));
     return head + fold('f-place', 'Place', place, l.mirrored ? 'Mirrored' : '') + fold('f-look', 'Look', look, pct(l)) + (l.specOnly ? '' : repeatHtml(l)) + fold('f-shape', 'Shape', turnInto);
   }
-  const partsBtn = (can = true) => `<button class="btn full" data-act="partsOff" title="For a flat-colour picture such as a flag or logo: click the parts to leave out. It stays one picture, and they can be turned on again."${can ? '' : ' disabled'}>Turn off parts…</button>`;
+  const partsBtn = (can = true) => `<button class="btn full" data-act="partsOff" title="Click parts of the picture to hide them. You can bring them back"${can ? '' : ' disabled'}>Turn off parts…</button>`;
   // what a text layer says, and in what font: in Properties, and at the top of the Finish panel for text in the shine
   let fontQ = ''; // what is typed in the font search
   const findFonts = () => {
@@ -805,7 +805,7 @@ export function initUI(app, actions, version) {
     const part = (list, label) => (!list.length ? '' : `<div class="sub">${label}</div>` + list.map(row).join(''));
     const fonts = mine.length ? part(google, 'Google fonts added') + part(uploaded, 'Uploaded fonts') + part(used, 'Used in this livery') + part(rest, 'All fonts') : rest.map(row).join('');
     const weights = actions.fontWeights(l.font);
-    const weight = weights.length < 2 ? '' : field('Weight', `<select id="f-fontWeight">${weights.map((w) => opt(w, WEIGHT_NAMES[w], w === (l.fontWeight || 400))).join('')}</select>`);
+    const weight = weights.length < 2 ? '' : field('Weight', `<select id="f-fontWeight" title="How thick the letters are">${weights.map((w) => opt(w, WEIGHT_NAMES[w], w === (l.fontWeight || 400))).join('')}</select>`);
     return field('Text', `<textarea id="f-text" rows="2" spellcheck="false" title="Enter starts a new line">${esc(l.text)}</textarea>`) +
       `<div class="field"><span>Font</span><input id="f-fontq" type="text" value="${esc(fontQ)}" placeholder="Search fonts" spellcheck="false" autocomplete="off" aria-label="Search fonts"><div class="fonts">${fonts}</div></div>` +
       '<div class="acts"><button class="btn" data-font="__google" title="Any font on Google Fonts, by its name">Google font…</button><button class="btn" data-font="__upload" title="A font file on this computer (TTF, OTF, WOFF)">Upload font…</button></div>' +
@@ -842,7 +842,7 @@ export function initUI(app, actions, version) {
       const reset = (plain && !follows) || only ? '' : `<button class="eye" data-findef="${f.kind}:${esc(key)}" title="${back}" aria-label="${back}">${svg('reset')}</button>`;
       // only what is in the shine alone: deleting a painted layer from here would take its paint too
       const del = f.kind === 'area' ? `<button class="rowx" data-del="${esc(key)}" title="Delete" aria-label="Delete ${esc(f.name)}">${svg('close')}</button>` : '';
-      return `<div class="row${on ? ' sel' : ''}" data-fin="${f.kind}:${esc(key)}" title="${full}"><span class="sw" style="${sw}"></span><span class="name">${f.kind === 'colour' ? esc(f.colour.toUpperCase()) : esc(f.name)}</span><span class="count">${what}</span>${del}${reset}</div>`;
+      return `<div class="row${on ? ' sel' : ''}" data-fin="${f.kind}:${esc(key)}"${what === full ? '' : ` title="${full}"`}><span class="sw" style="${sw}"></span><span class="name">${f.kind === 'colour' ? esc(f.colour.toUpperCase()) : esc(f.name)}</span><span class="count">${what}</span>${del}${reset}</div>`;
     };
     const all = finishList(app.doc), part = (title, fs) => (fs.length ? `<div class="sub">${title}</div>` + fs.map(row).join('') : '');
     return part('Colours', all.filter((f) => f.kind === 'colour')) + part('Layers', all.filter((f) => f.kind !== 'colour'));
@@ -888,14 +888,14 @@ export function initUI(app, actions, version) {
   // The settings of a finish, the same on the Spec tab and on a part's cards. why: what greys out
   // the ones that show in the paint, or false
   const finishTiles = (on) => `<div class="finishes">${FINISHES.map((k) => `<button data-finish="${k}" aria-pressed="${k === on}" title="${FINISH_TIPS[k]}"><span class="sq"></span>${finishName(k)}</button>`).join('')}</div>`;
-  const finishSliders = (f, preset) => slider('fn-met', 0, 255, f.met, 'Metallic') + slider('fn-rough', 0, 255, f.rough, 'Roughness') + slider('fn-clear', 0, 255, f.clear, 'Clearcoat') +
-      `<div class="acts"><button class="btn" data-act="resetFinish" title="Put the three sliders back"${preset ? ' disabled' : ''}>Reset</button></div>`;
+  const finishSliders = (f, preset) => slider('fn-met', 0, 255, f.met, 'Metallic', 'Higher looks more like metal') + slider('fn-rough', 0, 255, f.rough, 'Roughness', 'Higher is duller, lower is shinier') + slider('fn-clear', 0, 255, f.clear, 'Clearcoat', '16 is shiniest, 255 is dullest. Below 16 is off') +
+      `<div class="acts"><button class="btn" data-act="resetFinish" title="Reset to default settings"${preset ? ' disabled' : ''}>Reset</button></div>`;
   const sparkleHtml = (f, why) => `<label class="switch" title="Specks or chips that catch the light, over this finish">Sparkle<input id="fn-sparkle" type="checkbox"${f.sparkle ? ' checked' : ''}></label>` +
-      (!f.sparkle ? '' : slider('fn-amount', 1, 60, f.sparkle.amount, 'Amount') + slider('fn-size', 1, 12, f.sparkle.size, 'Size') + slider('fn-strength', 0, 100, f.sparkle.strength, 'Strength') + slider('fn-bright', 0, 100, f.sparkle.bright, 'Brightness', why || 'Each fleck also lightens the paint under it, so it shows bright even when it has nothing to mirror', 1, !!why));
+      (!f.sparkle ? '' : slider('fn-amount', 1, 60, f.sparkle.amount, 'Amount') + slider('fn-size', 1, 12, f.sparkle.size, 'Size') + slider('fn-strength', 0, 100, f.sparkle.strength, 'Strength') + slider('fn-bright', 0, 100, f.sparkle.bright, 'Brightness', why || 'Lightens the paint under each fleck, so it shows in the shade too', 1, !!why));
   const carbonHtml = (f, why) => `<label class="switch" title="A carbon weave in the shine, over whatever paint is there">Carbon<input id="fn-carbon" type="checkbox"${f.carbon ? ' checked' : ''}></label>` +
       (!f.carbon ? '' : `<div class="seg"><button data-weave="0" aria-pressed="${!f.carbon.weave}" title="Woven strands, stepping diagonally">Twill</button><button data-weave="1" aria-pressed="${!!f.carbon.weave}" title="Short chips pressed together, lying every way">Forged</button></div>` +
-        slider('fn-c-size', ...CARBON_SIZE, f.carbon.size, 'Size', 'How wide a strand is, in pixels of the sheet', 0.5) + slider('fn-c-contrast', 0, 100, f.carbon.contrast, 'Contrast', 'How differently the strands shine') + slider('fn-c-show', 0, 100, f.carbon.show, 'Show in paint', why || 'Shades the weave into the paint too, so it shows in the shade. For bare carbon: near-black paint, and a little of this', 1, !!why) +
-        (f.carbon.weave ? '' : `<label class="switch" title="On: the weave runs on from panel to panel over their linked edges. Off: each panel looks like a piece of its own.">Weave across panels<input id="fn-c-across" type="checkbox"${f.carbon.across ? ' checked' : ''}></label>`));
+        slider('fn-c-size', ...CARBON_SIZE, f.carbon.size, 'Size', 'How wide a strand is, in pixels of the sheet', 0.5) + slider('fn-c-contrast', 0, 100, f.carbon.contrast, 'Contrast', 'How differently the strands shine') + slider('fn-c-show', 0, 100, f.carbon.show, 'Show in paint', why || 'Shades the weave into the paint, so it shows in the shade. For bare carbon, use a little on near-black', 1, !!why) +
+        (f.carbon.weave ? '' : `<label class="switch" title="On: the weave continues over linked edges. Off: each panel picks a separate direction for the weave">Weave across panels<input id="fn-c-across" type="checkbox"${f.carbon.across ? ' checked' : ''}></label>`));
   const carbonName = (c) => (c.weave ? 'Forged' : 'Twill');
   // the two cards under Finish, on this tab and on Parts. The words: why one of their sliders does nothing here, or false
   const shineCards = (f, noBright, noShow) => fold('f-sparkle', 'Sparkle', sparkleHtml(f, noBright), f.sparkle ? 'On' : 'Off') + fold('f-carbon', 'Carbon', carbonHtml(f, noShow), f.carbon ? carbonName(f.carbon) : 'Off');
@@ -955,7 +955,7 @@ export function initUI(app, actions, version) {
     const row = (key, label, tag = '', weak = false) => {
       const on = o && o.key === key;
       const names = Array.isArray(label) ? `<span class="name two"><span>${esc(label[0])}</span><i>⇄</i><span>${esc(label[1])}</span></span>` : `<span class="name">${esc(label)}</span>`;
-      return `<div class="row${on ? ' sel' : ''}" data-pairrow="${esc(key)}">${names}<span class="tags${weak ? ' weak' : ''}">${tag}</span></div>`;
+      return `<div class="row${on ? ' sel' : ''}" data-pairrow="${esc(key)}">${names}<span class="tags${weak ? ' weak' : ''}"${tag ? ' title="How closely the two shapes match"' : ''}>${tag}</span></div>`;
     };
     const twins = list.filter((r) => r.mirror && list.findIndex((x) => x.id === r.mirror) > list.indexOf(r));
     const singles = list.filter((r) => r.noPair);
@@ -1041,7 +1041,7 @@ export function initUI(app, actions, version) {
       const i = m.links.indexOf(l), to = name(l.a.region === r.id ? l.b.region : l.a.region);
       return `<div class="row still" data-link="${i}"><span class="sdot" style="--c:${cols[i]}"></span><span class="name">${esc(to)}</span><button class="rowx" data-droplink="${i}" title="Remove this link, and its twin on the other side" aria-label="Remove the link to ${esc(to)}">${svg('close')}</button></div>`;
     }).join('') || '<div class="note">Linked edges carry paint from one panel to the next.</div>'}</div>` +
-      `<div class="acts"><button class="btn" data-act="linkStart" title="Link edges: click an edge, then the edge it meets">${mine.length ? 'Link another edge' : 'Link an edge'}</button></div>`;
+      `<div class="acts"><button class="btn" data-act="linkStart" title="Click an edge, then the edge it meets">${mine.length ? 'Link another edge' : 'Link an edge'}</button></div>`;
   }
   // Place a part: which of its three steps this is
   function layHtml(m, r) {
@@ -1057,18 +1057,18 @@ export function initUI(app, actions, version) {
   function panelHtml(m, r, list) {
     const pl = (m.places || []).find((x) => x.piece.region === r.id), on = pl && list.find((x) => x.id === pl.at.region); // a loose piece placed where it sits on the car
     return field('Name', `<input id="m-name" type="text" value="${esc(r.name)}">`) +
-      field('Twin', `<select id="m-pair">${opt('', 'None', !r.mirror)}${list.filter((x) => x !== r).map((x) => opt(x.id, x.name, x.id === r.mirror)).join('')}</select>`) +
-      (r.mirror ? field('Flip', `<select id="m-flip" title="How the twin lies on the sheet compared with this panel">${Object.entries(MIRROR_NAMES).map(([k, v]) => opt(k, v, k === (r.mirrorKind || 'flip'))).join('')}</select>`) : '') +
+      field('Twin', `<select id="m-pair" title="The same panel on the other side of the car">${opt('', 'None', !r.mirror)}${list.filter((x) => x !== r).map((x) => opt(x.id, x.name, x.id === r.mirror)).join('')}</select>`) +
+      (r.mirror ? field('Flip', `<select id="m-flip" title="Which way round the twin is on the sheet">${Object.entries(MIRROR_NAMES).map(([k, v]) => opt(k, v, k === (r.mirrorKind || 'flip'))).join('')}</select>`) : '') +
       (r.group ? field('Group', `<span>${esc(r.group)}</span>`) : '') +
       (!pl ? '' : removable('Placed over', on ? on.name : '', 'unplace', 'Take it off the car') + `<div class="acts"><button class="btn" data-act="snapPlace" title="${SNAP_TIP}">Snap to lines</button></div>`) +
-      (r.center ? removable('Centreline', 'Set', 'centreRemove', 'Remove the centreline') : '<div class="acts"><button class="btn" data-act="centreStart" title="Two matching corners, one each side">Set centreline</button></div>');
+      (r.center ? removable('Centreline', 'Set', 'centreRemove', 'Remove the centreline') : '<div class="acts"><button class="btn" data-act="centreStart" title="Click two matching corners, one on each side">Set centreline</button></div>');
   }
   const showMapHtml = () => '<div class="maptable"><span></span><span class="col" title="The sheet on this screen">Sheet</span><span class="col" title="The car in iRacing. C turns it all on or off">Sim</span>' +
-    [['Panel colours', 'colours', 'carColours', '1', 'Each panel in its own colour, with its name, so you can tell them apart', ''],
-      ['Linked edges', 'links', 'carLinks', '2', 'Linked edges in their colours', ' (always shown while Link edges is in use)'],
-      ['Centrelines', 'centres', 'carCentres', '3', 'Centrelines, dashed yellow', ' (always shown while Set centreline is in use)']].map(([name, k, car, key, tip, sheet]) =>
-      `<span class="name">${name}</span><label class="switch" title="${tip}, on the sheet${sheet}"><input id="m-${k}" type="checkbox" aria-label="${name} on the sheet"${app.mapShow[k] ? ' checked' : ''}></label>` +
-      `<label class="switch" title="${tip}, on the car (${key}). ${SIM_TIP}"><input id="m-${car}" type="checkbox" aria-label="${name} in the sim"${actions.carOn(car) ? ' checked' : ''}></label>`).join('') + '</div>' +
+    [['Panel colours', 'colours', 'carColours', '1'],
+      ['Linked edges', 'links', 'carLinks', '2'],
+      ['Centrelines', 'centres', 'carCentres', '3']].map(([name, k, car, key]) =>
+      `<span class="name">${name}</span><label class="switch" title="Show on the sheet"><input id="m-${k}" type="checkbox" aria-label="${name} on the sheet"${app.mapShow[k] ? ' checked' : ''}></label>` +
+      `<label class="switch" title="Show on the car in iRacing (${key}). Turns Live on"><input id="m-${car}" type="checkbox" aria-label="${name} in the sim"${actions.carOn(car) ? ' checked' : ''}></label>`).join('') + '</div>' +
     `<div id="m-carnote" class="note"${carNote() ? '' : ' hidden'}>${carNote()}</div>`;
   function pieceHtml() {
     const m = app.doc.regionMap, list = pieces(m), pair = openPair();
@@ -1708,7 +1708,7 @@ export function initUI(app, actions, version) {
     $(id).innerHTML = !actions.folders() ? '<span class="note">Needs Chrome or Edge</span>'
       : !name ? btn('pick', 'Choose…') : `<b title="${esc(name)}">${esc(name)}</b>` + more.map((m) => btn(...m)).join('') + btn('pick', 'Change…');
   };
-  const NUMBER_TIP = 'Your iRacing customer ID: in iRacing, click your name or helmet in the top right; the copy button is beside your ID. It is also in your paint file names (car_123456.tga)';
+  const NUMBER_TIP = 'In iRacing, click your name at the top right and copy your ID. It\'s also in your paint file names (car_123456.tga)';
   const numberRow = (v) => `<label title="${NUMBER_TIP}"><span>Customer number</span><input id="cs-id" type="text" inputmode="numeric" placeholder="e.g. 123456" value="${esc(v)}"></label>`;
   const PAINTS_TIP = 'Documents\\iRacing\\paints, so Save to iRacing and Live can write there';
   // the paints folder's row: each choice works straight away, from its own click. done(what linkPaints said)

@@ -104,9 +104,9 @@ export function initCarGradient(app, env) {
       (!bl ? '' :
       '<div class="cg-top"><div class="cg-bar0">' +
         bl.map((b, k) => `<span class="cg-sol${k === sel ? ' on' : ''}" data-k="${k}"><i data-end="from"></i><i data-end="to"></i></span>`).join('') +
-        bl.map((b, k) => `<button type="button" class="cg-stop" data-k="${k}" aria-pressed="${k === sel}" style="--c:${esc(b.color)}" title="Drag to move it, click it for its colour. A gap fades, touching colours meet at a sharp edge." aria-label="Colour ${k + 1}"></button>`).join('') +
+        bl.map((b, k) => `<button type="button" class="cg-stop" data-k="${k}" aria-pressed="${k === sel}" style="--c:${esc(b.color)}" title="Drag to move, click to change it. Touching colours meet at a sharp edge" aria-label="Colour ${k + 1}"></button>`).join('') +
         `</div><button type="button" class="addsq" data-cg="add" title="Add a colour, in the widest gap" aria-label="Add a colour"${bl.length >= 12 ? ' disabled' : ''}>${PLUS}</button>` +
-        `<div class="cg-own${clear ? ' clear' : ''}"><input type="color" id="cg-c" value="${esc(hex)}"${clear ? ' disabled' : ''} aria-label="Colour ${sel + 1}"><input class="hex" data-hexfor="cg-c" type="text" value="${esc(hex.toUpperCase())}" maxlength="7" spellcheck="false" autocomplete="off"${clear ? ' disabled' : ''} aria-label="Colour ${sel + 1}: its code">` +
+        `<div class="cg-own${clear ? ' clear' : ''}"><input type="color" id="cg-c" value="${esc(hex)}"${clear ? ' disabled' : ''} aria-label="Colour ${sel + 1}"><input class="hex" data-hexfor="cg-c" type="text" value="${esc(hex.toUpperCase())}" maxlength="7" spellcheck="false" autocomplete="off"${clear ? ' disabled' : ''} title="Type or paste a colour code" aria-label="Colour ${sel + 1}: its code">` +
           `<label class="switch" title="The paint under the gradient shows here">Transparent<input id="cg-clear" type="checkbox"${clear ? ' checked' : ''}></label>` +
           (bl.length > 1 ? `<button type="button" class="rowx" data-cg="drop" title="Take this colour out" aria-label="Take this colour out">${X}</button>` : '') + '</div></div>') +
       '<div class="cg-lines">' + lines().map((cl, k) => {
