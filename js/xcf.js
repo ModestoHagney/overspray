@@ -5,11 +5,17 @@
 // What is read: GIMP 2.x and later files (any version), RGB, grey or indexed,
 // at any precision (brought down to 8-bit sRGB), uncompressed, RLE or zlib
 // tiles; layer groups, visibility, opacity, offsets, layer masks, the blend
-// mode (as normal, multiply or other) and whether a layer is text. Channels,
+// mode (by Photoshop's name for it, or 'other') and whether a layer is text. Channels,
 // paths, the selection and GIMP 3's layer effects are not.
 
 const PROP = { END: 0, COLORMAP: 1, FLOATING: 5, OPACITY: 6, MODE: 7, VISIBLE: 8, APPLY_MASK: 11, OFFSETS: 15, COMPRESSION: 17, PARASITES: 21, TEXT: 26, GROUP: 29, PATH: 30, FLOAT_OPACITY: 33 };
-const NORMAL = new Set([0, 28]), MULTIPLY = new Set([3, 30]), PASS_THROUGH = 61;
+// GIMP's blend modes, by their numbers in the file: the old ones (to 22), then those of 2.10 on.
+// Its old Overlay is worked out as a soft light. Its hue, saturation and lightness modes are
+// near Photoshop's, not the same sums, and 2.10 mixes a few (Addition) in linear light.
+const MODES = {
+  0: 'normal', 3: 'multiply', 4: 'screen', 5: 'soft light', 6: 'difference', 7: 'linear dodge', 9: 'darken', 10: 'lighten', 11: 'hue', 12: 'saturation', 13: 'color', 14: 'luminosity', 16: 'color dodge', 17: 'color burn', 18: 'hard light', 19: 'soft light',
+  23: 'overlay', 24: 'hue', 25: 'saturation', 26: 'color', 27: 'luminosity', 28: 'normal', 30: 'multiply', 31: 'screen', 32: 'difference', 33: 'linear dodge', 35: 'darken', 36: 'lighten', 37: 'hue', 38: 'saturation', 39: 'color', 40: 'luminosity', 42: 'color dodge', 43: 'color burn', 44: 'hard light', 45: 'soft light', 52: 'exclusion', 56: 'luminosity', 61: 'pass through',
+};
 
 // precision (the image header's, version 4 on) → bytes per component, kind, linear light
 function precisionOf(v, p) {
@@ -65,7 +71,7 @@ async function inflate(src, n) {
 }
 
 // → { width, height, children }: nodes { name, hidden, opacity (0..1),
-//   blendMode ('normal' | 'multiply' | 'pass through' | 'other'), left, top,
+//   blendMode (as in MODES, or 'other'), left, top,
 //   text, children (a group, bottom first) | image: { w, h, rgba } (trimmed
 //   to what is not see-through; none when nothing is), mask: { left, top, w,
 //   h, data (grey bytes), disabled } }.
@@ -144,7 +150,7 @@ export async function readXcf(buf, { keep = () => true } = {}) {
       node: {
         name, hidden: get(PROP.VISIBLE, (q) => dv.getUint32(q)) === 0,
         opacity: get(PROP.FLOAT_OPACITY, (q) => dv.getFloat32(q)) ?? (get(PROP.OPACITY, (q) => dv.getUint32(q)) ?? 255) / 255,
-        blendMode: mode === PASS_THROUGH ? 'pass through' : NORMAL.has(mode) ? 'normal' : MULTIPLY.has(mode) ? 'multiply' : 'other',
+        blendMode: MODES[mode] || 'other',
         left, top, text: !!pr[PROP.TEXT] || isText(pr[PROP.PARASITES]), ...(pr[PROP.GROUP] ? { children: [] } : {}),
       },
       path, w, h, type, hier, maskAt, applyMask: get(PROP.APPLY_MASK, (q) => dv.getUint32(q)) !== 0,

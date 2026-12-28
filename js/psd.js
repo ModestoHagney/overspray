@@ -7,6 +7,7 @@ import { SIZE } from './engine.js';
 import { detectPieces } from './regions.js';
 import { alphaComponents } from './zones.js';
 import { readXcf } from './xcf.js';
+import { blendFrom } from './blend.js';
 
 let reader = null; // a promise of the PSD reader, once it has been asked for
 function psdReader() {
@@ -351,8 +352,8 @@ function layersOf(psd) {
       if (l.effects && !l.effects.disabled) lost.fx++;
       if (l.text) lost.text++;
       if (!shown) lost.hidden++;
-      const blend = l.blendMode === 'multiply' ? 'multiply' : null;
-      if (!blend && l.blendMode && l.blendMode !== 'normal') lost.blend++;
+      const blend = blendFrom(l.blendMode);
+      if (blend === undefined) lost.blend++;
       const x = ((l.left || 0) + c.width / 2) * kx, y = ((l.top || 0) + c.height / 2) * ky;
       let scale = kx, scaleY = ky === kx ? null : ky;
       if (kx < 1 || ky < 1) { // a bigger PSD's layers brought down to the sheet, as pictures are
@@ -362,7 +363,7 @@ function layersOf(psd) {
         g.drawImage(c, 0, 0, s.width, s.height);
         c = s; scale = 1; scaleY = null;
       }
-      layers.push({ name: name || 'Layer', canvas: c, x, y, scale, scaleY, opacity: opacity * (l.opacity ?? 1), blend, group, visible: shown });
+      layers.push({ name: name || 'Layer', canvas: c, x, y, scale, scaleY, opacity: opacity * (l.opacity ?? 1), blend: blend || null, group, visible: shown });
     }
   };
   walk(psd.children, null, 1, false);

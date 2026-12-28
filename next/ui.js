@@ -7,6 +7,7 @@ import { SHAPES, PLAIN_SHAPES, roundedOf, plainOf, hollowOf, hollowed, softened,
 import { PATTERNS, PATTERN_LIMITS, patternKind, patternPicture } from '../js/patterns.js';
 import { PARTS, isBoard, onCar, theBoard, boardOf } from '../js/pieces.js';
 import { CARBON_SIZE, TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops, strayExtras, mostBend, isTape } from '../js/engine.js';
+import { BLENDS, keepsFinish } from '../js/blend.js';
 import { FINISHES, finishName, finishLabel, finishList, layerColour, isArea, readFinish, presetOf } from '../js/finish.js';
 import { MIRROR_NAMES, mapUntouched, hasOtherSide, groupNames, inGroup, panelLabel } from '../js/regions.js';
 import { mapSource } from './maplib.js';
@@ -564,7 +565,7 @@ export function initUI(app, actions, version) {
   // what every kind of layer has: how strong it is, and how it is laid over what is under it
   const pct = (l) => Math.round((l.opacity ?? 1) * 100) + '%';
   const lookTail = (l) => slider('f-opacity', 0, 100, (l.opacity ?? 1) * 100, 'Opacity') +
-    field('Blend', `<select id="f-blend" title="Multiply darkens what's under it, good for textures">${opt('', 'Normal', !l.blend)}${opt('multiply', 'Multiply', l.blend === 'multiply')}</select>`) + clipHtml();
+    field('Blend', `<select id="f-blend" title="How it mixes with the paint under it. Multiply darkens, Screen lightens, Overlay does both">${opt('', 'Normal', !l.blend)}${BLENDS.map((set) => '<hr>' + set.map(([v, n]) => opt(v, n, l.blend === v)).join('')).join('')}</select>`) + clipHtml();
   const clipHtml = () => {
     const on = actions.selectedLayers().map(actions.clipOf).find(Boolean), to = on || actions.clipBelow();
     return !to ? '' : `<label class="switch" title="${on ? 'Clipped to' : 'Shows only where this layer is painted:'} ${esc(to.name)} (Ctrl+Alt+G)">Clip to layer below<input id="f-clip" type="checkbox"${on ? ' checked' : ''}></label>`;
@@ -850,7 +851,7 @@ export function initUI(app, actions, version) {
       // already the default: nothing to put back (a layer set to plain gloss still has its own, in the way of its colour's)
       const plain = f.material === 'gloss' && !f.params;
       const follows = f.kind === 'layer' && !layer.car; // it goes back to its colour's finish, not to plain gloss
-      const back = follows ? 'Remove this finish. It follows its colour again' : 'Back to Gloss, the default';
+      const back = follows ? `Remove this finish. It ${layer.blend ? 'keeps the finish under it' : 'follows its colour'} again` : 'Back to Gloss, the default';
       const reset = (plain && !follows) || only ? '' : `<button class="eye" data-findef="${f.kind}:${esc(key)}" title="${back}" aria-label="${back}">${svg('reset')}</button>`;
       // only what is in the shine alone: deleting a painted layer from here would take its paint too
       const del = f.kind === 'area' ? `<button class="rowx" data-del="${esc(key)}" title="Delete" aria-label="Delete ${esc(f.name)}">${svg('close')}</button>` : '';
@@ -870,10 +871,12 @@ export function initUI(app, actions, version) {
     if (layer && layer.car) return carStops(layer.car.blocks);
     return (t.kind === 'layer' && layer && layerColour(layer)) || '#9aa0ab';
   }
+  // it leaves the finish under it as it is: only a texture over that, or a blended layer with no finish of its own
+  const sameAsPaint = (l) => !!l && (l.under === true || keepsFinish(l));
   // the finish's name, kept right while a slider moves
   function sayFinish() {
     const name = $('f-label'), now = name && actions.finishNow();
-    if (now) name.textContent = finishLabel(now.material, now.params, (actions.finishLayer() || {}).under === true);
+    if (now) name.textContent = finishLabel(now.material, now.params, sameAsPaint(actions.finishLayer()));
   }
   // each finish on its button, as the middle of a ball in the target's colour. Drawn one a
   // frame, and kept: the panel is built again on every change
@@ -918,7 +921,7 @@ export function initUI(app, actions, version) {
     const now = actions.finishNow() || { material: 'gloss', params: null };
     const f = readFinish(now.material, now.params), preset = presetOf(f);
     const many = app.fmore.length + 1;
-    const under = many === 1 && t.kind === 'area' && !!layer && layer.under === true; // only a texture, over the finish that is there
+    const blended = many === 1 && t.kind === 'layer' && !!layer && !!layer.blend && !layer.car, under = many === 1 && sameAsPaint(layer);
     const areas = [t, ...app.fmore].every((x) => x.kind === 'area'), held = actions.selectedLayers();
     // an area is not in the paint, so what shows there does nothing for it. Brightness is the
     // whole livery's, so it stays while something painted has Sparkle too
@@ -928,7 +931,7 @@ export function initUI(app, actions, version) {
     const lone = many === 1 && t.kind === 'area' && layer && app.sel === layer.id, words = lone && layer.type === 'text';
     const label = many > 1 ? `${many} picked` : t.kind === 'colour' ? `<i class="sdot" style="--c:${esc(t.colour)}"></i>Everything this colour` : t.kind === 'area' ? esc(layer ? layer.name : 'Area') : `Just ${esc(layer ? layer.name : 'this layer')}`;
     // a shape or text can be finished with its whole colour, or by itself
-    const canScope = many === 1 && ((t.kind === 'colour' && t.layerId) || (t.kind === 'layer' && layer && !layer.car && layerColour(layer)));
+    const canScope = many === 1 && ((t.kind === 'colour' && t.layerId) || (t.kind === 'layer' && layer && !layer.car && !blended && layerColour(layer)));
     const scope = !canScope ? '' : `<div class="seg"><button data-scope="colour" aria-pressed="${t.kind === 'colour'}" title="Everything painted this colour gets the finish">All this colour</button><button data-scope="layer" aria-pressed="${t.kind === 'layer'}" title="Only this layer, whatever its colour">Just this layer</button></div>`;
     // the finish of anything else in the livery, taken over whole: no numbers to match by eye
     const others = finishList(d).filter((o) => !(o.kind === t.kind && (o.kind === 'colour' ? o.colour === t.colour : o.id === t.id)));
@@ -939,7 +942,7 @@ export function initUI(app, actions, version) {
       (!pattern ? '' : fold('f-patc', 'Pattern', choosePanels(pattern) + patternKinds(pattern) + shineFade(pattern) + patternSliders(pattern), esc(patternKind(pattern.pattern.id).name))) +
       fold('f-finish', 'Finish', `<div class="ftarget"><span id="f-target">${label}</span><b id="f-label"></b></div>` + scope +
       finishTiles(!under && preset) +
-      (onPart ? `<div class="acts"><button class="btn full" data-under aria-pressed="${under}" title="The finish that is under it stays. Only the carbon or sparkle below is added">Same as the paint</button></div>` : '') +
+      (onPart || blended ? `<div class="acts"><button class="btn full" data-under aria-pressed="${under}" title="The finish that is under it stays${blended ? '' : '. Only the carbon or sparkle below is added'}">Same as the paint</button></div>` : '') +
       same +
       (under ? '' : finishSliders(f, preset)), under ? 'Same as the paint' : preset ? finishName(preset) : 'Custom') + shineCards(f, noBright && NOT_PAINT, areas && !onPart && NOT_PAINT) +
       // where it shows on the car, at the bottom so the finishes stay put

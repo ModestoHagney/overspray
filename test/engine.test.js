@@ -28,11 +28,11 @@ test('saving text keeps its bend (0 when it has none) and its shadow (null when 
   assert.deepEqual([bent.font, bent.fontSize, bent.italic, bent.letterSpacing, bent.outlineWidth], ['Impact', 120, true, 3, 2]);
 });
 
-test('a layer keeps a Multiply blend through save and load; anything else is Normal', async () => {
+test('a layer keeps its blend through save and load; one there is no such thing as is Normal', async () => {
   const doc = createDoc();
-  doc.layers.push({ ...createFillLayer('#123456'), id: 'A', blend: 'multiply' }, { ...createFillLayer('#123456'), id: 'B', blend: 'screen' });
+  doc.layers.push({ ...createFillLayer('#123456'), id: 'A', blend: 'multiply' }, { ...createFillLayer('#123456'), id: 'B', blend: 'soft-light' }, { ...createFillLayer('#123456'), id: 'C', blend: 'source-out' });
   const back = await saveAndLoad(doc);
-  assert.deepEqual(back.layers.map(l => l.blend), ['multiply', null]);
+  assert.deepEqual(back.layers.map(l => l.blend), ['multiply', 'soft-light', null]);
 });
 
 test('a repeat keeps its settings through save and load, cleaned; an old pattern loads as the plain shape', async () => {
