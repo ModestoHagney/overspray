@@ -8,7 +8,7 @@ import { detectPieces } from './regions.js';
 import { alphaComponents } from './zones.js';
 import { readXcf } from './xcf.js';
 import { blendFrom } from './blend.js';
-import { mendPsd, effectsOn, overlaid, glowPicture } from './psdfx.js';
+import { mendPsd, effectsOn, overlaid, glowPicture, stroked } from './psdfx.js';
 
 let reader = null; // a promise of the PSD reader, once it has been asked for
 function psdReader() {
@@ -349,9 +349,10 @@ function layersOf(psd, patterns = new Map()) {
   const shownIn = (ls) => ls.some(c => !c.hidden && (c.children ? shownIn(c.children) : true));
   const showing = (ls) => ls.flatMap(c => c.hidden ? [] : c.children ? showing(c.children) : c.canvas ? [c] : []);
   const specs = [], pits = [], page = { w: psd.width, h: psd.height };
+  const light = Number.isFinite(psd.imageResources?.globalAngle) ? psd.imageResources.globalAngle | 0 : null; // (the reader has a minus angle as a huge number)
   const effects = (l, shown) => {
-    const fx = effectsOn(l.effects, patterns, blendFrom);
-    if (shown) for (const n of fx.left) tell(l, `${n} left out`);
+    const fx = effectsOn(l.effects, patterns, blendFrom, light);
+    if (shown) { for (const n of fx.left) tell(l, `${n} left out`); for (const n of fx.near) tell(l, `${n} drawn without its Contour`); }
     return fx;
   };
   // a picture at left, top in the file, as a layer; at: where in the list
@@ -369,20 +370,30 @@ function layersOf(psd, patterns = new Map()) {
     layers.splice(at, 0, made);
     return made;
   };
-  // the glow of `parts`, as a picture of its own under them
-  const addGlow = (glow, parts, name, group, opacity, visible, at) => {
-    const p = glowPicture(parts, glow, page);
-    if (p) add(p.canvas, p.x, p.y, { name: `${name} glow`, opacity: opacity * glow.opacity, blend: glow.blend, group, visible, glow: true }, at);
+  // the shadows and the glow of `parts`, each a picture of its own under them. at: where in the list
+  const addUnder = (fx, parts, name, group, opacity, visible, at = layers.length) => {
+    for (const s of [...fx.shadows, fx.glow]) {
+      const p = s && glowPicture(parts, s, page);
+      if (p) add(p.canvas, p.x, p.y, { name: `${name} ${s === fx.glow ? 'glow' : 'shadow'}`, opacity: opacity * s.opacity, blend: s.blend, group, visible, under: true }, at++);
+    }
   };
+  // strokes that cannot be part of the picture they go round, each a picture of its own over it. → them, as `walk` gives its parts
+  const addStrokes = (strokes, c, x, y, from, over, name, group, opacity, visible) => strokes.map((s) => {
+    const p = stroked(c, { x, y }, [s], page, from, true);
+    for (const o of over) p.canvas = overlaid(p.canvas, p, o.overlays, o.box, page, o.from);
+    add(p.canvas, p.x, p.y, { name: `${name} stroke`, opacity, blend: s.blend, group, visible });
+    return { canvas: p.canvas, x: p.x, y: p.y, opacity: 1 };
+  });
   // over: the overlays of the groups it is in, inner first: { overlays, box, from }.
-  // → what was brought in that shows, for the glow of a group: [{ canvas, x, y, opacity }]
+  // → what was brought in that shows, for the glow, shadow or stroke of a group: [{ canvas, x, y, opacity }]
   const walk = (children, group, opacity, off, over = []) => {
     const parts = [];
     let base = null; // what a clipping layer clips to: { canvas, left, top, hidden, over (its overlays, which cover what is clipped to it too), made (the layer it became; none for a group) }, or 'off' when it was left out
-    for (const l of children || []) {
+    let later = null; // strokes to go over a layer and all that is clipped to it
+    for (const [i, l] of (children || []).entries()) {
       const name = l.name || '';
       const hidden = off || !!l.hidden;
-      if (!l.clipping) base = 'off';
+      if (!l.clipping) { if (later) later(); later = null; base = 'off'; }
       if (l.clipping && base === 'off') continue;
       if (PATTERN_RE.test(name)) { if (!hidden && shownIn([l])) lost.patterns = true; continue; }
       if (l.children && SPEC_RE.test(name)) { specs.push(...showing(l.children)); continue; } // ponytail: masks and blends in it are not applied
@@ -402,7 +413,9 @@ function layersOf(psd, patterns = new Map()) {
         if (all) for (const p of inside) all.getContext('2d').drawImage(p.canvas, p.x, p.y);
         base = { canvas: all, left: 0, top: 0, hidden: !all };
         // (in the group with its layers, so it moves with them; not when there are groups inside it, as a group here holds only layers)
-        if (fx.glow) addGlow(fx.glow, inside, name, l.children.some(x => x.children) ? null : own, opacity * (l.opacity ?? 1), !hidden, at);
+        const strong = opacity * (l.opacity ?? 1), into = l.children.some(x => x.children) ? null : own;
+        addUnder(fx, inside, name, into, strong, !hidden, at);
+        if (all && fx.strokes.length) inside.push(...addStrokes(fx.strokes, all, 0, 0, startOf(l), over, name, into, strong, !hidden));
         for (const p of inside) parts.push({ ...p, opacity: p.opacity * (l.opacity ?? 1) });
         continue;
       }
@@ -414,27 +427,38 @@ function layersOf(psd, patterns = new Map()) {
       if (!l.canvas || leftOut(name, hidden, false)) continue;
       let c = l.canvas;
       if (l.mask && !l.mask.disabled && l.mask.canvas) c = masked(c, l, l.mask);
-      const left = l.left || 0, top = l.top || 0, fx = effects(l, !hidden), cutTo = l.clipping ? base : null, box = { x: left, y: top, w: c.width, h: c.height };
+      let left = l.left || 0, top = l.top || 0;
+      const fx = effects(l, !hidden), cutTo = l.clipping ? base : null, box = { x: left, y: top, w: c.width, h: c.height };
       c = overlaid(c, { x: left, y: top }, fx.overlays, box, page, startOf(l));
       if (cutTo && cutTo.over) c = overlaid(c, { x: left, y: top }, cutTo.over.overlays, cutTo.over.box, page, cutTo.over.from);
       if (!cutTo) base = { canvas: c, left, top, hidden, over: fx.overlays.length && !l.blendInteriorElements ? { overlays: fx.overlays, box, from: startOf(l) } : null };
+      const mode = blendFrom(l.blendMode), bare = c, spot = { x: left, y: top };
+      // a stroke is part of the layer's picture, but not where it has a blend of its own to keep, or where layers are clipped to this one: they are cut to its shape alone
+      const apart = fx.strokes.length && (fx.strokes.some(s => s.blend) || mode || (!cutTo && children[i + 1]?.clipping));
+      if (fx.strokes.length && !apart) { const p = stroked(c, spot, fx.strokes, page, startOf(l)); c = p.canvas; left = p.x; top = p.y; }
       for (const o of over) c = overlaid(c, { x: left, y: top }, o.overlays, o.box, page, o.from);
       const live = cutTo && cutTo.made, shown = !hidden && !(cutTo && cutTo.hidden); // clipped to a hidden layer: hidden with it
-      const seen = cutTo && cutTo.canvas ? clipped(c, l, cutTo) : c;
+      const seen = cutTo && cutTo.canvas ? clipped(c, { left, top }, cutTo) : c;
       if (cutTo && !live) c = seen;
       if (l.text) lost.text++;
       if (!shown) lost.hidden++;
-      const blend = blendFrom(l.blendMode);
+      const blend = mode;
       if (blend === undefined && shown) tell(l, l.blendMode === 'other' ? 'its blend mode came in as Normal' : `${titled(l.blendMode)} came in as Normal`);
       const strength = l.opacity ?? 1;
       if (shown && (l.fillOpacity ?? 1) < 1) tell(l, `Fill of ${Math.round(l.fillOpacity * 100)}% came in as 100%`);
-      if (fx.glow && cutTo) { if (shown) tell(l, 'Outer Glow left out'); } // it would show only inside what the layer is clipped to
-      else if (fx.glow) addGlow(fx.glow, [{ canvas: c, x: left, y: top }], name || 'Layer', group, opacity * strength, shown);
+      if (!cutTo) addUnder(fx, [{ canvas: bare, ...spot }], name || 'Layer', group, opacity * strength, shown);
+      else if (shown) { // these would show only inside what the layer is clipped to
+        if (fx.glow) tell(l, 'Outer Glow left out');
+        if (fx.shadows.length) tell(l, 'Drop Shadow left out');
+        if (apart) tell(l, 'Stroke left out');
+      }
       // (clipped, it fades with the layer it is clipped to, so its group's fade is not put on twice)
       const made = add(c, left, top, { name: name || 'Layer', opacity: live ? strength : opacity * strength, blend: blend || null, group, visible: live ? !hidden : shown, ...(live ? { clip: live, seen } : {}) });
       if (!cutTo) base.made = made;
       if (shown) parts.push({ canvas: seen, x: left, y: top, opacity: strength });
+      if (apart && !cutTo) later = () => { const got = addStrokes(fx.strokes, bare, spot.x, spot.y, startOf(l), over, name || 'Layer', group, opacity * strength, shown); if (shown) parts.push(...got.map(p => ({ ...p, opacity: strength }))); };
     }
+    if (later) later();
     return parts;
   };
   walk(psd.children, null, 1, false);
