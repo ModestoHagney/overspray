@@ -736,7 +736,8 @@ export function initUI(app, actions, version) {
         `<button class="btn" data-act="merge" title="Join them into one (Ctrl+E)">Merge</button>` +
         `<button class="btn" data-act="wrap" title="One shape stretched round them all, like a rubber band"${shapeCan().wrap ? '' : ' disabled'}>Wrap</button></div>` +
         colourCard(fills.length ? { ...(fills.find((x) => x.fillType === 'linear' || x.fillType === 'radial') || fills[0]), opacity: l0.opacity } : l0) +
-        fold('f-place', 'Place', posBoxes() + (turn === null ? '' : slider('f-turn', -180, 180, turn, 'Rotate', 'Rotates them together, around their middle')) +
+        fold('f-place', 'Place', posBoxes() + (turn === null ? '' : slider('f-turn', -180, 180, turn, 'Rotate', app.inPlace ? 'Rotates each around its own middle' : 'Rotates them together, around their middle') +
+            `<label class="switch" title="On: each layer rotates around its own middle. Off: they rotate together.">In place<input id="f-inplace" type="checkbox"${app.inPlace ? ' checked' : ''}></label>`) +
           onCarHtml(many, l0), many.some((x) => x.mirrored) ? 'Mirrored' : '') +
         fold('f-look', 'Look', lookTail(l0), pct(l0)) +
         (app.mode === 'parts' ? '' : repeatHtml(many.find((x) => x.repeat) || many[0]));
@@ -1517,6 +1518,7 @@ export function initUI(app, actions, version) {
     if (id === 'fn-sparkle') return actions.tweakFinish('sparkle', e.target.checked);
     if (id === 'fn-same') { if (e.target.value) actions.copyFinish(e.target.value); return; }
     if (/^fn-/.test(id)) return refresh(); // a slider let go: Reset comes or goes, the list's name updates
+    if (id === 'f-inplace') return actions.setInPlace(e.target.checked);
     if (id === 'f-mirrored') return actions.mirror();
     if (id === 'f-continues') return actions.continues();
     if (id === 'f-swclear') return actions.clearBackground(e.target.checked);
