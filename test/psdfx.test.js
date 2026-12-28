@@ -1,0 +1,103 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { mendPsd, effectsOn, rampOf, runOf, glowOf, rgbOf } from '../js/psdfx.js';
+import { blendFrom } from '../js/blend.js';
+
+createRequire(import.meta.url)('../js/vendor/ag-psd.min.js'); // it leaves itself on globalThis
+const { agPsd } = globalThis;
+const imageData = (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) });
+agPsd.initializeCanvas((width, height) => ({ width, height, getContext: () => ({ createImageData: imageData }) }), imageData);
+
+const near = (a, b, by = 1.5) => assert.ok(Math.abs(a - b) <= by, `${a} is not near ${b}`);
+const px = (value) => ({ units: 'Pixels', value });
+const black = { r: 0, g: 0, b: 0 }, white = { r: 255, g: 255, b: 255 };
+const gradient = { type: 'solid', name: 'g', smoothness: 1, colorStops: [{ color: white, location: 0, midpoint: 0.5 }, { color: black, location: 1, midpoint: 0.5 }], opacityStops: [{ opacity: 1, location: 0, midpoint: 0.5 }, { opacity: 1, location: 1, midpoint: 0.5 }] };
+
+// a PSD's bytes, with every `from` in them made `to`
+function swap(buf, from, to) {
+  const b = Buffer.from(buf);
+  let n = 0;
+  for (let i = -1; (i = b.indexOf(from, i + 1, 'latin1')) !== -1; n++) b.write(to, i, 'latin1');
+  assert.ok(n, `no ${from} in the file`);
+  return b;
+}
+const bytes = (b) => b.buffer.slice(b.byteOffset, b.byteOffset + b.length);
+const read = (buf) => agPsd.readPsd(buf, { useImageData: true }).children[0];
+
+test('a group\'s effects, and those of a layer with a Smooth gradient, are read', () => {
+  const file = agPsd.writePsd({ width: 8, height: 8, children: [{ name: 'a', imageData: imageData(8, 8), effects: { gradientOverlay: [{ enabled: true, blendMode: 'normal', opacity: 1, gradient, angle: 0, type: 'linear', reverse: false, align: true, scale: 1, offset: { x: 0, y: 0 }, interpolationMethod: 'perceptual' }] } }] });
+  const full = (l) => !!(l.effects && l.effects.gradientOverlay);
+  assert.ok(full(read(file)));
+  const group = bytes(swap(file, '8BIMlfx2', '8BIMlfxs')); // how Photoshop keeps a group's
+  assert.ok(!full(read(group.slice(0))), 'the reader passes over it by itself');
+  mendPsd(group);
+  assert.ok(full(read(group)));
+  const smooth = bytes(swap(file, 'gradientInterpolationMethodType\0\0\0\0Perc', 'gradientInterpolationMethodType\0\0\0\0Smoo'));
+  assert.ok(!full(read(smooth.slice(0))));
+  mendPsd(smooth);
+  assert.ok(full(read(smooth)));
+});
+
+test('patterns are read out of the file, plain or packed', () => {
+  const u32 = (...n) => { const b = Buffer.alloc(n.length * 4); n.forEach((v, i) => b.writeUInt32BE(v >>> 0, i * 4)); return b; };
+  const one = (id, packed) => { // 3 × 2: red across the top, green under it
+    const planes = [[9, 9, 9, 0, 0, 0], [0, 0, 0, 8, 8, 8], [7, 7, 7, 7, 7, 7]].map(p => (packed ? Buffer.from([0, 2, 0, 2, 254, p[0], 254, p[3]]) : Buffer.from(p)))
+      .map(p => Buffer.concat([u32(1, 23 + p.length, 8, 0, 0, 2, 3), Buffer.from([0, 8, packed ? 1 : 0]), p]));
+    const list = Buffer.concat([u32(0, 0, 2, 3, 3), ...planes, u32(0, 0)]);
+    const body = Buffer.concat([u32(1, 3), Buffer.from([0, 3, 0, 2]), u32(2), Buffer.from([0, 80, 0, 0]), Buffer.from([id.length]), Buffer.from(id), u32(3, list.length), list]);
+    return Buffer.concat([u32(body.length), body, Buffer.alloc((4 - body.length % 4) % 4)]);
+  };
+  const patt = Buffer.concat([one('plain', false), one('packed', true)]);
+  const file = Buffer.from(agPsd.writePsd({ width: 8, height: 8, children: [{ name: 'a', imageData: imageData(8, 8) }] }));
+  // put in at the end of the layers' part of the file, which is told its new length
+  let o = 26; o += 4 + file.readUInt32BE(o); o += 4 + file.readUInt32BE(o);
+  const end = o + 4 + file.readUInt32BE(o), block = Buffer.concat([Buffer.from('8BIMPatt'), u32(patt.length), patt]);
+  const whole = Buffer.concat([file.subarray(0, end), block, file.subarray(end)]);
+  whole.writeUInt32BE(end - o - 4 + block.length, o);
+  const got = mendPsd(bytes(whole));
+  assert.deepEqual([...got.keys()], ['plain', 'packed']);
+  for (const p of got.values()) assert.deepEqual([p.w, p.h, [...p.rgba.slice(0, 4)], [...p.rgba.slice(20, 24)]], [3, 2, [9, 0, 7, 255], [0, 8, 7, 255]]);
+});
+
+test('a file that is not laid out as expected is left to the reader', () => {
+  assert.equal(mendPsd(new ArrayBuffer(4)).size, 0);
+  assert.equal(mendPsd(bytes(Buffer.from('8BPS\x00\x01' + 'x'.repeat(60), 'latin1'))).size, 0);
+});
+
+test('only effects that are on are used, and what cannot be drawn is named', () => {
+  const fx = { solidFill: [{ enabled: true, blendMode: 'normal', opacity: 0.5, color: white }], gradientOverlay: [{ enabled: false, gradient }], stroke: [{ enabled: true }], dropShadow: [{ enabled: false }], patternOverlay: { enabled: true, blendMode: 'normal', pattern: { id: 'gone' } }, outerGlow: { enabled: true, blendMode: 'normal', color: black, opacity: 1, size: px(18), choke: px(17), range: 0.5 } };
+  const got = effectsOn(fx, new Map(), blendFrom);
+  assert.deepEqual(got.overlays.map(o => [o.kind, o.opacity]), [['colour', 0.5]]);
+  assert.deepEqual(got.left, ['Stroke', 'Pattern Overlay']);
+  assert.deepEqual([got.glow.size, got.glow.spread], [18, 0.17]);
+  assert.deepEqual(effectsOn({ ...fx, disabled: true }, new Map(), blendFrom), { overlays: [], glow: null, left: [] });
+});
+
+test('a gradient mixes as Photoshop\'s does, from where Photoshop starts it', () => {
+  // white to black, Perceptual, at 150% and moved 19% right: greys read off a livery's own flattened picture
+  const ramp = rampOf(gradient, false, 'perceptual'), run = runOf({ angle: 0, scale: 1.5, offset: { x: 0.1924, y: 0 } }, { x: 0, y: 610, w: 2048, h: 1438 });
+  for (const [x, grey] of [[368, 218], [641, 190], [1001, 148], [1522, 87], [1882, 49]]) {
+    const t = (x + 0.5 - (run.x - run.dx)) / (2 * run.dx), i = ramp.findIndex(s => s.at >= t), p = ramp[i - 1], q = ramp[i];
+    near(p.c[0] + (q.c[0] - p.c[0]) * (t - p.at) / (q.at - p.at), grey, 3);
+  }
+  assert.ok(runOf({ angle: 90, scale: 1, offset: { x: 0, y: 0 } }, { x: 0, y: 0, w: 10, h: 10 }).dy < 0, '90° runs up the sheet');
+  near(rampOf(gradient, true, 'perceptual')[0].c[0], 0);
+  assert.equal(rampOf({ type: 'noise' }), null);
+});
+
+test('a glow is solid to its spread, and gone at its size', () => {
+  const w = 120, h = 90, a = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < 60; x++) a[y * w + x] = 1;
+  glowOf(a, w, h, { size: 18, spread: 0.17, range: 0.5 });
+  const at = (d) => a[45 * w + 59 + d]; // d pixels out from a straight edge, as measured on that same livery (its 91% opacity taken off)
+  for (const [d, want] of [[2, 1], [5, 0.8], [7, 0.58], [10, 0.32], [13, 0.13], [16, 0.02], [19, 0]]) near(at(d), want, 0.04);
+});
+
+test('colours in the ways a PSD gives them', () => {
+  assert.deepEqual(rgbOf({ r: 1, g: 2, b: 3 }), [1, 2, 3]);
+  assert.deepEqual(rgbOf({ h: 0, s: 100, b: 100 }).map(Math.round), [255, 0, 0]);
+  assert.deepEqual(rgbOf({ c: 0, m: 0, y: 0, k: 0 }), [255, 255, 255]);
+  near(rgbOf({ k: 50 })[0], 128);
+  assert.equal(rgbOf(null), null);
+});

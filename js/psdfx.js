@@ -1,0 +1,298 @@
+// Photoshop's layer effects ("Blending Options"), drawn as Photoshop draws them
+// into the pictures an imported PSD comes in as: Colour, Gradient and Pattern
+// Overlay, and Outer Glow, on a layer or on a whole group. How each is worked
+// out was measured on a livery's own flattened picture: within a step or two of 255.
+// The first half has no canvas in it.
+
+// ---------- the file itself ----------
+// Two things the PSD reader (ag-psd) trips on are put right in the file's bytes
+// before it reads them: a group's effects are in a block it does not know (lfxs,
+// the same inside as a layer's lfx2), and a gradient set to the newer "Smooth"
+// makes it drop all of that layer's effects. It also skips the patterns, so they
+// are read here. → Map: pattern id → { w, h, rgba }
+// ponytail: .psb files (over 30,000 px) are laid out differently and are left as they are
+export function mendPsd(buf) {
+  const b = new Uint8Array(buf), v = new DataView(buf), patterns = new Map();
+  const key = (o) => String.fromCharCode(b[o], b[o + 1], b[o + 2], b[o + 3]);
+  const put = (o, s) => { for (let i = 0; i < 4; i++) b[o + i] = s.charCodeAt(i); };
+  try {
+    if (key(0) !== '8BPS' || v.getUint16(4) !== 1) return patterns;
+    let o = 26;
+    o += 4 + v.getUint32(o); // colour table
+    o += 4 + v.getUint32(o); // resources
+    const end = o + 4 + v.getUint32(o);
+    o += 4;
+    const layersEnd = o + 4 + v.getUint32(o);
+    if (layersEnd > o + 4) {
+      let n = Math.abs(v.getInt16(o + 4));
+      for (o += 6; n--;) {
+        o += 16;
+        o += 2 + 6 * v.getUint16(o) + 12; // channels, then the blend
+        const stop = o + 4 + v.getUint32(o);
+        o += 4;
+        o += 4 + v.getUint32(o); // mask
+        o += 4 + v.getUint32(o); // blending ranges
+        o += (b[o] + 4) & ~3;    // name
+        while (o + 12 <= stop) {
+          const k = key(o + 4), len = v.getUint32(o + 8);
+          if (k === 'lfxs') put(o + 4, 'lfx2');
+          if (k === 'lfxs' || k === 'lfx2' || k === 'lmfx') mendMethods(b, o + 12, o + 12 + len, key, put);
+          o += 12 + len + (len & 1);
+        }
+        o = stop;
+      }
+    }
+    o = layersEnd;
+    o += 4 + v.getUint32(o); // the global mask
+    while (o + 12 <= end) {
+      const len = v.getUint32(o + 8);
+      if (/^Pat[t23]$/.test(key(o + 4))) readPatterns(b, v, o + 12, o + 12 + len, patterns);
+      o += 12 + ((len + 3) & ~3);
+    }
+  } catch { /* not laid out as expected: the reader makes of it what it can */ }
+  return patterns;
+}
+const METHOD = [...'gradientInterpolationMethodType'].map(c => c.charCodeAt(0));
+function mendMethods(b, from, to, key, put) {
+  for (let i = from; i < to - METHOD.length - 8; i++) {
+    if (b[i] !== METHOD[0] || !METHOD.every((c, k) => b[i + k] === c)) continue;
+    const at = i + METHOD.length + 4; // its value: a length of 0, then four letters
+    if (key(at) === 'Smoo') put(at, 'Perc');
+  }
+}
+function readPatterns(b, v, o, to, out) {
+  while (o + 4 < to) {
+    const stop = o + 4 + v.getUint32(o);
+    try {
+      const mode = v.getUint32(o + 8);
+      let p = o + 16;
+      p += 4 + v.getUint32(p) * 2; // its name
+      const id = String.fromCharCode(...b.subarray(p + 1, p + 1 + b[p]));
+      p += 1 + b[p];
+      if (mode === 1 || mode === 3) { // grey or RGB
+        const top = v.getUint32(p + 8), left = v.getUint32(p + 12), h = v.getUint32(p + 16) - top, w = v.getUint32(p + 20) - left, most = v.getUint32(p + 24);
+        p += 28;
+        const planes = [];
+        for (let i = 0; i < most + 2; i++) { // the colours, then its transparency
+          if (!v.getUint32(p)) { p += 4; continue; }
+          const len = v.getUint32(p + 4);
+          if (len && v.getUint32(p + 8) === 8) planes.push({ alpha: i >= most, px: plane(b, v, p + 31, p + 8 + len, w, h, b[p + 30]) });
+          p += 8 + len;
+        }
+        const col = planes.filter(q => !q.alpha), al = planes.find(q => q.alpha);
+        if (w > 0 && h > 0 && col.length >= mode) {
+          const rgba = new Uint8ClampedArray(w * h * 4);
+          for (let i = 0; i < w * h; i++) {
+            for (let c = 0; c < 3; c++) rgba[i * 4 + c] = col[mode === 3 ? c : 0].px[i];
+            rgba[i * 4 + 3] = al ? al.px[i] : 255;
+          }
+          out.set(id, { w, h, rgba });
+        }
+      }
+    } catch { /* that one is left out, and the import says so */ }
+    o = stop + (-v.getUint32(o) & 3); // each is made up to a multiple of 4 bytes
+  }
+}
+// one colour of a pattern: as it is, or packed (a count for each row, then runs)
+function plane(b, v, o, to, w, h, packed) {
+  if (!packed) return b.slice(o, o + w * h);
+  const px = new Uint8Array(w * h);
+  o += h * 2;
+  for (let i = 0; i < px.length && o < to;) {
+    const n = b[o++];
+    if (n < 128) { for (let k = 0; k <= n; k++) px[i++] = b[o++]; } else if (n > 128) { px.fill(b[o++], i, i + 257 - n); i += 257 - n; }
+  }
+  return px;
+}
+
+// ---------- which effects ----------
+const NAMES = { dropShadow: 'Drop Shadow', innerShadow: 'Inner Shadow', innerGlow: 'Inner Glow', bevel: 'Bevel', satin: 'Satin', stroke: 'Stroke', solidFill: 'Colour Overlay', gradientOverlay: 'Gradient Overlay', patternOverlay: 'Pattern Overlay', outerGlow: 'Outer Glow' };
+// A layer's or a group's effects that are switched on. overlays: bottom first, as
+// they are laid; glow; left: the names of those that cannot be drawn here
+export function effectsOn(fx, patterns, blendOf) {
+  const out = { overlays: [], glow: null, left: [] };
+  if (!fx || fx.disabled) return out;
+  const on = (k) => [].concat(fx[k] || []).filter(e => e.enabled);
+  for (const k of ['dropShadow', 'innerShadow', 'innerGlow', 'bevel', 'satin', 'stroke']) if (on(k).length) out.left.push(NAMES[k]);
+  const lay = (k, make) => { for (const e of on(k).reverse()) { const made = blendOf(e.blendMode) === undefined ? null : make(e); made ? out.overlays.push({ ...made, opacity: e.opacity ?? 1, blend: blendOf(e.blendMode) }) : out.left.push(NAMES[k]); } };
+  lay('patternOverlay', (e) => { const tile = e.pattern && patterns.get(e.pattern.id); return tile && { kind: 'pattern', tile, scale: e.scale ?? 1, angle: e.angle || 0, align: e.align !== false, phase: e.phase || { x: 0, y: 0 } }; });
+  lay('gradientOverlay', (e) => { const ramp = SHAPES.has(e.type || 'linear') && rampOf(e.gradient, e.reverse, e.interpolationMethod); return ramp && { kind: 'gradient', ramp, type: e.type || 'linear', angle: e.angle || 0, scale: e.scale ?? 1, align: e.align !== false, offset: e.offset || { x: 0, y: 0 } }; });
+  lay('solidFill', (e) => { const c = rgbOf(e.color); return c && { kind: 'colour', css: css(c) }; });
+  const g = on('outerGlow')[0];
+  if (g) {
+    const c = rgbOf(g.color) || (g.gradient && ((r) => r && r[0].c)(rampOf(g.gradient)));
+    if (c) out.glow = { css: css(c), rgb: c, opacity: g.opacity ?? 1, size: g.size ? g.size.value : 0, spread: (g.choke ? g.choke.value : 0) / 100, range: g.range || 0.5, blend: blendOf(g.blendMode) || null };
+    else out.left.push(NAMES.outerGlow);
+  }
+  return out;
+}
+const SHAPES = new Set(['linear', 'radial', 'reflected', 'angle']);
+const css = (c, a = 1) => `rgba(${c.map(v => Math.round(v)).join(',')},${a})`;
+export function rgbOf(c) {
+  if (!c) return null;
+  if ('r' in c) return [c.r, c.g, c.b];
+  if ('fr' in c) return [c.fr * 255, c.fg * 255, c.fb * 255];
+  if ('h' in c) { // h from 0 to 1, and the rest (here and below) in per cent
+    const f = (n) => { const k = (n + c.h * 6) % 6; return 2.55 * c.b * (1 - c.s / 100 * Math.max(0, Math.min(k, 4 - k, 1))); };
+    return [f(5), f(3), f(1)];
+  }
+  if ('c' in c) return [c.c, c.m, c.y].map(v => 255 * (1 - v / 100) * (1 - c.k / 100));
+  if ('k' in c) return Array(3).fill(255 - 2.55 * c.k);
+  return null;
+}
+
+// ---------- gradients ----------
+const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+const srgb = (l) => 255 * (l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055);
+const lab = (c) => { // OKLab, which Photoshop's "Perceptual" mixes in
+  const [r, g, b] = c.map(lin), l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+};
+const unlab = ([L, A, B]) => {
+  const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3, m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3, s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
+  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s].map(v => srgb(Math.max(0, Math.min(1, v))));
+};
+const same = (c) => c, WAYS = { classic: [same, same], linear: [(c) => c.map(lin), (c) => c.map(srgb)], perceptual: [lab, unlab] };
+// → [{ at: 0..1, c: [r, g, b], a: 0..1 }], close enough together to be joined by straight lines, or null
+export function rampOf(g, reverse = false, method = 'classic') {
+  if (!g || g.type !== 'solid' || !(g.colorStops || []).length) return null;
+  const cs = g.colorStops.map(s => ({ at: s.location, mid: s.midpoint ?? 0.5, v: rgbOf(s.color) })), as = (g.opacityStops || []).map(s => ({ at: s.location, mid: s.midpoint ?? 0.5, v: [s.opacity] }));
+  if (cs.some(s => !s.v)) return null;
+  const [to, from] = WAYS[method] || WAYS.classic, ease = 0.5 * (g.smoothness ?? 1);
+  const mixed = (stops, t, into, back) => {
+    if (t <= stops[0].at) return stops[0].v;
+    const i = stops.findIndex(s => s.at >= t);
+    if (i === -1) return stops[stops.length - 1].v;
+    const p = stops[i - 1], q = stops[i], m = Math.max(0.01, Math.min(0.99, q.mid));
+    let u = (t - p.at) / (q.at - p.at || 1);
+    u = u < m ? u / m / 2 : 0.5 + (u - m) / (1 - m) / 2;
+    u += ease * (u * u * (3 - 2 * u) - u); // its "Smoothness"
+    const a = into(p.v), b = into(q.v);
+    return back(a.map((x, k) => x + (b[k] - x) * u));
+  };
+  const at = new Set([...cs, ...as].map(s => s.at));
+  for (let i = 0; i <= 96; i++) at.add(i / 96);
+  const ramp = [...at].sort((a, b) => a - b).map(t => ({ at: t, c: mixed(cs, t, to, from), a: as.length ? mixed(as, t, same, same)[0] : 1 }));
+  return reverse ? ramp.reverse().map(s => ({ ...s, at: 1 - s.at })) : ramp;
+}
+// where a gradient runs in a box: its middle, and from there to its end
+export function runOf({ angle, scale, offset }, box) {
+  const t = angle * Math.PI / 180, half = (Math.abs(box.w * Math.cos(t)) + Math.abs(box.h * Math.sin(t))) * scale / 2;
+  return { x: box.x + box.w * (0.5 + offset.x), y: box.y + box.h * (0.5 + offset.y), dx: Math.cos(t) * half, dy: -Math.sin(t) * half, half };
+}
+
+// ---------- outer glow ----------
+// How strong the glow is at each pixel, from how solid the shape is there (0..1 each):
+// the shape grown by its spread, then faded out so it ends at its size, twice as
+// strong as that at a Range of 50%. a: w × h, with room for the glow all round. (a is used up)
+export function glowOf(a, w, h, { size, spread, range = 0.5 }) {
+  const grow = size * spread, wide = size - grow;
+  if (grow > 0) {
+    const d = distances(a, w, h);
+    for (let i = 0; i < a.length; i++) a[i] = Math.max(a[i], Math.min(1, Math.max(0, grow + 1 - d[i])));
+  }
+  if (wide > 0) for (let i = 0; i < 2; i++) { smear(a, w, h, 1, w, wide); smear(a, h, w, w, 1, wide); }
+  const gain = wide > 0 ? 0.5 / Math.max(0.01, range) * 2 : 1;
+  for (let i = 0; i < a.length; i++) a[i] = Math.min(1, a[i] * gain);
+  return a;
+}
+// each pixel's distance to the nearest that is at least half solid
+function distances(a, w, h) {
+  const FAR = 1e9, d = new Float32Array(a.length), n = Math.max(w, h), f = new Float64Array(n), z = new Float64Array(n + 1), at = new Int32Array(n);
+  for (let i = 0; i < a.length; i++) d[i] = a[i] >= 0.5 ? 0 : FAR;
+  const line = (from, step, len) => { // the lowest of the parabolas standing on each pixel
+    let k = 0;
+    for (let q = 0; q < len; q++) f[q] = d[from + q * step];
+    at[0] = 0; z[0] = -Infinity; z[1] = Infinity;
+    for (let q = 1; q < len; q++) {
+      let s;
+      do { const p = at[k]; s = (f[q] + q * q - f[p] - p * p) / (2 * (q - p)); } while (s <= z[k] && k-- > 0);
+      k++; at[k] = q; z[k] = s; z[k + 1] = Infinity;
+    }
+    for (let q = 0, j = 0; q < len; q++) { while (z[j + 1] < q) j++; d[from + q * step] = (q - at[j]) ** 2 + f[at[j]]; }
+  };
+  for (let x = 0; x < w; x++) line(x, w, h);
+  for (let y = 0; y < h; y++) line(y * w, 1, w);
+  for (let i = 0; i < d.length; i++) d[i] = Math.sqrt(d[i]);
+  return d;
+}
+// each row averaged over `wide` pixels round each one
+function smear(a, len, rows, step, next, wide) {
+  const r = Math.floor((wide - 1) / 2), edge = Math.max(0, (wide - 1) / 2 - r), row = new Float32Array(len), get = (i) => (i < 0 || i >= len ? 0 : row[i]);
+  if (wide <= 1) return;
+  for (let y = 0; y < rows; y++) {
+    const o = y * next;
+    let any = false, sum = 0;
+    for (let x = 0; x < len; x++) if ((row[x] = a[o + x * step])) any = true;
+    if (!any) continue;
+    for (let x = 0; x <= r; x++) sum += get(x);
+    for (let x = 0; x < len; x++) {
+      a[o + x * step] = (sum + edge * (get(x - r - 1) + get(x + r + 1))) / wide;
+      sum += get(x + r + 1) - get(x - r);
+    }
+  }
+}
+
+// ---------- drawn ----------
+const blank = (w, h) => Object.assign(document.createElement('canvas'), { width: Math.max(1, w), height: Math.max(1, h) });
+// A picture with overlays laid over it, inside its own outline. at: where its top left
+// is in the file; box: what gradients are lined up with; from: where patterns start; page: the file's size
+export function overlaid(c, at, overlays, box, page, from = { x: 0, y: 0 }) {
+  if (!overlays.length) return c;
+  const out = blank(c.width, c.height), g = out.getContext('2d');
+  g.drawImage(c, 0, 0);
+  for (const o of overlays) {
+    const over = blank(c.width, c.height), q = over.getContext('2d');
+    q.translate(-at.x, -at.y); // in the file's own coordinates
+    q.fillStyle = styleOf(q, { from, ...o }, o.align === false ? { x: 0, y: 0, ...page } : box);
+    q.fillRect(at.x, at.y, c.width, c.height);
+    g.globalAlpha = o.opacity;
+    g.globalCompositeOperation = o.blend || 'source-atop';
+    g.drawImage(over, 0, 0);
+    if (!o.blend) continue;
+    g.globalAlpha = 1; // a blend paints outside the outline too: cut back to it
+    g.globalCompositeOperation = 'destination-in';
+    g.drawImage(c, 0, 0);
+  }
+  return out;
+}
+function styleOf(g, o, box) {
+  if (o.kind === 'colour') return o.css;
+  if (o.kind === 'pattern') {
+    const t = blank(o.tile.w, o.tile.h);
+    t.getContext('2d').putImageData(new ImageData(o.tile.rgba, o.tile.w, o.tile.h), 0, 0);
+    const p = g.createPattern(t, 'repeat');
+    p.setTransform(new DOMMatrix().translate(o.from.x + o.phase.x, o.from.y + o.phase.y).rotate(-o.angle).scale(o.scale));
+    return p;
+  }
+  const { x, y, dx, dy, half } = runOf(o, box);
+  const s = o.type === 'radial' ? g.createRadialGradient(x, y, 0, x, y, half) : o.type === 'angle' ? g.createConicGradient(-o.angle * Math.PI / 180, x, y) : g.createLinearGradient(x - dx, y - dy, x + dx, y + dy);
+  const add = (at, r) => s.addColorStop(Math.max(0, Math.min(1, at)), css(r.c, r.a));
+  if (o.type === 'reflected') { for (const r of [...o.ramp].reverse()) add(0.5 - r.at / 2, r); for (const r of o.ramp) add(0.5 + r.at / 2, r); }
+  else if (o.type === 'angle') for (const r of [...o.ramp].reverse()) add(1 - r.at, r); // Photoshop goes round the other way
+  else for (const r of o.ramp) add(r.at, r);
+  return s;
+}
+// The glow round some pictures together (each { canvas, x, y, opacity } in the file) as one
+// picture to go under them: → { canvas, x, y }, or null when there is nothing to glow
+export function glowPicture(parts, glow, page) {
+  const room = Math.ceil(glow.size) + 2;
+  if (!parts.length || !(glow.size > 0)) return null;
+  const x = Math.max(-room, Math.min(...parts.map(p => p.x))) - room, y = Math.max(-room, Math.min(...parts.map(p => p.y))) - room;
+  const w = Math.min(page.w + room, Math.max(...parts.map(p => p.x + p.canvas.width))) + room - x, h = Math.min(page.h + room, Math.max(...parts.map(p => p.y + p.canvas.height))) + room - y;
+  if (!(w > 0 && h > 0)) return null;
+  const c = blank(w, h), g = c.getContext('2d', { willReadFrequently: true });
+  for (const p of parts) { g.globalAlpha = p.opacity ?? 1; g.drawImage(p.canvas, p.x - x, p.y - y); }
+  const img = g.getImageData(0, 0, w, h), d = img.data, a = new Float32Array(w * h);
+  for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3] / 255;
+  glowOf(a, w, h, glow);
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let i = 0; i < a.length; i++) {
+    d[i * 4] = glow.rgb[0]; d[i * 4 + 1] = glow.rgb[1]; d[i * 4 + 2] = glow.rgb[2]; d[i * 4 + 3] = Math.round(a[i] * 255);
+    if (d[i * 4 + 3]) { const px = i % w, py = (i - px) / w; if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py; }
+  }
+  if (x1 < 0) return null;
+  const out = blank(x1 - x0 + 1, y1 - y0 + 1);
+  out.getContext('2d').putImageData(img, -x0, -y0);
+  return { canvas: out, x: x + x0, y: y + y0 };
+}
