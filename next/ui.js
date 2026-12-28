@@ -8,7 +8,7 @@ import { PATTERNS, PATTERN_LIMITS, patternKind, patternPicture } from '../js/pat
 import { PARTS, isBoard, onCar, theBoard, boardOf } from '../js/pieces.js';
 import { CARBON_SIZE, TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops, strayExtras, mostBend, isTape } from '../js/engine.js';
 import { FINISHES, finishName, finishLabel, finishList, layerColour, isArea, readFinish, presetOf } from '../js/finish.js';
-import { MIRROR_NAMES, hasOtherSide, groupNames, inGroup, panelLabel } from '../js/regions.js';
+import { MIRROR_NAMES, mapUntouched, hasOtherSide, groupNames, inGroup, panelLabel } from '../js/regions.js';
 import { renderTile } from './preview.js';
 import { initPicker, esc } from './picker.js';
 import { carCss } from './cargrad.js';
@@ -989,6 +989,7 @@ export function initUI(app, actions, version) {
         '<div class="acts"><button class="btn" data-act="reviewStop" title="The pull request stays open">Back to the list</button></div>';
     }
     return '<div class="acts"><button class="btn" data-act="browseMaps" title="Maps other people have made, ready to load">Browse maps…</button><button class="btn" data-act="shareMap" title="Send this map to the shared library, through GitHub">Share map…</button></div>' +
+      (app.doc.mapBefore ? '<div class="acts"><button class="btn" data-act="swapMapBack" title="Puts back the map you had before the shared one. Your painting stays">Swap back</button></div>' : '') +
       (app.admin ? '<div class="acts"><button class="btn" data-act="reviewMaps" title="Opens the review page in a new tab">Review maps…</button></div>' : '');
   }
   // the review page (?review): what is waiting, in place of the start screen's words
@@ -1041,7 +1042,7 @@ export function initUI(app, actions, version) {
     const sides = new Set(mine.filter((l) => hasOtherSide(m, l))); // the ones with another side to match
     return (sides.size ? '<div class="linkhead">Match other side</div>' : '') + `<div>${mine.map((l) => {
       const i = m.links.indexOf(l), to = name(l.a.region === r.id ? l.b.region : l.a.region);
-      return `<div class="row still" data-link="${i}"><span class="sdot" style="--c:${cols[i]}"></span><span class="name">${esc(to)}</span>${sides.has(l) ? `<label class="switch" title="Off: adjust each side separately, for a panel that isn\'t drawn evenly. Turning it on copies this side to the other"><input type="checkbox" data-linkmatch="${i}" aria-label="Match the other side: link to ${esc(to)}"${l.apart ? '' : ' checked'}></label>` : ''}<button class="rowx" data-droplink="${i}" title="Remove this link${l.apart ? '' : ', and its twin on the other side'}" aria-label="Remove the link to ${esc(to)}">${svg('close')}</button></div>`;
+      return `<div class="row${l === app.linkOn ? ' sel' : ''}" data-link="${i}" title="Show it on the sheet, ready to adjust"><span class="sdot" style="--c:${cols[i]}"></span><span class="name">${esc(to)}</span>${sides.has(l) ? `<label class="switch" title="Off: adjust each side separately, for a panel that isn\'t drawn evenly. Turning it on copies this side to the other"><input type="checkbox" data-linkmatch="${i}" aria-label="Match the other side: link to ${esc(to)}"${l.apart ? '' : ' checked'}></label>` : ''}<button class="rowx" data-droplink="${i}" title="Remove this link${l.apart ? '' : ', and its twin on the other side'}" aria-label="Remove the link to ${esc(to)}">${svg('close')}</button></div>`;
     }).join('') || '<div class="note">Linked edges carry paint from one panel to the next.</div>'}</div>` +
       `<div class="acts"><button class="btn" data-act="linkStart" title="Click an edge, then the edge it meets">${mine.length ? 'Link another edge' : 'Link an edge'}</button></div>`;
   }
@@ -1055,7 +1056,7 @@ export function initUI(app, actions, version) {
   }
   const SNAP_TIP = 'Fit its outline to the lines drawn on the panel. Put it roughly in place first';
   // nothing has been done to this map yet: someone else's is worth a look first
-  const noMapYet = (m) => !!m && !(m.links || []).length && !(m.places || []).length && !pieces(m).some((r) => r.group || r.center || r.mirror || r.noPair);
+  const noMapYet = (m) => !!m && mapUntouched(m);
   function panelHtml(m, r, list) {
     const pl = (m.places || []).find((x) => x.piece.region === r.id), on = pl && list.find((x) => x.id === pl.at.region); // a loose piece placed where it sits on the car
     return field('Name', `<input id="m-name" type="text" value="${esc(r.name)}">`) +
@@ -1561,6 +1562,26 @@ export function initUI(app, actions, version) {
     plainTimer = setTimeout(() => { t.remove(); if (plain === t) plain = null; }, 3200);
   }
 
+  // A question that can wait, in the same place: it stays until one of its buttons is
+  // pressed. One at a time. buttons: [label, what it does]; the ✕ does nothing.
+  let offered = null;
+  function closeOffer() { if (offered) offered.remove(); offered = null; }
+  function offer(msg, buttons) {
+    closeOffer();
+    const t = offered = document.createElement('div');
+    t.className = 'toast offer';
+    t.setAttribute('role', 'status');
+    t.innerHTML = `<span></span>${buttons.map(([label], i) => `<button type="button" data-i="${i}">${esc(label)}</button>`).join('')}<button type="button" class="rowx" title="Close" aria-label="Close this message">${svg('close')}</button>`;
+    t.firstChild.textContent = msg;
+    t.onclick = (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      closeOffer();
+      if (b.dataset.i) buttons[+b.dataset.i][1]();
+    };
+    $('toasts').prepend(t);
+  }
+
   // ---------- dialogs ----------
   const dlg = $('dlg');
   $('dlg-cancel').addEventListener('click', () => dlg.close('cancel'));
@@ -1672,19 +1693,38 @@ export function initUI(app, actions, version) {
     const h = Math.round(m / 60);
     return h < 24 ? h + ' h ago' : Math.round(h / 24) + ' days ago';
   };
-  // a list to pick one from: items [{ id, name, note }] → the picked id, or null
+  // a list to pick one from: items [{ id, name, note }] → the picked id, or null. A long one can be searched
   async function pickList({ title, items, empty }) {
     let picked = null;
+    const find = items.length > 8;
     const body = items.length
-      ? `<div class="plist">${items.map((p) => `<button type="button" data-id="${esc(p.id)}">${p.thumb ? `<img alt="" src="${esc(p.thumb)}">` : ''}<span><b>${esc(p.name)}</b><small>${esc(p.note || '')}</small></span></button>`).join('')}</div>`
+      ? `${find ? '<input id="pl-q" type="text" placeholder="Search" spellcheck="false" autocomplete="off" aria-label="Search this list">' : ''}<div class="plist">${items.map((p) => `<button type="button" data-id="${esc(p.id)}">${p.thumb ? `<img alt="" src="${esc(p.thumb)}">` : ''}<span><b>${esc(p.name)}</b><small>${esc(p.note || '')}</small></span></button>`).join('')}</div>${find ? '<div class="note" id="pl-none" hidden>Nothing matches</div>' : ''}`
       : `<div class="note">${esc(empty)}</div>`;
     const p = ask({ title, body, ok: null, lightClose: true });
     $('dlg-body').onclick = (e) => {
       const b = e.target.closest('button[data-id]');
       if (b) { picked = b.dataset.id; dlg.close('ok'); }
     };
+    if (find) {
+      const q = $('pl-q'), rows = [...$('dlg-body').querySelectorAll('button[data-id]')];
+      $('dlg-body').style.minHeight = $('dlg-body').offsetHeight + 'px'; // the window keeps its size as the list gets shorter
+      q.oninput = () => {
+        const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+        rows.forEach((b, i) => { const name = items[i].name.toLowerCase(); b.hidden = !words.every((w) => name.includes(w)); });
+        $('pl-none').hidden = rows.some((b) => !b.hidden);
+        $('dlg-body').scrollTop = 0;
+      };
+      q.onkeydown = (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault(); // it must not close the window with nothing picked
+        const first = q.value.trim() && rows.find((b) => !b.hidden);
+        if (first) first.click();
+      };
+      q.focus();
+    }
     await p;
     $('dlg-body').onclick = null;
+    $('dlg-body').style.minHeight = '';
     return picked;
   }
   // what an old copy of the library holds that the library does not (see checkOldCopy): it stays
@@ -2179,6 +2219,7 @@ export function initUI(app, actions, version) {
     if (t.dataset.fstopdrop !== undefined) return actions.dropFadeColour(+t.dataset.fstopdrop);
     if (t.dataset.piece) return actions.pickPiece(t.dataset.piece);
     if (t.dataset.droplink) return actions.linkRemove(+t.dataset.droplink);
+    if (t.dataset.link) return e.target.closest('label') ? undefined : actions.linkOpen(+t.dataset.link); // not from its switch
     if (t.dataset.delgroup) return actions.groupDelete(t.dataset.delgroup);
     if (t.dataset.editgroup) return actions.groupStart(t.dataset.editgroup);
     if (t.dataset.pairrow) return actions.pairOpen(t.dataset.pairrow);
@@ -2307,5 +2348,5 @@ export function initUI(app, actions, version) {
 
   // put the cursor in a Properties box, ready to type over what is there
   const focusField = (id) => { const el = $(id); if (el) { el.focus(); if (el.select) el.select(); } };
-  return { pickStop, refresh, refreshChrome, say, ask, askText, zoneSubmit, pictureParts, pickList, oldItems, pickProject, carSetup, preferences, shortcuts, whatsNew, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
+  return { pickStop, refresh, refreshChrome, say, offer, closeOffer, ask, askText, zoneSubmit, pictureParts, pickList, oldItems, pickProject, carSetup, preferences, shortcuts, whatsNew, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
 }

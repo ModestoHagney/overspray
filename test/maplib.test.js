@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseZone, leagueName, openReviews, approve, signIn, listMaps } from '../next/maplib.js';
+import { parseRegionMap } from '../js/regions.js';
+
+// maplib.js reaches engine.js, which makes scratch canvases at module scope (see iracing.test.js)
+globalThis.document = {
+  createElement: () => ({ width: 0, height: 0, getContext: () => null }),
+};
+const { parseZone, leagueName, openReviews, approve, signIn, listMaps, sharedFor, mapSum, mapEdited } = await import('../next/maplib.js');
 
 const zone = (zones, extra = {}) => JSON.stringify({ format: 'overspray-zone', car: 'supercars-mustang', league: 'test', zones, ...extra });
 const box = [[10, 10], [110, 10], [110, 60], [10, 60]];
@@ -86,6 +92,26 @@ test('the shared maps are asked for afresh, each version by its own address', as
   fakeGitHub({ '/contents/cars': [{ type: 'file', name: 'a.json', download_url: 'https://raw/a.json', sha: 's1' }] });
   const real = globalThis.fetch; let how;
   globalThis.fetch = (u, o) => { how = o.cache; return real(u, o); };
-  assert.deepEqual(await listMaps(), [{ name: 'a.json', url: 'https://raw/a.json?v=s1' }]);
+  assert.deepEqual(await listMaps(), [{ name: 'a.json', sha: 's1', url: 'https://raw/a.json?v=s1' }]);
   assert.equal(how, 'no-store');
+});
+
+test('the shared map for a car: the one in use, then its folder, then its template name', () => {
+  const files = ['hyundaivelostern', 'specracer', 'stockcars2-arcachevy25'].map((n) => ({ name: n + '.json' }));
+  const got = (doc) => (sharedFor(doc, files) || {}).name;
+  assert.equal(got({ car: 'stockcars2 arcachevy25' }), 'stockcars2-arcachevy25.json');
+  assert.equal(got({ car: 'porsche992rgt3', regionMap: { car: 'Hyundai Veloster N' } }), undefined); // the folder settles it
+  assert.equal(got({ regionMap: { car: 'Hyundai Veloster N' } }), 'hyundaivelostern.json');
+  assert.equal(got({ regionMap: { car: 'Porsche 992r GT3' } }), undefined);
+  assert.equal(got({ mapFrom: { name: 'specracer.json' }, car: 'hyundaivelostern' }), 'specracer.json');
+  assert.equal(sharedFor({ regionMap: { car: 'x' } }, []), null);
+});
+
+test('a shared map counts as changed only once something in it is', () => {
+  const map = { format: 'overspray-regions/1', car: 'a', regions: [{ id: 'hood', name: 'Hood', x: 0, y: 0, w: 9, h: 9 }] };
+  const doc = { regionMap: parseRegionMap(map), mapFrom: { name: 'a.json', sha: 's', sum: mapSum(map) } };
+  assert.equal(mapEdited(doc), false);
+  doc.regionMap.regions[0].noPair = true;
+  assert.equal(mapEdited(doc), true);
+  assert.equal(mapEdited({ regionMap: map }), false);
 });

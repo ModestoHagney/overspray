@@ -40,7 +40,7 @@ import { cleanPattern, cleanAlong, layBars, nextBar, linesFor, withPanels, patte
 import { withPieces, partSets, partLayer, paintPart, unpaintPart, refillPart, partTexture, textPart, PARTS, isBoard, onCar, boardOf, dropPlace, placeOf } from '../js/pieces.js';
 import { mirrorLayer, mirrorImage, withMirrors, withSeams, seamsOf, seamBase } from '../js/mirror.js';
 import { pieceAt } from '../js/mirror.js';
-import { pointInPolygon, regionOutline, parseRegionMap, mapFit, regionById, renameRegion, setMirror, addTwins, setMirrorKind, setGroup, inGroup, editGroup, togglePick, MIRROR_NAMES } from '../js/regions.js';
+import { pointInPolygon, regionOutline, parseRegionMap, mapFit, mapUntouched, linkPoints, regionById, renameRegion, setMirror, addTwins, setMirrorKind, setGroup, inGroup, editGroup, togglePick, MIRROR_NAMES } from '../js/regions.js';
 
 // what needs the template's panels says so, greyed out, until one is loaded
 const NEEDS_TEMPLATE = 'Open a blank template first';
@@ -89,6 +89,7 @@ export const app = {
   pairOpen: null,                     // Pair panels: the list's open row, { key, ids (one panel, or the two being checked) }
   looseHover: null,                   // Parts tab: the row under the pointer, as app.sel would name it
   linkHover: null,                    // Map mode: the link whose row is under the pointer
+  linkOn: null,                       // Link edges: the link clicked in a panel's list, until another tool or a press elsewhere
   pairHover: null,                    // Pair panels: ids of the row under the pointer
   font: 'Arial Black',                // what the next new text is set in
   // Finish mode: what the next finish applies to —
@@ -219,6 +220,14 @@ function fit() {
     st.setProperty('--ss', SIZE * app.view.zoom + 'px');
   }
   requestDraw();
+}
+// the sheet moved so these points show, zoomed out if they need it; left alone when they all do
+function bringIntoView(pts) {
+  const w = cv.clientWidth, h = cv.clientHeight, pad = 60, at = pts.map(p => docToScreen(p.x, p.y));
+  if (!at.length || !w || !h || at.every(q => q.x >= 20 && q.y >= 20 && q.x <= w - 20 && q.y <= h - 20)) return;
+  const xs = pts.map(p => p.x), ys = pts.map(p => p.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const z = Math.max(0.05, Math.min(app.view.zoom, (w - pad * 2) / Math.max(1, x1 - x0), (h - pad * 2) / Math.max(1, y1 - y0)));
+  Object.assign(app.view, { zoom: z, x: w / z / 2 - (x0 + x1) / 2, y: h / z / 2 - (y0 + y1) / 2 });
 }
 function setZoom(z, cx = cv.clientWidth / 2, cy = cv.clientHeight / 2) {
   const before = screenToDoc(cx, cy); // keep the doc point under (cx, cy) fixed
@@ -559,6 +568,10 @@ async function applySnap(snap) {
     await syncGuide(doc, true);
     if (seq !== snapSeq) return;
   }
+  // a shared map turned down stays turned down, and so does one just undone
+  const was = app.doc.mapFrom;
+  if (!app.mapperPage) doc.mapNo = was && was.sha !== (doc.mapFrom || {}).sha ? was.sha : app.doc.mapNo;
+  if (app.doc.mapBefore && !doc.mapBefore) ui.closeOffer(); // the swap it was about is undone
   app.doc = doc;
   relight(); // the step can have changed a group
   leaveTab();
@@ -1036,12 +1049,66 @@ async function startMapping(d, car) {
   app.mapping = { car: car || 'Car', file: null, saved: JSON.stringify(d.regionMap, null, 2), warned: false, error: '' }; // nothing is saved until something is mapped
   actions.setMode('map');
 }
+// Is there a shared map for this livery's car, or a newer version of the one it uses? A car
+// with no map work yet takes it straight away when its template was just opened (fresh);
+// anyone else is asked. Offline, or with no such map, nothing is said.
+let mapAsk = 0; // only the last livery opened is looked up
+async function checkShared(fresh = false) {
+  const ask = ++mapAsk, off = () => ask !== mapAsk || app.workshop || !app.doc.regionMap;
+  if (app.mapperPage || app.reviewPage || off() || !app.doc.template || app.doc.target !== 'car') return;
+  ui.closeOffer();
+  try {
+    const file = maplib.sharedFor(app.doc, await maplib.listMaps());
+    if (!file || off()) return;
+    const known = () => (app.doc.mapFrom && app.doc.mapFrom.sha === file.sha) || (app.doc.mapNo === file.sha && !(fresh && mapUntouched(app.doc.regionMap)));
+    if (known()) return;
+    const map = readMap(await maplib.fetchMap(file.url)), sum = maplib.mapSum(map);
+    if (off() || known() || !(mapFit(app.doc.regionMap, map) >= FIT_OK)) return;
+    if (maplib.mapSum(app.doc.regionMap) === sum) { app.doc.mapFrom = { name: file.name, sha: file.sha, sum }; return keepQuietly(); } // the very same map: most likely the one they shared
+    if (fresh && mapUntouched(app.doc.regionMap)) {
+      await flush(); // the template is an undo step of its own, so Undo takes off only the map
+      if (off()) return;
+      if (mapUntouched(app.doc.regionMap)) { await useShared(file, map); ui.say('Shared map loaded for this car. Undo takes it off'); return; }
+    }
+    const newer = !!app.doc.mapFrom;
+    const no = () => { app.doc.mapNo = file.sha; keepQuietly(); };
+    const yes = () => { if (off()) ui.say('Finish the shape first, then use Map › Browse maps…'); else useShared(file, map); };
+    if (newer) ui.offer('The shared map for this car has been updated.' + (maplib.mapEdited(app.doc) ? " You've changed yours, and updating replaces your changes." : ''), [['Update', yes], ['Keep mine', no]]);
+    else ui.offer("There's a shared map for this car.", [['Use it', yes], [mapUntouched(app.doc.regionMap) ? 'No thanks' : 'Keep mine', no]]);
+  } catch { /* offline, or a map that cannot be read: Browse maps says why */ }
+}
+// a shared map takes the place of the one there, which is kept for Swap back when it had work in it
+async function useShared(file, map) {
+  const d = app.doc, sum = maplib.mapSum(map), had = d.regionMap && !mapUntouched(d.regionMap) && maplib.mapSum(d.regionMap) !== sum;
+  if (had) d.mapBefore = { map: JSON.stringify(d.regionMap), from: d.mapFrom || null };
+  d.mapFrom = { name: file.name, sha: file.sha, sum };
+  d.mapNo = null;
+  await putMap(map);
+  if (had) ui.offer('Map swapped. Check your mirrored designs and patterns.', [['Swap back', actions.swapMapBack]]);
+}
+async function putMap(map, msg) {
+  mapTools.cancel(); // whatever was being done was on the map before
+  app.doc.regionMap = map;
+  app.piece = null;
+  await actions.mapChanged(msg);
+}
+function readMap(text) {
+  if (text.length > MAP_FILE_MAX) throw new Error('the file is too big for a map');
+  return parseRegionMap(JSON.parse(text));
+}
+// saved with the livery without an undo step of its own: nothing on screen changed
+async function keepQuietly() {
+  await flush();
+  if (undoStack.length) undoStack[undoStack.length - 1] = pack(serializeDoc(app.doc));
+  await runSave();
+}
 // → false (and nothing changes) when another tab has that livery open
 async function setDoc(doc, projectId) {
   await flush();
   if (projectId && !await claim(projectId)) return false;
   if (!projectId) { if (letGo) letGo(); letGo = heldId = null; }
   remember(projectId);
+  mapAsk++; if (ui) ui.closeOffer(); // about the livery before
   if (tools) tools.cancel();
   if (mapTools) mapTools.cancel();
   app.piece = app.centreFor = null;
@@ -1480,6 +1547,7 @@ const actions = {
       if (await setDoc(await deserializeDoc(data), id) === false) { ui.say('That livery is open in another tab', true); return; }
       const lost = missingNote(app.doc);
       ui.say(`Opened ${app.doc.name}` + (lost ? ` · ${lost}` : ''), !!lost);
+      checkShared();
     } catch {
       ui.say('Could not open that livery', true);
     }
@@ -1520,9 +1588,13 @@ const actions = {
     ui.say('Reading template…');
     try {
       const d = app.mapperPage ? newDoc() : app.doc; // there every template is a new map, not one added to the car before it
+      const asShared = d.mapFrom && !maplib.mapEdited(d);
       const t = await loadTemplate(file, d.regionMap);
       d.template = t.template;
       d.regionMap = t.regionMap;
+      const wrong = t.fit !== null && t.fit < FIT_OK; // the map there is another car's
+      if (wrong) d.mapFrom = d.mapBefore = null;
+      else if (asShared) d.mapFrom.sum = maplib.mapSum(d.regionMap); // the template's boxes were put in afresh: not a change of theirs
       d.kit = t.kit;
       app.kitSet = 0;
       d.target = templateTarget(t.carName);
@@ -1537,8 +1609,9 @@ const actions = {
       fit();
       change();
       await actions.findCar(t.carName);
-      if (t.fit !== null && t.fit < FIT_OK) ui.say(misfit(t.fit, 'This template'), true);
+      if (wrong) ui.say(misfit(t.fit, 'This template'), true);
       else ui.say((t.pieces ? `${t.pieces} panels found` : 'Template loaded') + (d.target === 'suit' && d.swatches.some(s => /glove/i.test(s.name)) ? ' · Painting a suit. The driver\'s gloves are in the Parts tab' : d.target !== 'car' ? ` · Painting a ${d.target}` : d.car ? ` · Car folder: ${d.car}` : ''));
+      if (!wrong) checkShared(true);
     } catch (err) {
       ui.say('Could not load that template: ' + (err.message || 'unknown error'), true);
     }
@@ -2094,6 +2167,14 @@ const actions = {
   },
   linkRemove(i) { app.linkHover = null; mapTools.removeLink(app.doc.regionMap.links[i]); },
   linkMatch(i, on) { mapTools.matchSides(app.doc.regionMap.links[i], on); },
+  // a click on its row: its handles ready to use, and the sheet moved to it when some of it is out of view
+  linkOpen(i) {
+    const m = app.doc.regionMap, l = m.links[i];
+    actions.setTool('mlink'); // lets go of the one before
+    app.linkOn = l;
+    bringIntoView(['a', 'b'].flatMap(side => linkPoints(m, l, side)));
+    requestDraw(); ui.refresh();
+  },
   linkStart: () => actions.setTool('mlink'),
   // Place a part: on to the next one, or back to how this one was when it was picked. With none picked, it is over
   layDone: () => actions.pickPiece(null),
@@ -2148,13 +2229,11 @@ const actions = {
   // → the map, or null when it could not be read (and said so)
   async loadMapText(text) {
     try {
-      if (text.length > MAP_FILE_MAX) throw new Error('the file is too big for a map');
-      const map = parseRegionMap(JSON.parse(text));
+      const map = readMap(text);
       // the map there now came from the template, when one is loaded
       const fit = mapFit(app.doc.regionMap, map);
-      app.doc.regionMap = map;
-      app.piece = null;
-      await actions.mapChanged(`Map loaded: ${map.regions.length} regions`);
+      app.doc.mapFrom = app.doc.mapBefore = null; // a file of their own
+      await putMap(map, `Map loaded: ${map.regions.length} regions`);
       if (fit !== null && fit < FIT_OK) ui.say(misfit(fit, 'This map'), true);
       return map;
     } catch (err) {
@@ -2179,7 +2258,28 @@ const actions = {
     const pick = await ui.pickList({ title: 'Shared maps', empty: 'No maps shared yet.',
       items: list.map(f => ({ id: f.url, name: f.name.replace(/\.json$/, ''), note: f.name === mine ? 'This car' : '' })) });
     if (!pick) return;
-    try { await actions.loadMapText(await maplib.fetchMap(pick)); } catch (err) { ui.say('Could not load that map: ' + err.message, true); }
+    try {
+      const text = await maplib.fetchMap(pick);
+      if (app.mapperPage || app.reviewPage) { await actions.loadMapText(text); return; }
+      const map = readMap(text), fit = mapFit(app.doc.regionMap, map);
+      mapAsk++; // a look-up still under way has its answer
+      ui.closeOffer();
+      await useShared(list.find(f => f.url === pick), map);
+      if (fit !== null && fit < FIT_OK) ui.say(misfit(fit, 'This map'), true);
+      else ui.say(`Map loaded: ${map.regions.length} regions`);
+    } catch (err) { ui.say('Could not load that map: ' + err.message, true); }
+  },
+  // the map a shared one took the place of comes back; the shared one is not offered again until it changes
+  async swapMapBack() {
+    const d = app.doc, was = d.mapBefore;
+    if (!was || app.workshop) return;
+    let map;
+    try { map = readMap(was.map); } catch { ui.say('Could not read the map from before', true); return; }
+    ui.closeOffer();
+    d.mapNo = d.mapFrom ? d.mapFrom.sha : null;
+    d.mapFrom = was.from;
+    d.mapBefore = null;
+    await putMap(map, 'Your map from before is back');
   },
   // the map saved under the car's name, then GitHub's upload page for it,
   // which turns the upload into a pull request, so it waits for review
@@ -3337,6 +3437,7 @@ const actions = {
       ui.refreshChrome();
       const lost = missingNote(doc);
       ui.say(`Opened ${doc.name}${kept}` + (lost ? ` · ${lost}` : ''), !!lost);
+      checkShared();
     } catch {
       ui.say('Could not open that livery file', true);
     }
@@ -4250,6 +4351,7 @@ async function boot() {
     pointer: (c) => { cv.classList.toggle('cur', !!c); cv.style.setProperty('--cur', c || 'auto'); },
     groupDone: actions.groupDone, groupCancel: actions.groupCancel, mapChanged: actions.mapChanged, mapFlip: actions.mapFlip,
     pairPick: actions.pairPick, pairClose: actions.pairClose,
+    letLinkGo: () => { app.linkOn = null; ui.refresh(); },
     lines: () => { const L = templateLines(app.doc); return [L.mesh, L.borders].filter(Boolean); }, // the template's lines, those switched on
   });
   carGrad = initCarGradient(app, {
@@ -4321,6 +4423,7 @@ async function boot() {
   $('splash').remove();
   if (left) await settleOldCopy(left);
   offerNotes(newHere);
+  checkShared();
 }
 function applyStoredTheme(theme) {
   if (theme !== 'light' && theme !== 'dark') return;

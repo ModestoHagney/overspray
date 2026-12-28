@@ -138,6 +138,10 @@ export function mapFit(a, b, tol = 4) {
   return Math.min(share(A, B), share(B, A));
 }
 
+// nothing has been done to this map yet: it is only the panels found in the template
+export const mapUntouched = (m) => !(m.links || []).length && !(m.places || []).length && !(m.carLines || []).length
+  && !m.regions.some(r => !r.kind && (r.group || r.center || r.mirror || r.noPair));
+
 export const regionById = (map, id) => map.regions.find(r => r.id === id) ?? null;
 
 // even-odd test: is (x, y) inside the closed outline?

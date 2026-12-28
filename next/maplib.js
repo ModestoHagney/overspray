@@ -5,6 +5,10 @@
 // a GitHub key of their own. A rule on the repo lets nothing into main but by
 // pull request, an admin's own maps and review fixes too. No page elements in here.
 
+import { matchCar } from '../js/iracing.js';
+import { parseRegionMap } from '../js/regions.js';
+import { textSum } from '../js/library.js';
+
 export const REPO = 'ModestoHagney/overspray-maps';
 const API = `https://api.github.com/repos/${REPO}`;
 export const uploadPage = `https://github.com/${REPO}/upload/main/cars`;
@@ -41,14 +45,29 @@ const text = async (url) => {
   return res.text();
 };
 
-// → [{ name (file), url (raw) }], A to Z
+// → [{ name (file), sha (its version), url (raw) }], A to Z
 export async function listMaps() {
   const files = (await gh('/contents/cars')) || [];
   return files.filter(f => f.type === 'file' && f.name.endsWith('.json'))
-    .map(f => ({ name: f.name, url: `${f.download_url}?v=${f.sha}` })) // its own address for each version: GitHub hands out the old file for minutes after a change
+    .map(f => ({ name: f.name, sha: f.sha, url: `${f.download_url}?v=${f.sha}` })) // its own address for each version: GitHub hands out the old file for minutes after a change
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 export const fetchMap = text;
+
+// A map's fingerprint. It is read as a file first, so the same map gives the same
+// one whether it was just fetched, has been saved with a livery, or was built here.
+export const mapSum = (map) => textSum(JSON.stringify(parseRegionMap(JSON.parse(JSON.stringify(map)))));
+// has the shared map this livery uses been changed since it was loaded?
+export const mapEdited = (doc) => !!doc.mapFrom && mapSum(doc.regionMap) !== doc.mapFrom.sum;
+// which of the shared maps (see listMaps) is for this livery's car, or null: the one it
+// uses already, else by its paints folder, else by the name of its template
+export function sharedFor(doc, files) {
+  const by = (name) => files.find(f => f.name === name) || null;
+  if (doc.mapFrom) return by(doc.mapFrom.name);
+  if (doc.car) return by(mapFileName(doc.car));
+  const { car } = matchCar(doc.regionMap && doc.regionMap.car, files.map(f => f.name.replace(/\.json$/, '')));
+  return car && by(car + '.json');
+}
 
 // ---------- Exclusion zones ----------
 // Where a league's broadcast decals go, one file per car, at

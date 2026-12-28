@@ -491,6 +491,7 @@ export function initMap(app, env) {
   // a link goes with its twin on the other side of the car, as they were made: → the twin removed, or null
   function dropLink(m, link) {
     const twin = twinOf(m, link);
+    if (app.linkOn === link || app.linkOn === twin) app.linkOn = null;
     for (const l of [link, twin]) if (l) m.links.splice(m.links.indexOf(l), 1);
     picked = pickedMid = null;
     return twin;
@@ -699,9 +700,11 @@ export function initMap(app, env) {
       pickedMid = null;
       const grab = !e.altKey && !ends.length ? linkEndAt(s) : null;
       if (grab) grab.pairs = twinsOf(grab.ends);
+      const on = !grab && !one && !e.altKey && !ends.length ? pullAt(s) : null;
+      const mine = app.linkOn, held = mine && (grab ? grab.ends.some(q => [mine.a, mine.b].some(sd => sd.from === q || sd.to === q)) : on && on.link === mine);
+      if (mine && !held) env.letLinkGo(); // a press anywhere else: every link shows in full again
       if (grab && e.shiftKey) { picked = grab; requestDraw(); env.refreshChrome(); return; } // fine-tune it with the arrow keys
       if (grab) { slide = { ...grab, start: s, moved: false, one }; picked = grab; return; }
-      const on = !one && !e.altKey && !ends.length ? pullAt(s) : null;
       if (on) { picked = null; pull = { ...on, twin: twinOf(map(), on.link), shift: e.shiftKey, from: structuredClone({ ...on.link[on.side], dir: linkDir(map(), on.link, on.side) }), start: s, moved: false }; }
       else linkClick(p, e.altKey, one);
       return;
@@ -833,6 +836,7 @@ export function initMap(app, env) {
     }
     if (app.tool === 'mlink' && back) { // takes back the last click, or the last link made
       if (ends.length) { if (first && ends.length === 2) ends = []; else ends.pop(); if (ends.length < 2) first = null; hover = null; requestDraw(); env.refreshChrome(); }
+      else if (app.linkOn && (map().links || []).includes(app.linkOn)) removeLink(app.linkOn); // the one picked in the list
       else if (map() && (map().links || []).length) { const m = map(), twin = dropLink(m, m.links[m.links.length - 1]); seam = null; env.mapChanged(twin ? 'Last link removed, and its twin' : 'Last link removed'); }
       return true;
     }
@@ -849,7 +853,7 @@ export function initMap(app, env) {
     else env.pickPiece(null);
     return true;
   }
-  function cancel() { centreDrag = centrePicked = pending = snap = seam = slide = pull = pickedMid = picked = pairFirst = lay = layAt = layOver = first = hover = handle = null; env.pointer(null); ends = []; undos = []; }
+  function cancel() { centreDrag = centrePicked = pending = snap = seam = slide = pull = pickedMid = picked = pairFirst = lay = layAt = layOver = first = hover = handle = app.linkOn = null; env.pointer(null); ends = []; undos = []; }
 
   const hint = () => {
     if (app.tool === 'hand') return 'Drag to move the sheet · wheel zooms · H or Esc puts it down';
@@ -929,7 +933,9 @@ export function initMap(app, env) {
     // linked edges: the blocks of colour the car shows down both stretches, a big dot on the ends that meet each other
     ctx.lineCap = 'round';
     const keys = linkKeys(m);
+    const open = (m.links || []).includes(app.linkOn) ? app.linkOn : null; // the one clicked in a panel's list: the others fade back
     if (app.mapShow.links || app.tool === 'mlink') (m.links || []).forEach((link, i) => {
+      ctx.globalAlpha = open && link !== open ? 0.2 : 1;
       for (const side of ['a', 'b']) {
         const pts = linkPoints(m, link, side);
         if (!pts.length) continue;
@@ -970,7 +976,7 @@ export function initMap(app, env) {
         }
       }
     });
-    ctx.lineCap = 'butt';
+    ctx.lineCap = 'butt'; ctx.globalAlpha = 1;
     // both edges of a link, pink and blue, 1 on the ends that meet
     const twoEdges = (link) => ['a', 'b'].forEach((side, k) => {
       if (!link[side]) return;
@@ -983,7 +989,7 @@ export function initMap(app, env) {
       const a = S(pts[0]);
       ctx.font = '700 11px "IBM Plex Mono", monospace'; ctx.fillStyle = '#ffffff'; ctx.fillText('1', a.x, a.y + 0.5);
     });
-    if (app.linkHover && (m.links || []).includes(app.linkHover)) twoEdges(app.linkHover); // the row under the pointer in the panel's list of links
+    if (app.linkHover && app.linkHover !== open && (m.links || []).includes(app.linkHover)) twoEdges(app.linkHover); // the row under the pointer in the panel's list of links
     if (app.tool === 'mlink') {
       const sug = hover || (first && { a: first.side }); // the link being made: the edge picked first, and the one a click would pick now
       if (sug) twoEdges(sug);

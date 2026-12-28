@@ -232,3 +232,13 @@ test('strayExtras: the one square on a layer that is not the size of the rest', 
   assert.equal(strayExtras([sq('Mix 1', 30, 30), sq('Mix 2', 60, 10), sq('Mix 3', 5, 5)]).size, 0); // no size shared
   assert.equal(strayExtras(null).size, 0);
 });
+
+test('a livery remembers its shared map, the version turned down, and the map from before', async () => {
+  const regionMap = { format: 'overspray-regions/1', car: 'a', regions: [{ id: 'hood', name: 'hood', x: 0, y: 0, w: 9, h: 9 }] };
+  const from = { name: 'a.json', sha: 's2', sum: 'x:1' };
+  const mine = { ...createDoc(), regionMap, mapFrom: from, mapNo: 's3', mapBefore: { map: '{}', from: null } };
+  const doc = await deserializeDoc(JSON.parse(JSON.stringify(serializeDoc(mine))));
+  assert.deepEqual([doc.mapFrom, doc.mapNo, doc.mapBefore], [from, 's3', { map: '{}', from: null }]);
+  const bad = await deserializeDoc({ regionMap, mapFrom: { name: 'a.json' }, mapNo: 7, mapBefore: { map: 5 } });
+  assert.deepEqual([bad.mapFrom, bad.mapNo, bad.mapBefore], [null, null, undefined]);
+});
