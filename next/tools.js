@@ -20,7 +20,7 @@
 import { SIZE, createFillLayer, isRegionLayer, toLocal, layerCorners, layerMatrix, regenerateText, bendPicture, bendFor, mostBend, arcNow } from '../js/engine.js';
 import { bounds, flatten, contains, moved, mapped, segmentAt, midOf, bendTo, insertAt, removeAt, snapAngle, nextIndex, SHAPES, aspect, boxOutline, placed, joined } from '../js/shapes.js';
 import { regionOutline, regionById, snapToOutline, trimShape, growOutline, pointInPolygon, labelPoint, groupOf } from '../js/regions.js';
-import { drawLayer, clipPolys, fadeStyleOf, repeatOffsets, copyLook, repeatAim } from '../js/engine.js';
+import { drawLayer, clipPolys, fadeStyleOf, repeatOffsets, copyLook, repeatAim, repeatLine, repeatAngleTo } from '../js/engine.js';
 import { fadesAlong } from '../js/patterns.js';
 import { pieceAt } from '../js/mirror.js';
 import { fillOutline, PARTS, theBoard } from '../js/pieces.js';
@@ -100,6 +100,16 @@ export function initTools(app, env) {
   // the selected layer's Repeat, when its copies fade out or shrink: two dots of its own aim that.
   // ponytail: the dots stay put when the layer turns; turn them with it if that's ever missed
   const selRepAim = () => { const l = selLayer(); return app.mode === 'paint' && editable(l) && l.repeat && (l.repeat.fadeOut || l.repeat.shrink) ? l : null; };
+  // a Repeat's arrow: which way its copies go. With several layers selected it is
+  // the first one's, and turning it turns them all, as the Angle slider does
+  const repMates = () => (app.mode === 'paint' && app.tool === 'select' ? env.selectedLayers().filter(l => l.repeat && l.repeat.way !== 'scatter' && !l.locked && l.visible) : []);
+  function repArrow() {
+    const l = repMates()[0];
+    if (!l) return null;
+    const { from, way, W, H } = repeatLine(l), a = onScreen(from), many = selMany(), b = many && manyBox(many);
+    const len = Math.min(260, (b ? Math.hypot(b.hw, b.hh) : Math.hypot(W, H) / 2) * app.view.zoom + 50); // clear of its frame, but never far off on a big one
+    return { layer: l, from: a, to: { x: a.x + way.x * len, y: a.y + way.y * len }, way };
+  }
   // where the turn handle sits: out from the middle of the top edge
   function turnHandle(l) {
     const c = layerCorners(l).map(onScreen), top = { x: (c[0].x + c[1].x) / 2, y: (c[0].y + c[1].y) / 2 }, mid = onScreen(l);
@@ -483,6 +493,8 @@ export function initTools(app, env) {
       const ends = repeatAim(rep);
       for (const end of ['b', 'a']) if (far(onScreen(ends[end]), s) <= GRAB) { drag = { kind: 'repAim', layer: rep, end }; return; }
     }
+    const arrow = repArrow();
+    if (arrow && far(arrow.to, s) <= GRAB) { drag = { kind: 'repTurn', layer: arrow.layer }; return; }
     const many = selMany();
     if (many) {
       const b = manyBox(many), fr = frameFor(b);
@@ -596,6 +608,12 @@ export function initTools(app, env) {
       ends[drag.end] = q;
       const { cx, cy } = repeatOffsets(l), off = (o) => ({ x: o.x - cx, y: o.y - cy });
       l.repeat.aim = { a: off(ends.a), b: off(ends.b) };
+      change({ panels: false });
+      return;
+    }
+    if (drag.kind === 'repTurn') {
+      const { from } = repeatLine(l), angle = repeatAngleTo(l, e.shiftKey ? snapAngle(from, p, 15) : p);
+      for (const m of repMates()) m.repeat = { ...m.repeat, angle };
       change({ panels: false });
       return;
     }
@@ -765,7 +783,8 @@ export function initTools(app, env) {
     if (app.tool === 'piece') return 'Click panels to fill them · they share one layer · Alt+click fills one panel of a group by itself · G starts a new one';
     if (app.tool === 'text') return 'Click where the text goes';
     if (app.mode === 'parts' && app.tool === 'select' && !env.selectedLayers().length) return app.board ? `Add text, a logo or a shape: it goes on ${theBoard(app.board.p)}` : 'Click a part on the sheet, or pick one from the list';
-    if (app.tool === 'select' && selRepAim() && !selFade()) return 'Drag the two dots: the copies fade or shrink to nothing as far from the ring as the dot is · Shift holds 45°';
+    if (app.tool === 'select' && selRepAim() && !selFade()) return 'Drag the two dots: the copies fade or shrink to nothing as far from the ring as the dot is · Shift holds 45°' + (repMates().length ? ' · the arrow sets which way they go' : '');
+    if (app.tool === 'select' && repMates().length && !selFade()) return 'Drag the arrow to set which way the copies go · Shift turns in steps · drag the layer to move it · the round handle turns it';
     if (app.tool === 'select' && selFade()) return fadeMates().length > 1 ? 'Drag the two dots to aim the fade for all of them · Shift holds 45°' : 'Drag the two dots to aim the fade · Shift holds 45°';
     if (app.tool === 'select' && env.selectedLayers().length > 1) return `${env.selectedLayers().length} layers · drag to move them · white corners resize them · the round handle turns them · ${env.selectedLayers().every(l => l.groupId && l.groupId === env.selectedLayers()[0].groupId) ? 'double-click one to pick it alone' : 'Ctrl+G groups'}`;
     if (app.tool === 'select' && selPic()) return 'Drag a corner to resize · the round handle turns it · Shift turns in steps · the blue dot bends it (double-click: straight)';
@@ -978,6 +997,14 @@ export function initTools(app, env) {
       const fr = frameFor(manyBox(selMany()));
       frameLine(fr);
       fr.corners.forEach((q) => square(q, 5, '#ffffff'));
+    }
+    const arrow = repArrow();
+    if (arrow) { // which way a Repeat's copies go
+      const { from: A, to: B, way: w } = arrow, tip = (k, side) => [B.x + w.x * k - w.y * side, B.y + w.y * k + w.x * side];
+      ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y);
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4; ctx.stroke(); ctx.strokeStyle = accent; ctx.lineWidth = 2; ctx.stroke();
+      ctx.beginPath(); ctx.arc(B.x, B.y, 9, 0, Math.PI * 2); ctx.fillStyle = accent; ctx.fill(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(...tip(-1.5, -3.5)); ctx.lineTo(...tip(2.5, 0)); ctx.lineTo(...tip(-1.5, 3.5)); ctx.stroke();
     }
     const fadeDots = () => { // where the fade starts (a ring) and where it ends (a dot)
       const faded = app.tool === 'select' ? selFade() : null, rep = app.tool === 'select' ? selRepAim() : null;
