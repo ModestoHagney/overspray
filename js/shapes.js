@@ -376,10 +376,10 @@ export const BAND_ENDS = { square: 'Square', round: 'Round', point: 'Point', sla
 // One end, from the band's one side to its other: [how far in from the tip, which side
 // (1 to -1), the bend of the line leaving it, the same two ways]
 const EIGHTH = Math.PI / 4, OUT = 1 / Math.cos(EIGHTH / 2); // half a circle, as four bends
-const round = (a, r = 1) => [1 - r * Math.cos(a), r * Math.sin(a)];
+const onRound = (a, r = 1) => [1 - r * Math.cos(a), r * Math.sin(a)];
 const END_POINTS = {
   square: [[0, 1], [0, -1]],
-  round: [2, 1, 0, -1, -2].map((k) => (k > -2 ? [...round(k * EIGHTH), round((k - 0.5) * EIGHTH, OUT)] : round(k * EIGHTH))),
+  round: [2, 1, 0, -1, -2].map((k) => (k > -2 ? [...onRound(k * EIGHTH), onRound((k - 0.5) * EIGHTH, OUT)] : onRound(k * EIGHTH))),
   point: [[1, 1], [0, 0], [1, -1]],
   slant: [[0, 1], [1, -1]],
   notch: [[0, 1], [1, 0], [0, -1]],
@@ -387,23 +387,40 @@ const END_POINTS = {
 // how far each goes in from the tip, as a share of the band's width
 const END_DEPTH = { square: 0, round: 0.5, point: 0.5, slant: 1, notch: 0.5 };
 // A straight stripe from a to b, whose ends stop at those two spots whatever their
-// shape. On a band too short for both, they are squeezed to meet.
-export function bandOutline(a, b, width, start = 'square', end = 'square') {
-  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / len, uy = (b.y - a.y) / len, half = width / 2;
+// shape. On a band too short for both, they are squeezed to meet. flip: 1, or -1 for its
+// mirror image (only a slant shows it). The end's points come first, then the start's.
+export function bandOutline(a, b, width, start = 'square', end = 'square', flip = 1) {
+  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / len, uy = (b.y - a.y) / len, half = width / 2 * flip;
   const deep = (END_DEPTH[start] + END_DEPTH[end]) * width, fit = deep > len ? len / deep : 1;
-  const out = [];
   const cap = (tip, dir, kind) => { // dir: 1 at the end, -1 at the start, which is the same turned round
     const d = END_DEPTH[kind] * width * fit;
     const at = ([into, side]) => ({ x: tip.x + dir * (-ux * into * d - uy * side * half), y: tip.y + dir * (-uy * into * d + ux * side * half) });
-    for (const p of END_POINTS[kind]) {
-      const q = at(p), last = out[out.length - 1];
-      if (p[2]) q.c = at(p[2]);
-      if (last && Math.hypot(last.x - q.x, last.y - q.y) < 0.01) out.pop(); // two squeezed ends that meet
-      out.push(q);
-    }
+    return END_POINTS[kind].map((p) => (p[2] ? { ...at(p), c: at(p[2]) } : at(p)));
   };
-  cap(b, 1, end); cap(a, -1, start);
-  const p = out[0], q = out[out.length - 1];
-  if (Math.hypot(p.x - q.x, p.y - q.y) < 0.01) out.pop();
-  return out;
+  return [...cap(b, 1, end), ...cap(a, -1, start)];
+}
+// The band a shape still is, read back off its points, so it can be moved, turned, sized or
+// flipped by anything and stay one: { a, b, width, start, end, flip }. ends: the two it was
+// made with (layer.band). null once its points are no longer a band's.
+export function bandOf(pts, ends) {
+  if (!ends || !Array.isArray(pts) || !END_POINTS[ends.start] || !END_POINTS[ends.end]) return null;
+  const { start, end } = ends, n = END_POINTS[end].length;
+  if (pts.length !== n + END_POINTS[start].length) return null;
+  const e = pts.slice(0, n), s = pts.slice(n), e1 = e[n - 1], s1 = s[s.length - 1];
+  const mid = (p, q) => ({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
+  const tip = (cap, kind) => (kind === 'round' ? cap[2] : kind === 'point' ? cap[1] : mid(cap[0], cap[cap.length - 1])); // (a slant's: half way down its cut)
+  // which way it runs: along its longer side, or from tip to tip when its ends leave it no sides
+  const sides = [[s[0], e1], [s1, e[0]]].sort((p, q) => Math.hypot(q[1].x - q[0].x, q[1].y - q[0].y) - Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y));
+  let [from, to] = sides[0];
+  if (Math.hypot(to.x - from.x, to.y - from.y) < 1) { from = tip(s, start); to = tip(e, end); }
+  const len = Math.hypot(to.x - from.x, to.y - from.y);
+  if (!len) return null;
+  const ux = (to.x - from.x) / len, uy = (to.y - from.y) / len;
+  const across = (e[0].x - e1.x) * -uy + (e[0].y - e1.y) * ux, width = Math.abs(across), flip = across < 0 ? -1 : 1;
+  const along = (p) => p.x * ux + p.y * uy, side = -e1.x * uy + e1.y * ux + across / 2; // its middle line
+  const at = (t) => ({ x: t * ux - side * uy, y: t * uy + side * ux });
+  const b = at(along(end === 'slant' ? e[0] : tip(e, end))), a = at(along(start === 'slant' ? s[0] : tip(s, start)));
+  const near = (p, q) => !p === !q && (!p || Math.hypot(p.x - q.x, p.y - q.y) < 0.3);
+  const again = bandOutline(a, b, width, start, end, flip);
+  return width && again.every((p, i) => near(p, pts[i]) && near(p.c, pts[i].c) && !pts[i].m) ? { a, b, width, start, end, flip } : null;
 }

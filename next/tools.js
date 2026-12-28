@@ -356,6 +356,7 @@ export function initTools(app, env) {
     const layer = createFillLayer(app.colour);
     layer.shape = 'path';
     layer.name = 'Band ' + (app.doc.layers.filter(l => /^Band \d+/.test(l.name)).length + 1);
+    layer.band = { ...app.bandEnds };
     setShape(layer, bandPts());
     addLayer(layer);
   }
