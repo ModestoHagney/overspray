@@ -276,11 +276,13 @@ test('what only changes the shine stays that way where it is mirrored and carrie
 
 test('the arrow of a Repeat points where its copies go, and pointing it somewhere gives that angle', async () => {
   const { cleanRepeat, repeatOffsets, repeatLine, repeatAngleTo } = await import('../js/engine.js');
-  const l = shape([{ x: 50, y: 20 }, { x: 150, y: 20 }, { x: 50, y: 60 }]);
+  const l = shape([{ x: 1050, y: 1020 }, { x: 1150, y: 1020 }, { x: 1050, y: 1060 }]);
   for (const turn of [0, 30]) for (const way of ['across', 'down', 'grid']) for (const angle of [0, 15, -120]) {
     l.turn = turn; l.repeat = cleanRepeat({ way, count: 3, rows: 3, gapX: 10, gapY: 10, angle });
-    const { from, way: w } = repeatLine(l), next = repeatOffsets(l).list[1], len = Math.hypot(next.x, next.y);
+    const { from, way: w, step, on } = repeatLine(l), next = repeatOffsets(l).list[1], len = Math.hypot(next.x, next.y);
     assert.ok(Math.abs(next.x / len - w.x) < 1e-6 && Math.abs(next.y / len - w.y) < 1e-6, `${way} ${angle}, turned ${turn}`);
+    assert.ok(Math.abs(step - len) < 1e-6, 'and how far apart they are');
+    assert.equal(on, 3, 'and how many are on the sheet');
     assert.equal(repeatAngleTo(l, { x: from.x + w.x * 80, y: from.y + w.y * 80 }), angle);
   }
 });
