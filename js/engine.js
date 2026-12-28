@@ -757,15 +757,16 @@ function workOutOffsets(layer) {
       out.push({ x, y });
     }
   }
-  return { cx, cy, W, H, list: out, ex, ey };
+  return { cx, cy, W, H, list: out, ex, ey, u, v };
 }
 // Which way a Repeat's copies go, for the arrow on the sheet: from the layer's
-// middle, a unit vector. Down goes its own way; a grid goes by its rows.
+// middle, a unit vector, how far apart the copies are along it, and how many of
+// them reach the sheet (`on`). Down goes its own way; a grid goes by its rows.
 export function repeatLine(layer) {
-  const { cx, cy, W, H, ex, ey } = repeatOffsets(layer), t = layer.repeat.angle * Math.PI / 180, c = Math.cos(t), s = Math.sin(t);
-  const [u, v] = layer.repeat.way === 'down' ? [-s, c] : [c, s];
-  const x = ex.x * u + ey.x * v, y = ex.y * u + ey.y * v, len = Math.hypot(x, y) || 1;
-  return { from: { x: cx, y: cy }, way: { x: x / len, y: y / len }, W, H };
+  const { cx, cy, W, H, u, v, list } = repeatOffsets(layer), { x, y } = layer.repeat.way === 'down' ? v : u, step = Math.hypot(x, y);
+  let on = 1;
+  for (const o of list) on = Math.max(on, Math.round((o.x * x + o.y * y) / (step * step)) + 1);
+  return { from: { x: cx, y: cy }, way: { x: x / step, y: y / step }, step, on, W, H };
 }
 // → the Angle, in whole degrees, that sends the copies toward p
 export function repeatAngleTo(layer, p) {

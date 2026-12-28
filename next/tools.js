@@ -100,14 +100,21 @@ export function initTools(app, env) {
   // the selected layer's Repeat, when its copies fade out or shrink: two dots of its own aim that.
   // ponytail: the dots stay put when the layer turns; turn them with it if that's ever missed
   const selRepAim = () => { const l = selLayer(); return app.mode === 'paint' && editable(l) && l.repeat && (l.repeat.fadeOut || l.repeat.shrink) ? l : null; };
-  // a Repeat's arrow: which way its copies go. With several layers selected it is
-  // the first one's, and turning it turns them all, as the Angle slider does
+  // a Repeat's arrow: which way its copies go, and how many: it stands past the last
+  // one, and pulling it out adds more. With several layers selected it is the first
+  // one's, and they all follow it.
   const repMates = () => (app.mode === 'paint' && app.tool === 'select' ? env.selectedLayers().filter(l => l.repeat && l.repeat.way !== 'scatter' && !l.locked && l.visible) : []);
+  const repKey = (l) => (l.repeat.fill ? null : l.repeat.way === 'down' ? 'rows' : 'count'); // the setting it pulls; To the edge has no number
   function repArrow() {
     const l = repMates()[0];
     if (!l) return null;
-    const { from, way, W, H } = repeatLine(l), a = onScreen(from), many = selMany(), b = many && manyBox(many);
-    const len = Math.min(260, (b ? Math.hypot(b.hw, b.hh) : Math.hypot(W, H) / 2) * app.view.zoom + 50); // clear of its frame, but never far off on a big one
+    const { from, way, step, on, W, H } = repeatLine(l), a = onScreen(from), many = selMany(), b = many && manyBox(many);
+    let len = Math.min(260, (b ? Math.hypot(b.hw, b.hh) : Math.hypot(W, H) / 2) * app.view.zoom + 50); // clear of its frame, but never far off on a big one
+    if (drag && drag.kind === 'repTurn' && drag.len) len = drag.len; // under the pointer while it is pulled
+    else if (repKey(l)) { // past the last copy, or as far that way as is in view
+      const { w, h } = env.viewSize(), room = (p, d, end) => (d > 1e-6 ? (end - 20 - p) / d : d < -1e-6 ? (20 - p) / d : Infinity);
+      len = Math.max(len, Math.min(len + (on - 1) * step * app.view.zoom, room(a.x, way.x, w), room(a.y, way.y, h)));
+    }
     return { layer: l, from: a, to: { x: a.x + way.x * len, y: a.y + way.y * len }, way };
   }
   // where the turn handle sits: out from the middle of the top edge
@@ -494,7 +501,7 @@ export function initTools(app, env) {
       for (const end of ['b', 'a']) if (far(onScreen(ends[end]), s) <= GRAB) { drag = { kind: 'repAim', layer: rep, end }; return; }
     }
     const arrow = repArrow();
-    if (arrow && far(arrow.to, s) <= GRAB) { drag = { kind: 'repTurn', layer: arrow.layer }; return; }
+    if (arrow && far(arrow.to, s) <= GRAB) { drag = { kind: 'repTurn', layer: arrow.layer, d0: far(arrow.from, s) }; return; }
     const many = selMany();
     if (many) {
       const b = manyBox(many), fr = frameFor(b);
@@ -612,8 +619,21 @@ export function initTools(app, env) {
       return;
     }
     if (drag.kind === 'repTurn') {
-      const { from } = repeatLine(l), angle = repeatAngleTo(l, e.shiftKey ? snapAngle(from, p, 15) : p);
-      for (const m of repMates()) m.repeat = { ...m.repeat, angle };
+      const { from } = repeatLine(l), q = e.shiftKey ? snapAngle(from, p, 15) : p, d = far(onScreen(from), onScreen(p));
+      if (d < 12) return; // on the layer's middle: no way to point
+      drag.len = d;
+      for (const m of repMates()) { // each from its own middle, so they all go the way the arrow points
+        const o = repeatLine(m).from;
+        m.repeat = { ...m.repeat, angle: repeatAngleTo(m, { x: o.x + q.x - from.x, y: o.y + q.y - from.y }) };
+      }
+      const key = repKey(l), pull = d - drag.d0;
+      if (key && Math.abs(pull) > 24) { // a wobble while it is swung round is not a pull
+        const line = repeatLine(l), step = line.step * app.view.zoom; // counted from the last copy on the sheet: past it nothing would show
+        const n = Math.max(1, Math.min(100, line.on + Math.round(pull / step)));
+        drag.d0 += (n - line.on) * step; // counted from here on, so swinging it to where copies sit closer adds none
+        if (n !== line.on) for (const m of repMates()) if (repKey(m)) m.repeat = { ...m.repeat, [repKey(m)]: n };
+      }
+      env.slid({ 'f-rep-angle': l.repeat.angle, ...(key ? { ['f-rep-' + key]: l.repeat[key] } : {}) });
       change({ panels: false });
       return;
     }
@@ -783,8 +803,8 @@ export function initTools(app, env) {
     if (app.tool === 'piece') return 'Click panels to fill them · they share one layer · Alt+click fills one panel of a group by itself · G starts a new one';
     if (app.tool === 'text') return 'Click where the text goes';
     if (app.mode === 'parts' && app.tool === 'select' && !env.selectedLayers().length) return app.board ? `Add text, a logo or a shape: it goes on ${theBoard(app.board.p)}` : 'Click a part on the sheet, or pick one from the list';
-    if (app.tool === 'select' && selRepAim() && !selFade()) return 'Drag the two dots: the copies fade or shrink to nothing as far from the ring as the dot is · Shift holds 45°' + (repMates().length ? ' · the arrow sets which way they go' : '');
-    if (app.tool === 'select' && repMates().length && !selFade()) return 'Drag the arrow to set which way the copies go · Shift turns in steps · drag the layer to move it · the round handle turns it';
+    if (app.tool === 'select' && selRepAim() && !selFade()) return 'Drag the two dots: the copies fade or shrink to nothing as far from the ring as the dot is · Shift holds 45°' + (repMates().length ? ' · the arrow sets which way they go and how many' : '');
+    if (app.tool === 'select' && repMates().length && !selFade()) return 'Swing the arrow to set which way the copies go, pull it out for more · Shift turns in steps · drag the layer to move it · the round handle turns it';
     if (app.tool === 'select' && selFade()) return fadeMates().length > 1 ? 'Drag the two dots to aim the fade for all of them · Shift holds 45°' : 'Drag the two dots to aim the fade · Shift holds 45°';
     if (app.tool === 'select' && env.selectedLayers().length > 1) return `${env.selectedLayers().length} layers · drag to move them · white corners resize them · the round handle turns them · ${env.selectedLayers().every(l => l.groupId && l.groupId === env.selectedLayers()[0].groupId) ? 'double-click one to pick it alone' : 'Ctrl+G groups'}`;
     if (app.tool === 'select' && selPic()) return 'Drag a corner to resize · the round handle turns it · Shift turns in steps · the blue dot bends it (double-click: straight)';

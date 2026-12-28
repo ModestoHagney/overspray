@@ -4306,7 +4306,7 @@ async function boot() {
   tools = initTools(app, {
     screenToDoc, docToScreen, change, requestDraw,
     select: actions.select, setTool: actions.setTool, toolChanged,
-    say: ui.say, refreshChrome: ui.refreshChrome,
+    say: ui.say, refreshChrome: ui.refreshChrome, slid: ui.slid, viewSize: () => ({ w: cv.clientWidth, h: cv.clientHeight }),
     endTrim: actions.endTrim, endPicking: actions.endPicking, cancelPicking: actions.cancelPicking, pickPanel: actions.pickPanel, addText: actions.addText,
     selectedLayers, selectMany: actions.selectMany,
     looseSet: looseAt, // the part of a row on the Parts tab

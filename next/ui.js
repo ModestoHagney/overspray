@@ -1172,6 +1172,13 @@ export function initUI(app, actions, version) {
   // A slider and the box beside it are one control. A value typed in the box
   // moves the slider and is announced as the slider's own change, so nothing
   // else needs to know about the box; a dragged slider fills the box in.
+  const fillIn = (t) => {
+    const bar = t.closest('.fillbar');
+    if (bar) bar.style.cssText = slVars(+t.value, +t.min, +t.max);
+    for (const box of document.querySelectorAll(`.nbox[data-for="${t.id}"]`)) if (document.activeElement !== box) box.value = t.value; // not under a half-typed number
+  };
+  // sliders kept up with a drag on the sheet: { id: value }
+  const slid = (vals) => { for (const [id, v] of Object.entries(vals)) { const t = $(id); if (t) { t.value = v; fillIn(t); } } };
   document.addEventListener('input', (e) => {
     const t = e.target;
     if (t.classList && t.classList.contains('nbox')) {
@@ -1180,9 +1187,7 @@ export function initUI(app, actions, version) {
       s.value = v;
       s.dispatchEvent(new Event('input', { bubbles: true }));
     } else if (t.type === 'range') {
-      const bar = t.closest('.fillbar');
-      if (bar) bar.style.cssText = slVars(+t.value, +t.min, +t.max);
-      for (const box of document.querySelectorAll(`.nbox[data-for="${t.id}"]`)) if (document.activeElement !== box) box.value = t.value; // not under a half-typed number
+      fillIn(t);
     } else if (t.type === 'color' && t.id) { // its code beside it
       const box = document.querySelector(`[data-hexfor="${t.id}"]`);
       if (box && document.activeElement !== box) box.value = t.value.toUpperCase();
@@ -2358,5 +2363,5 @@ export function initUI(app, actions, version) {
 
   // put the cursor in a Properties box, ready to type over what is there
   const focusField = (id) => { const el = $(id); if (el) { el.focus(); if (el.select) el.select(); } };
-  return { pickStop, refresh, refreshChrome, say, fixed, showCard, offer, closeOffer, ask, askText, zoneSubmit, pictureParts, pickList, oldItems, pickProject, carSetup, preferences, shortcuts, whatsNew, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
+  return { pickStop, refresh, refreshChrome, slid, say, fixed, showCard, offer, closeOffer, ask, askText, zoneSubmit, pictureParts, pickList, oldItems, pickProject, carSetup, preferences, shortcuts, whatsNew, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
 }
