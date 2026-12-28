@@ -3609,8 +3609,8 @@ const actions = {
         const c = !p.points && pit(p.x + p.w / 2, p.y + p.h / 2);
         if (c && c !== p.color) { p.color = c; p.ref = null; boxes++; }
       }
-      // blended layers (shading) and glows are not colours of the livery
-      const kept = keepColours(layers.filter(e => e.visible && !e.blend && !e.glow).map(e => { // (of a clipped one, what shows)
+      // blended layers (shading), glows and shadows are not colours of the livery
+      const kept = keepColours(layers.filter(e => e.visible && !e.blend && !e.under).map(e => { // (of a clipped one, what shows)
         const src = e.seen || e.canvas, k = e.canvas.width / src.width;
         return { name: e.name, src, scale: e.scale * k, scaleY: e.scaleY && e.scaleY * k };
       }));

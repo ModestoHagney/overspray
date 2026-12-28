@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mendPsd, effectsOn, rampOf, runOf, glowOf, rgbOf } from '../js/psdfx.js';
+import { mendPsd, effectsOn, rampOf, runOf, glowOf, strokeOf, rgbOf } from '../js/psdfx.js';
 import { blendFrom } from '../js/blend.js';
 
 createRequire(import.meta.url)('../js/vendor/ag-psd.min.js'); // it leaves itself on globalThis
@@ -66,12 +66,12 @@ test('a file that is not laid out as expected is left to the reader', () => {
 });
 
 test('only effects that are on are used, and what cannot be drawn is named', () => {
-  const fx = { solidFill: [{ enabled: true, blendMode: 'normal', opacity: 0.5, color: white }], gradientOverlay: [{ enabled: false, gradient }], stroke: [{ enabled: true }], dropShadow: [{ enabled: false }], patternOverlay: { enabled: true, blendMode: 'normal', pattern: { id: 'gone' } }, outerGlow: { enabled: true, blendMode: 'normal', color: black, opacity: 1, size: px(18), choke: px(17), range: 0.5 } };
+  const fx = { solidFill: [{ enabled: true, blendMode: 'normal', opacity: 0.5, color: white }], gradientOverlay: [{ enabled: false, gradient }], satin: { enabled: true }, stroke: [{ enabled: true, fillType: 'pattern', pattern: { id: 'gone' }, size: px(3) }], dropShadow: [{ enabled: false }], patternOverlay: { enabled: true, blendMode: 'normal', pattern: { id: 'gone' } }, outerGlow: { enabled: true, blendMode: 'normal', color: black, opacity: 1, size: px(18), choke: px(17), range: 0.5 } };
   const got = effectsOn(fx, new Map(), blendFrom);
   assert.deepEqual(got.overlays.map(o => [o.kind, o.opacity]), [['colour', 0.5]]);
-  assert.deepEqual(got.left, ['Stroke', 'Pattern Overlay']);
+  assert.deepEqual(got.left, ['Satin', 'Pattern Overlay', 'Stroke']);
   assert.deepEqual([got.glow.size, got.glow.spread], [18, 0.17]);
-  assert.deepEqual(effectsOn({ ...fx, disabled: true }, new Map(), blendFrom), { overlays: [], glow: null, left: [] });
+  assert.deepEqual(effectsOn({ ...fx, disabled: true }, new Map(), blendFrom), { overlays: [], glow: null, shadows: [], strokes: [], left: [], near: [] });
 });
 
 test('a gradient mixes as Photoshop\'s does, from where Photoshop starts it', () => {
@@ -111,4 +111,31 @@ test('the import says what came in, in whole sentences', async () => {
     "66 layers added at the bottom. 10 colours and 6 spec areas came in too, and the pit boxes took the file's colours. 2 layers are hidden, as in the file. Text came in as pictures (17).");
   assert.equal(importSaid(3, { kept: 0, areas: 0, boxes: 1, lost: { ...none, hidden: 1, list: [{ name: 'Logo', why: ['Stroke left out'] }] } }),
     "3 layers added at the bottom. The pit boxes took the file's colours. 1 layer is hidden, as in the file. 1 looks different from the file.");
+});
+
+test('a shadow falls away from the light, by the file\'s own angle when it is set to that', () => {
+  const s = { enabled: true, blendMode: 'multiply', color: black, opacity: 0.6, size: px(8), choke: px(25), distance: px(10), angle: 90 };
+  const of = (e, light) => effectsOn({ dropShadow: [e] }, new Map(), blendFrom, light).shadows[0];
+  const got = of(s);
+  assert.deepEqual([got.dx, got.dy, got.size, got.spread, got.opacity, got.blend], [0, 10, 8, 0.25, 0.6, 'multiply']);
+  assert.deepEqual([of({ ...s, angle: 180 }).dx, of({ ...s, angle: 0 }).dx], [10, -10]);
+  near(of({ ...s, useGlobalLight: true }, 180).dx, 10, 0);
+  assert.deepEqual(effectsOn({ dropShadow: [{ ...s, contour: { name: 'Cone', curve: [{ x: 0, y: 0 }, { x: 128, y: 255 }, { x: 255, y: 0 }] } }] }, new Map(), blendFrom).near, ['Drop Shadow']);
+  // half as strong as the edge it falls from: a soft edge crosses its shape's own half way
+  const w = 80, h = 60, a = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < 40; x++) a[y * w + x] = 1;
+  glowOf(a, w, h, { size: 9, spread: 0, range: 1 });
+  near((a[30 * w + 39] + a[30 * w + 40]) / 2, 0.5, 0.01);
+  near(a[30 * w + 20], 1, 0.01);
+});
+
+test('a stroke is as wide as it says, on the side it says', () => {
+  const w = 60, h = 60, a = new Float32Array(w * h);
+  for (let y = 20; y < 40; y++) for (let x = 20; x < 40; x++) a[y * w + x] = 1;
+  const across = (list) => (list ? [...list.slice(30 * w, 30 * w + 30)].reduce((t, v) => t + v, 0) : 0);
+  for (const [position, out, into] of [['outside', 4, 0], ['inside', 0, 4], ['center', 2, 2]]) {
+    const s = strokeOf(a, w, h, { size: 4, position });
+    near(across(s.out) - (s.out ? s.out[30 * w + 20] : 0), out, 0.01); near(across(s.into) - (s.into ? s.into.slice(30 * w, 30 * w + 20).reduce((t, v) => t + v, 0) : 0), into, 0.01);
+    if (s.out) assert.equal(s.out[30 * w + 30], 0, 'none in the middle');
+  }
 });

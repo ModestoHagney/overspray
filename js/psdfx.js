@@ -1,7 +1,10 @@
 // Photoshop's layer effects ("Blending Options"), drawn as Photoshop draws them
 // into the pictures an imported PSD comes in as: Colour, Gradient and Pattern
-// Overlay, and Outer Glow, on a layer or on a whole group. How each is worked
-// out was measured on a livery's own flattened picture: within a step or two of 255.
+// Overlay, Outer Glow, Drop Shadow and Stroke, on a layer or on a whole group. How the
+// overlays and the glow are worked out was measured on a livery's own flattened picture:
+// within a step or two of 255. (No file with a shadow or a stroke was at hand to measure:
+// the shadow is the glow's sums at half its strength, cast from the shape without its
+// stroke; a stroke is every spot within its width of the shape's edge.)
 // The first half has no canvas in it.
 
 // ---------- the file itself ----------
@@ -108,21 +111,43 @@ function plane(b, v, o, to, w, h, packed) {
 // ---------- which effects ----------
 const NAMES = { dropShadow: 'Drop Shadow', innerShadow: 'Inner Shadow', innerGlow: 'Inner Glow', bevel: 'Bevel', satin: 'Satin', stroke: 'Stroke', solidFill: 'Colour Overlay', gradientOverlay: 'Gradient Overlay', patternOverlay: 'Pattern Overlay', outerGlow: 'Outer Glow' };
 // A layer's or a group's effects that are switched on. overlays: bottom first, as
-// they are laid; glow; left: the names of those that cannot be drawn here
-export function effectsOn(fx, patterns, blendOf) {
-  const out = { overlays: [], glow: null, left: [] };
+// they are laid; glow; shadows and strokes, bottom first too; left: the names of those that
+// cannot be drawn here; near: of those drawn without a curve they have (Contour).
+// light: the file's own angle, for a shadow set to Use Global Light
+export function effectsOn(fx, patterns, blendOf, light = null) {
+  const out = { overlays: [], glow: null, shadows: [], strokes: [], left: [], near: [] };
   if (!fx || fx.disabled) return out;
   const on = (k) => [].concat(fx[k] || []).filter(e => e.enabled);
-  for (const k of ['dropShadow', 'innerShadow', 'innerGlow', 'bevel', 'satin', 'stroke']) if (on(k).length) out.left.push(NAMES[k]);
+  for (const k of ['innerShadow', 'innerGlow', 'bevel', 'satin']) if (on(k).length) out.left.push(NAMES[k]);
+  const paint = { // what a stroke or an overlay is filled with, or nothing when it cannot be drawn
+    pattern: (e, id, phase = e.phase) => { const tile = patterns.get(id); return tile && { kind: 'pattern', tile, scale: e.scale ?? 1, angle: e.angle || 0, align: e.align !== false, phase: phase || { x: 0, y: 0 } }; },
+    gradient: (e, g, type = 'linear') => { const ramp = SHAPES.has(type) && rampOf(g, e.reverse, e.interpolationMethod); return ramp && { kind: 'gradient', ramp, type, angle: e.angle || 0, scale: e.scale ?? 1, align: e.align !== false, offset: e.offset || { x: 0, y: 0 } }; },
+    colour: (e) => { const c = rgbOf(e.color); return c && { kind: 'colour', css: css(c) }; },
+  };
+  const bent = (e) => !!(e.contour && (e.contour.curve || []).some(q => Math.abs(q.x - q.y) > 2)), near = (k, e) => { if (bent(e) && !out.near.includes(NAMES[k])) out.near.push(NAMES[k]); };
   const lay = (k, make) => { for (const e of on(k).reverse()) { const made = blendOf(e.blendMode) === undefined ? null : make(e); made ? out.overlays.push({ ...made, opacity: e.opacity ?? 1, blend: blendOf(e.blendMode) }) : out.left.push(NAMES[k]); } };
-  lay('patternOverlay', (e) => { const tile = e.pattern && patterns.get(e.pattern.id); return tile && { kind: 'pattern', tile, scale: e.scale ?? 1, angle: e.angle || 0, align: e.align !== false, phase: e.phase || { x: 0, y: 0 } }; });
-  lay('gradientOverlay', (e) => { const ramp = SHAPES.has(e.type || 'linear') && rampOf(e.gradient, e.reverse, e.interpolationMethod); return ramp && { kind: 'gradient', ramp, type: e.type || 'linear', angle: e.angle || 0, scale: e.scale ?? 1, align: e.align !== false, offset: e.offset || { x: 0, y: 0 } }; });
-  lay('solidFill', (e) => { const c = rgbOf(e.color); return c && { kind: 'colour', css: css(c) }; });
+  lay('patternOverlay', (e) => e.pattern && paint.pattern(e, e.pattern.id));
+  lay('gradientOverlay', (e) => paint.gradient(e, e.gradient, e.type));
+  lay('solidFill', paint.colour);
   const g = on('outerGlow')[0];
   if (g) {
     const c = rgbOf(g.color) || (g.gradient && ((r) => r && r[0].c)(rampOf(g.gradient)));
     if (c) out.glow = { css: css(c), rgb: c, opacity: g.opacity ?? 1, size: g.size ? g.size.value : 0, spread: (g.choke ? g.choke.value : 0) / 100, range: g.range || 0.5, blend: blendOf(g.blendMode) || null };
     else out.left.push(NAMES.outerGlow);
+    if (out.glow) near('outerGlow', g);
+  }
+  for (const e of on('dropShadow').reverse()) {
+    const c = rgbOf(e.color), blend = blendOf(e.blendMode), size = e.size ? e.size.value : 0, far = e.distance ? e.distance.value : 0;
+    const t = (e.useGlobalLight && light !== null ? light : e.angle || 0) * Math.PI / 180; // where the light comes from
+    if (!c || blend === undefined) { out.left.push(NAMES.dropShadow); continue; }
+    out.shadows.push({ rgb: c, opacity: e.opacity ?? 1, size, spread: (e.choke ? e.choke.value : 0) / 100, range: 1, dx: Math.round(-Math.cos(t) * far) + 0, dy: Math.round(Math.sin(t) * far) + 0, blend });
+    near('dropShadow', e);
+  }
+  for (const e of on('stroke').reverse()) {
+    const blend = blendOf(e.blendMode), size = e.size ? e.size.value : 0, { gradient: g, pattern: p } = e;
+    const made = e.fillType === 'gradient' ? g && paint.gradient(g, g, g.style) : e.fillType === 'pattern' ? p && paint.pattern(p, p.id) : paint.colour(e);
+    if (!made || blend === undefined || !(size > 0)) { out.left.push(NAMES.stroke); continue; }
+    out.strokes.push({ ...made, size, position: e.position || 'outside', opacity: e.opacity ?? 1, blend });
   }
   return out;
 }
@@ -195,6 +220,17 @@ export function glowOf(a, w, h, { size, spread, range = 0.5 }) {
   const gain = wide > 0 ? 0.5 / Math.max(0.01, range) * 2 : 1;
   for (let i = 0; i < a.length; i++) a[i] = Math.min(1, a[i] * gain);
   return a;
+}
+// ---------- stroke ----------
+// How much of each pixel a stroke covers: → { out: beside the shape, into: over it }, each
+// 0..1, or null for none. a: how solid the shape is, with room for the stroke all round
+export function strokeOf(a, w, h, { size, position }) {
+  const wide = position === 'center' ? size / 2 : size, bit = (v) => Math.max(0, Math.min(1, v));
+  const inner = distances(a.map(v => 1 - v), w, h); // how far in from the edge
+  const into = position === 'outside' ? null : inner.map(d => bit(wide + 1 - d));
+  // (under the shape's own soft edge too, but not under a see-through middle)
+  const out = position === 'inside' ? null : distances(a, w, h).map((d, i) => (d ? bit(wide + 1 - d) : inner[i] <= 1.5 ? 1 : 0));
+  return { out, into };
 }
 // each pixel's distance to the nearest that is at least half solid
 function distances(a, w, h) {
@@ -273,11 +309,13 @@ function styleOf(g, o, box) {
   else for (const r of o.ramp) add(r.at, r);
   return s;
 }
-// The glow round some pictures together (each { canvas, x, y, opacity } in the file) as one
-// picture to go under them: → { canvas, x, y }, or null when there is nothing to glow
+// The glow or the shadow (one with dx, dy) of some pictures together (each { canvas, x, y,
+// opacity } in the file) as one picture to go under them: → { canvas, x, y }, or null when
+// nothing of it shows
 export function glowPicture(parts, glow, page) {
-  const room = Math.ceil(glow.size) + 2;
-  if (!parts.length || !(glow.size > 0)) return null;
+  const { dx = null, dy = 0 } = glow, room = Math.ceil(glow.size) + 2;
+  if (!parts.length || (dx === null && !(glow.size > 0))) return null;
+  parts = parts.map(p => ({ ...p, x: p.x + (dx || 0), y: p.y + dy }));
   const x = Math.max(-room, Math.min(...parts.map(p => p.x))) - room, y = Math.max(-room, Math.min(...parts.map(p => p.y))) - room;
   const w = Math.min(page.w + room, Math.max(...parts.map(p => p.x + p.canvas.width))) + room - x, h = Math.min(page.h + room, Math.max(...parts.map(p => p.y + p.canvas.height))) + room - y;
   if (!(w > 0 && h > 0)) return null;
@@ -295,4 +333,40 @@ export function glowPicture(parts, glow, page) {
   const out = blank(x1 - x0 + 1, y1 - y0 + 1);
   out.getContext('2d').putImageData(img, -x0, -y0);
   return { canvas: out, x: x + x0, y: y + y0 };
+}
+// The strokes of a picture (or, bare, on their own, to go over it): bottom first, each round
+// the picture's outline as it was. → { canvas, x, y }, grown to hold them
+export function stroked(c, at, strokes, page, from, bare = false) {
+  const room = Math.max(...strokes.map(s => (s.position === 'inside' ? 0 : Math.ceil(s.position === 'center' ? s.size / 2 : s.size)))) + 2;
+  const w = c.width + room * 2, h = c.height + room * 2, x = at.x - room, y = at.y - room;
+  const out = blank(w, h), g = out.getContext('2d', { willReadFrequently: true });
+  g.drawImage(c, room, room);
+  const img = g.getImageData(0, 0, w, h), d = img.data, a = new Float32Array(w * h);
+  for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3] / 255;
+  const laid = strokes.map((s) => {
+    const paint = blank(w, h), q = paint.getContext('2d', { willReadFrequently: true }), grown = s.position === 'inside' ? 0 : room - 2;
+    q.translate(-x, -y); // in the file's own coordinates
+    q.fillStyle = styleOf(q, { from, ...s }, s.align === false ? { x: 0, y: 0, ...page } : { x: at.x - grown, y: at.y - grown, w: c.width + grown * 2, h: c.height + grown * 2 });
+    q.fillRect(x, y, w, h);
+    return { ...strokeOf(a, w, h, s), px: q.getImageData(0, 0, w, h).data, opacity: s.opacity };
+  });
+  // Each pixel in two parts, the shape's and what is beside it (in a soft edge there is some of
+  // both), so that of several strokes the ones lower down do not show along the shape's edge
+  const over = new Float64Array(4), beside = new Float64Array(4); // red, green, blue, each times its strength, then the strength
+  const lay = (to, k, f, strong) => { for (let j = 0; j < 4; j++) to[j] = to[j] * (1 - strong) + (j < 3 ? f[k + j] : 1) * strong; };
+  for (let i = 0, k = 0; i < a.length; i++, k += 4) {
+    if (!laid.some(s => (s.out && s.out[i]) || (s.into && s.into[i] && a[i]))) { if (bare) d[k + 3] = 0; continue; }
+    beside.fill(0);
+    for (let j = 0; j < 4; j++) over[j] = bare ? 0 : j < 3 ? d[k + j] : 1;
+    for (const s of laid) {
+      const strong = s.opacity * s.px[k + 3] / 255;
+      if (s.into) lay(over, k, s.px, s.into[i] * strong);
+      if (s.out) lay(beside, k, s.px, s.out[i] * strong);
+    }
+    const all = over[3] * a[i] + beside[3] * (1 - a[i]);
+    for (let j = 0; j < 3; j++) d[k + j] = all ? (over[j] * a[i] + beside[j] * (1 - a[i])) / all : 0;
+    d[k + 3] = all * 255;
+  }
+  g.putImageData(img, 0, 0);
+  return { canvas: out, x, y };
 }
