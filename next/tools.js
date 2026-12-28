@@ -20,7 +20,7 @@
 import { SIZE, createFillLayer, isRegionLayer, toLocal, layerCorners, layerMatrix, regenerateText, bendPicture, bendFor, mostBend, arcNow } from '../js/engine.js';
 import { bounds, flatten, contains, moved, mapped, segmentAt, midOf, bendTo, insertAt, removeAt, snapAngle, nextIndex, SHAPES, aspect, boxOutline, placed, joined } from '../js/shapes.js';
 import { regionOutline, regionById, snapToOutline, trimShape, growOutline, pointInPolygon, labelPoint, groupOf } from '../js/regions.js';
-import { drawLayer, clipPolys, fadeStyleOf, repeatOffsets, copyLook, repeatAim, repeatLine, repeatAngleTo } from '../js/engine.js';
+import { drawLayer, clipPolys, fadeStyleOf, repeatOffsets, copyLook, repeatAim, repeatLine, repeatAngleTo, holdLine } from '../js/engine.js';
 import { fadesAlong } from '../js/patterns.js';
 import { pieceAt } from '../js/mirror.js';
 import { fillOutline, PARTS, theBoard } from '../js/pieces.js';
@@ -181,24 +181,28 @@ export function initTools(app, env) {
     for (let i = 0; i < pts.length; i++) run += far(onScreen(pts[i]), onScreen(pts[nextIndex(pts, i)]));
     return run / pts.length >= 9;
   };
+  // Several turned In place: each about its own middle. The box round them stays as it
+  // is, and the angle on show is the first one's.
+  const turnNow = (l) => (isPic(l) ? l.rotation : l.turn) || 0;
   // a turn begins: about the middle of the box b round the layers, from where the pointer is now
-  const spinFrom = (ls, p, b) => ({
-    kind: 'spin', c: b.c, a0: Math.atan2(p.y - b.c.y, p.x - b.c.x), t0: b.t, many: ls.length > 1, group: ls.length > 1 ? groupOfMany(ls) : null,
-    layers: ls.map(l => ({ l, pts0: null, fade0: l.fadeFrom && l.fadeTo ? [{ ...l.fadeFrom }, { ...l.fadeTo }] : null, turn0: l.turn || 0, x0: l.x, y0: l.y, r0: l.rotation || 0 })),
+  const spinFrom = (ls, p, b, solo = ls.length > 1 && app.inPlace) => ({
+    kind: 'spin', c: b.c, a0: Math.atan2(p.y - b.c.y, p.x - b.c.x), t0: solo ? turnNow(ls[0]) * Math.PI / 180 : b.t, many: ls.length > 1 && !solo, group: ls.length > 1 && !solo ? groupOfMany(ls) : null,
+    layers: ls.map(l => ({ l, c: solo ? (isPic(l) ? { x: l.x, y: l.y } : shapeBox(l).c) : b.c, hold: solo || ls.length === 1 ? holdLine(l) : null, pts0: null, fade0: l.fadeFrom && l.fadeTo ? [{ ...l.fadeFrom }, { ...l.fadeTo }] : null, turn0: l.turn || 0, x0: l.x, y0: l.y, r0: l.rotation || 0 })),
   });
   // a turn, ang radians from where the layers were when it began
-  function spinBy(drag, ang) {
-    const cos = Math.cos(ang), sin = Math.sin(ang), c = drag.c, deg = ang * 180 / Math.PI;
-    const f = (q) => ({ x: c.x + (q.x - c.x) * cos - (q.y - c.y) * sin, y: c.y + (q.x - c.x) * sin + (q.y - c.y) * cos });
+  function spinBy(drag, ang, swing = false) {
+    const cos = Math.cos(ang), sin = Math.sin(ang), deg = ang * 180 / Math.PI;
     for (const d of drag.layers) {
-      const l = d.l;
-      if (isPic(l)) { const q = f({ x: d.x0, y: d.y0 }); l.x = q.x; l.y = q.y; l.rotation = d.r0 + deg; continue; } // text and pictures turn about their own middle, which goes round with the rest
+      const l = d.l, c = d.c;
+      const f = (q) => ({ x: c.x + (q.x - c.x) * cos - (q.y - c.y) * sin, y: c.y + (q.x - c.x) * sin + (q.y - c.y) * cos });
+      if (isPic(l)) { const q = f({ x: d.x0, y: d.y0 }); l.x = q.x; l.y = q.y; l.rotation = d.r0 + deg; if (d.hold) d.hold(swing); continue; } // text and pictures turn about their own middle, which goes round with the rest
       if (!d.pts0) {
         if (isBox(l)) toOutline(l);
         d.pts0 = structuredClone(l.pts);
       }
       reshape(l, d, f);
       l.turn = (d.turn0 + deg) % 360;
+      if (d.hold) d.hold(swing);
     }
     if (drag.many) manyTurn.t = drag.t0 + ang;
     if (drag.group) drag.group.turn = Math.round(((manyTurn.t * 180 / Math.PI) % 360 + 540) % 360 - 180);
@@ -541,7 +545,7 @@ export function initTools(app, env) {
         drag = { kind: 'arch', layer: pic, start: s, went: false, end, off: { x: p.x - m.x, y: p.y - m.y } };
         return;
       }
-      if (far(turnHandle(pic), s) <= GRAB) { drag = { kind: 'turn', layer: pic, a0: ang, r0: pic.rotation || 0 }; return; }
+      if (far(turnHandle(pic), s) <= GRAB) { drag = { kind: 'turn', layer: pic, a0: ang, r0: pic.rotation || 0, hold: holdLine(pic) }; return; }
       if (layerCorners(pic).some(q => far(onScreen(q), s) <= GRAB)) {
         drag = { kind: 'scale', layer: pic, d0: Math.hypot(p.x - pic.x, p.y - pic.y) || 1, s0: pic.scale, sy0: pic.scaleY ?? null };
         return;
@@ -641,6 +645,8 @@ export function initTools(app, env) {
       let r = drag.r0 + (Math.atan2(p.y - l.y, p.x - l.x) - drag.a0) * 180 / Math.PI;
       if (e.shiftKey) r = Math.round(r / 15) * 15;
       l.rotation = ((r + 180) % 360 + 360) % 360 - 180;
+      drag.hold(e.altKey);
+      if (l.repeat) env.slid({ 'f-rep-angle': l.repeat.angle });
       change({ panels: false });
       return;
     }
@@ -673,7 +679,9 @@ export function initTools(app, env) {
       let ang = Math.atan2(p.y - drag.c.y, p.x - drag.c.x) - drag.a0;
       const step = Math.PI / 12;
       if (e.shiftKey) ang = Math.round((drag.t0 + ang) / step) * step - drag.t0; // to 15° steps
-      spinBy(drag, ang);
+      spinBy(drag, ang, e.altKey);
+      const { repeat } = drag.layers[0].l;
+      if (repeat) env.slid({ 'f-rep-angle': repeat.angle });
       change({ panels: false });
       return;
     }
@@ -804,7 +812,7 @@ export function initTools(app, env) {
     if (app.tool === 'text') return 'Click where the text goes';
     if (app.mode === 'parts' && app.tool === 'select' && !env.selectedLayers().length) return app.board ? `Add text, a logo or a shape: it goes on ${theBoard(app.board.p)}` : 'Click a part on the sheet, or pick one from the list';
     if (app.tool === 'select' && selRepAim() && !selFade()) return 'Drag the two dots: the copies fade or shrink to nothing as far from the ring as the dot is · Shift holds 45°' + (repMates().length ? ' · the arrow sets which way they go and how many' : '');
-    if (app.tool === 'select' && repMates().length && !selFade()) return 'Swing the arrow to set which way the copies go, pull it out for more · Shift turns in steps · drag the layer to move it · the round handle turns it';
+    if (app.tool === 'select' && repMates().length && !selFade()) return 'Swing the arrow to set which way the copies go, pull it out for more · Shift turns in steps · drag the layer to move it · the round handle turns each copy · Alt turns the line with them';
     if (app.tool === 'select' && selFade()) return fadeMates().length > 1 ? 'Drag the two dots to aim the fade for all of them · Shift holds 45°' : 'Drag the two dots to aim the fade · Shift holds 45°';
     if (app.tool === 'select' && env.selectedLayers().length > 1) return `${env.selectedLayers().length} layers · drag to move them · white corners resize them · the round handle turns them · ${env.selectedLayers().every(l => l.groupId && l.groupId === env.selectedLayers()[0].groupId) ? 'double-click one to pick it alone' : 'Ctrl+G groups'}`;
     if (app.tool === 'select' && selPic()) return 'Drag a corner to resize · the round handle turns it · Shift turns in steps · the blue dot bends it (double-click: straight)';
@@ -1072,13 +1080,14 @@ export function initTools(app, env) {
   // several selected: the angle their box is turned to, in degrees (null: none of them can turn), and turning them there
   function manyTurnNow() {
     const ls = selMany();
-    return ls ? Math.round(((manyBox(ls).t * 180 / Math.PI) % 360 + 540) % 360 - 180) : null;
+    return ls ? Math.round(((app.inPlace ? turnNow(ls[0]) : manyBox(ls).t * 180 / Math.PI) % 360 + 540) % 360 - 180) : null;
   }
   function turnManyTo(deg) {
     const ls = selMany();
     if (!ls) return;
     const b = manyBox(ls);
-    spinBy(spinFrom(ls, { x: 0, y: 0 }, b), deg * Math.PI / 180 - b.t);
+    const spin = spinFrom(ls, { x: 0, y: 0 }, b);
+    spinBy(spin, deg * Math.PI / 180 - spin.t0);
   }
   // Flip: the selection turns over, left to right (h) or top to bottom,
   // about the middle of the box round it all, so several flip as one

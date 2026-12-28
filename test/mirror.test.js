@@ -286,3 +286,19 @@ test('the arrow of a Repeat points where its copies go, and pointing it somewher
     assert.equal(repeatAngleTo(l, { x: from.x + w.x * 80, y: from.y + w.y * 80 }), angle);
   }
 });
+
+test('turning a repeated layer leaves its line of copies pointing where it did, unless it is to swing round too', async () => {
+  const { cleanRepeat, repeatLine, holdLine } = await import('../js/engine.js');
+  const l = shape([{ x: 1050, y: 1020 }, { x: 1150, y: 1020 }, { x: 1050, y: 1060 }]);
+  for (const way of ['across', 'down', 'grid']) {
+    l.turn = 10; l.repeat = cleanRepeat({ way, count: 3, rows: 3, angle: 25 });
+    const was = repeatLine(l).way, hold = holdLine(l);
+    for (const turn of [37.5, -80, 170]) {
+      l.turn = turn; hold();
+      const now = repeatLine(l).way;
+      assert.ok(Math.hypot(now.x - was.x, now.y - was.y) < 1e-6, `${way} at ${turn}`);
+    }
+    hold(true);
+    assert.equal(l.repeat.angle, 25);
+  }
+});

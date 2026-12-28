@@ -12,7 +12,7 @@ import {
   serializeDoc, deserializeDoc, regenerateText, bendPicture, textFont, TEXT_FONTS, layerCorners, layerMatrix, newId,
   createTextLayer, createImageLayer, createFillLayer, loadImage, registerCustomFont, paintLayers,
   MATERIALS, resolveParams, fadeStyleOf, cleanCredits, cleanRepeat, readPalettes,
-  isClear, isTape
+  isClear, isTape, holdLine,
 } from '../js/engine.js';
 import { canvasToTGA, decodeTGA } from '../js/tga.js';
 import * as persist from '../js/persist.js';
@@ -88,6 +88,7 @@ export const app = {
   mapShow: { colours: true, links: true, centres: true, carColours: true, carLinks: true, carCentres: true }, // Map mode: what shows on the sheet, and on the car with the guide on
   pairOpen: null,                     // Pair panels: the list's open row, { key, ids (one panel, or the two being checked) }
   looseHover: null,                   // Parts tab: the row under the pointer, as app.sel would name it
+  inPlace: false,                     // several layers selected: Rotate turns each about its own middle, not all about one; never saved
   hidLinks: new Set(),                // Map mode: links whose colours are put away for now, see linkId in map.js; never saved
   linkHover: null,                    // Map mode: the link whose row is under the pointer
   linkOn: null,                       // Link edges: the link clicked in a panel's list, until another tool or a press elsewhere
@@ -3273,15 +3274,19 @@ const actions = {
     if (selectedLayers().length > 1) tools.turnManyTo(deg);
     else if (l && l.type === 'fill' && !l.pattern) tools.turnTo(l, deg);
     else return;
+    if (l && l.repeat) ui.slid({ 'f-rep-angle': l.repeat.angle });
     change({ panels: false });
   },
+  setInPlace(on) { app.inPlace = on; ui.refresh(); },
   manyTurn: () => (tools ? tools.manyTurnNow() : null),
   // one setting of the selected layer (or of each selected); text settings redraw the text
   setProp(key, value) {
     if (!actions.selected()) return;
     for (const l of selectedLayers()) {
+      const hold = key === 'rotation' ? holdLine(l) : null; // its copies turn, their line stays
       if (key.startsWith('fx.')) l.fx = { ...(l.fx || {}), [key.slice(3)]: value };
       else l[key] = value;
+      if (hold) { hold(); if (l.repeat) ui.slid({ 'f-rep-angle': l.repeat.angle }); }
       if (l.type === 'text' && TEXT_KEYS.has(key)) {
         if (key === 'text') l.name = String(value).split('\n')[0].trim().slice(0, 24) || 'Text';
         regenerateText(l);

@@ -768,11 +768,24 @@ export function repeatLine(layer) {
   for (const o of list) on = Math.max(on, Math.round((o.x * x + o.y * y) / (step * step)) + 1);
   return { from: { x: cx, y: cy }, way: { x: x / step, y: y / step }, step, on, W, H };
 }
-// → the Angle, in whole degrees, that sends the copies toward p
-export function repeatAngleTo(layer, p) {
+// → the Angle that sends the copies toward p, in whole degrees unless `exact`
+export function repeatAngleTo(layer, p, exact = false) {
   const { cx, cy, ex, ey } = repeatOffsets(layer), x = p.x - cx, y = p.y - cy, k = ex.x * ey.y - ex.y * ey.x || 1;
   const u = (x * ey.y - y * ey.x) / k, v = (ex.x * y - ex.y * x) / k;
-  return Math.round((layer.repeat.way === 'down' ? Math.atan2(-u, v) : Math.atan2(v, u)) * 180 / Math.PI) || 0;
+  const deg = (layer.repeat.way === 'down' ? Math.atan2(-u, v) : Math.atan2(v, u)) * 180 / Math.PI;
+  return (exact ? deg : Math.round(deg)) || 0;
+}
+// A layer about to be turned: its Repeat's Angle is measured from the layer, so
+// turning it would swing the line of copies round too. Call what this gives after
+// each turn: the line points where it did, or (swing) goes round with the layer.
+export function holdLine(layer) {
+  const r = layer.repeat;
+  if (!r || r.way === 'scatter') return () => {};
+  const { way } = repeatLine(layer);
+  return (swing = false) => {
+    const { from } = repeatLine(layer);
+    layer.repeat = { ...layer.repeat, angle: swing ? r.angle : repeatAngleTo(layer, { x: from.x + way.x, y: from.y + way.y }, true) };
+  };
 }
 // Scattered: the layer, then copies dropped at random (by the seed) on its
 // trimmed panels, or anywhere on the sheet, each box at least `space` clear of
