@@ -412,10 +412,13 @@ export function initTools(app, env) {
       const big = isShape(l) || l.pattern ? false : isRegionLayer(l) ? l.rw * l.rh > BIG * SIZE * SIZE
         : !!l.img && l.img.width * l.img.height / (l.img.res || 1) ** 2 * (l.scale || 1) * (l.scaleY ?? l.scale ?? 1) > BIG * SIZE * SIZE;
       if (big && l.id !== app.sel) continue;
-      if (onLayer(l, p) || copyAt(l, p) > 0) return l;
+      if (!onAny(l, p)) continue;
+      const base = l.id !== app.sel && env.clipOf(l); // cut away there: what is under it is meant
+      if (!base || onAny(base, p)) return l;
     }
     return null;
   }
+  const onAny = (l, p) => onLayer(l, p) || copyAt(l, p) > 0;
   // which of a Repeat's copies a doc point falls on (0 the layer itself), or -1
   // ponytail: each copy is taken as the layer moved there, without its random size and turn or other outline
   function copyAt(l, p) {

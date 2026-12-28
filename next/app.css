@@ -313,6 +313,9 @@ body.mapperpage.reviewlist #menus { display: flex !important; }
 .row .twist svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: calc(2.2px * var(--box, 1)); stroke-linecap: round; stroke-linejoin: round; transition: rotate .12s; }
 .row .twist[aria-expanded="true"] svg { rotate: 90deg; }
 .row.grouped:not(.ghead)::before { content: ""; position: absolute; left: 15px; top: 0; bottom: 0; width: 2px; background: var(--track); }
+/* clipped to a layer under it: set in, with an arrow down to it */
+.row .clipto { flex: none; width: 16px; margin-left: 6px; color: var(--muted); }
+.row .clipto svg { width: 16px; height: 16px; display: block; fill: none; stroke: currentColor; stroke-width: calc(1.8px * var(--box, 1)); stroke-linecap: round; stroke-linejoin: round; }
 .linkhead { padding-right: 66px; color: var(--muted); font-size: 13px; text-align: right; }
 .row .name.two { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; }
 .row .name.two > span { overflow: hidden; text-overflow: ellipsis; }
