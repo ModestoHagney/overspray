@@ -101,3 +101,14 @@ test('colours in the ways a PSD gives them', () => {
   near(rgbOf({ k: 50 })[0], 128);
   assert.equal(rgbOf(null), null);
 });
+
+test('the import says what came in, in whole sentences', async () => {
+  globalThis.document ??= { createElement: () => ({ width: 0, height: 0, getContext: () => null }) };
+  const { importSaid } = await import('../js/psd.js');
+  const none = { list: [], text: 0, hidden: 0, patterns: false };
+  assert.equal(importSaid(1, { kept: 0, areas: 0, boxes: 0, lost: none }), '1 layer added at the bottom.');
+  assert.equal(importSaid(66, { kept: 10, areas: 6, boxes: 2, lost: { ...none, text: 17, hidden: 2 } }),
+    "66 layers added at the bottom. 10 colours and 6 spec areas came in too, and the pit boxes took the file's colours. 2 layers are hidden, as in the file. Text came in as pictures (17).");
+  assert.equal(importSaid(3, { kept: 0, areas: 0, boxes: 1, lost: { ...none, hidden: 1, list: [{ name: 'Logo', why: ['Stroke left out'] }] } }),
+    "3 layers added at the bottom. The pit boxes took the file's colours. 1 layer is hidden, as in the file. 1 looks different from the file.");
+});

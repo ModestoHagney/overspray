@@ -355,7 +355,7 @@ export function initMap(app, env) {
     const d = pull, m = map();
     if (d.grip && !d.isMid && !d.shift) { // the first move of a loose handle locks it
       const t = addMid(m, d.link, d.t);
-      if (t === null) { pull = null; env.say('Too close to an end or another handle'); requestDraw(); return; }
+      if (t === null) { pull = null; env.tip('Too close to an end or another handle'); requestDraw(); return; }
       d.t = t; d.isMid = d.made = true;
     }
     if (d.isMid) {
@@ -381,7 +381,7 @@ export function initMap(app, env) {
     if (d.moved) {
       seam = null;
       if (d.isMid || d.shift) env.mapChanged(d.made ? bareNote(d.link, d.twin) : undefined);
-      else env.say(looseHandles(d.link).length ? 'Drag one of the handles, where two colours meet' : 'Zoom in to see the handles, then drag one where two colours meet');
+      else env.tip(looseHandles(d.link).length ? 'Drag one of the handles, where two colours meet' : 'Zoom in to see the handles, then drag one where two colours meet');
     } else requestDraw();
     env.refreshChrome();
   }
@@ -428,7 +428,7 @@ export function initMap(app, env) {
     const m = map(), d = pickedMid;
     if (d.loose && (m.links || []).includes(d.link)) {
       const t = addMid(m, d.link, d.t);
-      if (t === null) { env.say('Too close to an end or another handle'); return; }
+      if (t === null) { env.tip('Too close to an end or another handle'); return; }
       d.t = t; d.loose = false; d.made = true;
       env.refreshChrome(); // the hint can offer to unlock it now
     }
@@ -493,8 +493,8 @@ export function initMap(app, env) {
       picked.span = edgeSpan(pts, e0.x, e0.y, dir * picked.way);
     }
     const to = slideAlong(pts, e0.x, e0.y, dir * picked.way * step, picked.span);
-    if (clashes(picked.ends, to)) { env.say('The two ends need to be apart'); return; }
-    if (!placeEnds(picked.ends, to)) { env.say('A locked handle is in the way'); return; }
+    if (clashes(picked.ends, to)) { env.tip('The two ends need to be apart'); return; }
+    if (!placeEnds(picked.ends, to)) { env.tip('A locked handle is in the way'); return; }
     syncTwins(picked.pairs);
     seam = null;
     requestDraw();
@@ -545,15 +545,15 @@ export function initMap(app, env) {
         return;
       }
       const hit = matchPoint(m, p.x, p.y, 12 / app.view.zoom);
-      if (!hit || !linksInView(m).includes(m.links[hit.index])) { env.say('No link there to remove'); return; }
+      if (!hit || !linksInView(m).includes(m.links[hit.index])) { env.tip('No link there to remove'); return; }
       removeLink(m.links[hit.index]);
       return;
     }
     const n = ends.length;
     if (!one) return edgeClick(edgeSnap(p, null, EDGE_REACH / app.view.zoom, true));
     const hit = linkSnap(p);
-    if (!hit) { env.say(n % 2 ? 'Click the other end on the same panel\'s edge' : 'Click closer to a panel\'s edge'); return; }
-    if (n % 2 && Math.hypot(hit.x - ends[n - 1].x, hit.y - ends[n - 1].y) < 2) { env.say('The two ends need to be apart'); return; }
+    if (!hit) { env.tip(n % 2 ? 'Click the other end on the same panel\'s edge' : 'Click closer to a panel\'s edge'); return; }
+    if (n % 2 && Math.hypot(hit.x - ends[n - 1].x, hit.y - ends[n - 1].y) < 2) { env.tip('The two ends need to be apart'); return; }
     if (!n) first = null;
     ends.push(hit);
     if (ends.length < 4) { hover = null; requestDraw(); env.refreshChrome(); return; }
@@ -563,10 +563,10 @@ export function initMap(app, env) {
   // a click on an edge: the first side of a link, or the side it meets
   function edgeClick(hit) {
     const m = map();
-    if (!hit) { env.say('Click closer to a panel\'s edge'); return; }
+    if (!hit) { env.tip('Click closer to a panel\'s edge'); return; }
     if (!ends.length) {
       const side = edgeSide(m, hit);
-      if (!side) { env.say('No corners on this panel to find an edge by. Ctrl+click places the ends one at a time'); return; }
+      if (!side) { env.tip('No corners on this panel to find an edge by. Ctrl+click places the ends one at a time'); return; }
       first = { click: hit, side };
       ends = [{ region: hit.region, ...side.from }, { region: hit.region, ...side.to }];
       hover = null;
@@ -574,7 +574,7 @@ export function initMap(app, env) {
       return;
     }
     const link = edgeLink(m, sideA(), hit);
-    if (!link) { env.say(regionById(m, hit.region) && !edgeSide(m, hit) ? 'No corners on this panel to find an edge by. Ctrl+click places the ends one at a time' : 'Click the edge it meets: another edge, not the same one'); return; }
+    if (!link) { env.tip(regionById(m, hit.region) && !edgeSide(m, hit) ? 'No corners on this panel to find an edge by. Ctrl+click places the ends one at a time' : 'Click the edge it meets: another edge, not the same one'); return; }
     addLink(link);
   }
   // the side already set, as edgeLink takes it: the edge clicked, or the two ends placed by hand
@@ -658,11 +658,11 @@ export function initMap(app, env) {
     }
     if (step === 'pick') {
       const r = partAt(p);
-      if (r) { layAt = p; layOver = null; env.pickPiece(r.id); } else env.say('Click a part to place');
+      if (r) { layAt = p; layOver = null; env.pickPiece(r.id); } else env.tip('Click a part to place');
       return;
     }
     const made = layHere(cur, p);
-    if (!made) { env.say(`Click where ${partName(cur)} sits on the car`); return; }
+    if (!made) { env.tip(`Click where ${partName(cur)} sits on the car`); return; }
     const twin = setPlace(m, made);
     env.mapChanged(`${cur.name} placed over ${nameOf(made.at.region)}${twin ? `, and ${nameOf(twin.piece.region)} on the other side` : ''}. Drag it into position`);
   }
@@ -704,7 +704,7 @@ export function initMap(app, env) {
     g.drawImage(img, -x0, -y0, SIZE, SIZE);
     const px = g.getImageData(0, 0, w, h).data, gray = Uint8Array.from({ length: w * h }, (_, i) => Math.min(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]));
     const to = snapTo(linesNear(gray, w, h, x0, y0), over.pts, over.mid);
-    if (!to) { env.say('No lines near it that fit. Move it closer, or place it by hand'); return false; }
+    if (!to) { env.tip('No lines near it that fit. Move it closer, or place it by hand'); return false; }
     place.at = shifted(place.at, over.mid, to);
     await layDone(place, 'Snapped to the lines');
     return true;
@@ -737,9 +737,9 @@ export function initMap(app, env) {
       centrePicked = null;
       if (grab) { snap = null; centreDrag = { ...grab, start: s, moved: false, set: recentre(map(), regionById(map(), grab.id), lastDone) }; return; }
       const hit = edgeSnap(p, centreTarget());
-      if (!hit) { env.say(pending ? 'Click the matching corner on the same panel' : 'Click closer to the panel\'s edge'); return; }
+      if (!hit) { env.tip(pending ? 'Click the matching corner on the same panel' : 'Click closer to the panel\'s edge'); return; }
       if (!pending) { pending = hit; requestDraw(); env.refreshChrome(); return; }
-      if (Math.hypot(hit.x - pending.x, hit.y - pending.y) < 2) { env.say('The two corners need to be apart'); return; }
+      if (Math.hypot(hit.x - pending.x, hit.y - pending.y) < 2) { env.tip('The two corners need to be apart'); return; }
       const r = regionById(map(), hit.region), pt = (c) => ({ x: Math.round(c.x * 10) / 10, y: Math.round(c.y * 10) / 10 });
       const before = r.center, first = pending, links = structuredClone(map().links);
       recentre(map(), r, lastDone)({ a: pt(pending), b: pt(hit) });
@@ -753,10 +753,10 @@ export function initMap(app, env) {
     }
     if (app.tool === 'mpair') {
       const r = pieceAt(map(), p.x, p.y);
-      if (!r) { env.say('Click a panel'); return; }
+      if (!r) { env.tip('Click a panel'); return; }
       if (app.pairOpen) { env.pairPick(r.id); return; } // a row of the list is open: this is the panel to pair it with instead
       if (!pairFirst) { pairFirst = r.id; env.pickPiece(r.id); return; }
-      if (r.id === pairFirst) { env.say('Now click its pair, a different panel'); return; }
+      if (r.id === pairFirst) { env.tip('Now click its pair, a different panel'); return; }
       const a = regionById(map(), pairFirst), before = map().regions.map(x => [x.id, x.mirror, x.mirrorKind]);
       setMirror(map(), a, r.id);
       const added = addTwins(map());

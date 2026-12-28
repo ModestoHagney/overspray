@@ -261,8 +261,8 @@ function paint(g, entries) {
 // ---------- a livery PSD as layers ----------
 // Someone's finished livery in Photoshop, as picture layers: every pixel
 // layer, in order (hidden ones come in hidden: a layer left on or off by
-// mistake can then be put right here), with its opacity, its layer mask and its clipping
-// baked into its pixels. The kit's own helper layers are left out (Overspray
+// mistake can then be put right here), with its opacity, its layer mask baked into its
+// pixels, and clipped to the layer below where it was. The kit's own helper layers are left out (Overspray
 // makes the pit box and pitboard itself). The spec map comes as one picture.
 const SKIP_GROUP_RE = /turn\s*off/i;
 const SPEC_RE = /spec\s*map/i; // the kit's "Custom Spec Map" group
@@ -301,12 +301,14 @@ function clipped(c, l, base) {
   return out;
 }
 
-// → { layers: [{ name, canvas, x, y, scale, scaleY, opacity, blend, group }]
+// → { layers: [{ name, canvas, x, y, scale, scaleY, opacity, blend, group, clip, seen }]
 //     bottom first, x/y the centre in 2048-sheet space, visible as in the PSD; group: the PSD group
-//     it was in (not the kit's "Paintable Area"), or null,
-//     lost: { fx, blend, text, hidden, patterns }: the names of effects left out, how many came in with a
-//     blend Overspray does not have (as normal), as a picture of their text, or turned off;
+//     it was in (not the kit's "Paintable Area"), or null; clip: the one of these it is clipped to;
+//     seen: only what shows of a clipped one,
+//     lost: { list: [{ name, why: [] }]: the shown layers and groups that look different here, and how;
+//     text, hidden: how many came in as a picture of their text, or turned off;
 //     patterns: a stock pattern that was showing was left out },
+//     flat: the file's own finished picture, or null when it was saved without one,
 //     pit(x, y): the colour the file's own pit box layer has at a spot on the sheet, or null,
 //     kit: it has the kit's wireframe, so it can be the template too,
 //     spec: the spec map group's shown layers as one canvas the file's size, or null }
@@ -337,13 +339,19 @@ function boxOf(children) {
 }
 function layersOf(psd, patterns = new Map()) {
   const kx = SIZE / psd.width, ky = SIZE / psd.height;
-  const layers = [], lost = { fx: new Set(), blend: 0, text: 0, hidden: 0, patterns: false };
+  const layers = [], lost = { list: [], text: 0, hidden: 0, patterns: false };
+  const tell = (l, why) => { // a layer that comes in looking different
+    let e = lost.list.find(x => x.l === l);
+    if (!e) lost.list.push(e = { l, name: l.name || (l.children ? 'Group' : 'Layer'), why: [] });
+    if (!e.why.includes(why)) e.why.push(why);
+  };
+  const titled = (s) => s.replace(/\b[a-z]/g, c => c.toUpperCase());
   const shownIn = (ls) => ls.some(c => !c.hidden && (c.children ? shownIn(c.children) : true));
   const showing = (ls) => ls.flatMap(c => c.hidden ? [] : c.children ? showing(c.children) : c.canvas ? [c] : []);
   const specs = [], pits = [], page = { w: psd.width, h: psd.height };
   const effects = (l, shown) => {
     const fx = effectsOn(l.effects, patterns, blendFrom);
-    if (shown) for (const n of fx.left) lost.fx.add(n);
+    if (shown) for (const n of fx.left) tell(l, `${n} left out`);
     return fx;
   };
   // a picture at left, top in the file, as a layer; at: where in the list
@@ -357,7 +365,9 @@ function layersOf(psd, patterns = new Map()) {
       g.drawImage(c, 0, 0, s.width, s.height);
       c = s; scale = 1; scaleY = null;
     }
-    layers.splice(at, 0, { ...rest, canvas: c, x, y, scale, scaleY });
+    const made = { ...rest, canvas: c, x, y, scale, scaleY };
+    layers.splice(at, 0, made);
+    return made;
   };
   // the glow of `parts`, as a picture of its own under them
   const addGlow = (glow, parts, name, group, opacity, visible, at) => {
@@ -368,7 +378,7 @@ function layersOf(psd, patterns = new Map()) {
   // → what was brought in that shows, for the glow of a group: [{ canvas, x, y, opacity }]
   const walk = (children, group, opacity, off, over = []) => {
     const parts = [];
-    let base = null; // what a clipping layer clips to: { canvas, left, top, hidden }, or 'off' when it was left out
+    let base = null; // what a clipping layer clips to: { canvas, left, top, hidden, over (its overlays, which cover what is clipped to it too), made (the layer it became; none for a group) }, or 'off' when it was left out
     for (const l of children || []) {
       const name = l.name || '';
       const hidden = off || !!l.hidden;
@@ -377,34 +387,53 @@ function layersOf(psd, patterns = new Map()) {
       if (PATTERN_RE.test(name)) { if (!hidden && shownIn([l])) lost.patterns = true; continue; }
       if (l.children && SPEC_RE.test(name)) { specs.push(...showing(l.children)); continue; } // ponytail: masks and blends in it are not applied
       if (l.children) {
-        base = null; // what clips to a group comes in unclipped
+        base = 'off';
         if (leftOut(name, hidden, true)) continue;
-        const fx = effects(l, !hidden && shownIn(l.children)), at = layers.length, own = /paintable/i.test(name) ? group : name;
+        const seen = !hidden && shownIn(l.children), fx = effects(l, seen), at = layers.length, own = /paintable/i.test(name) ? group : name;
         const inside = walk(l.children, own, opacity * (l.opacity ?? 1), hidden, fx.overlays.length ? [{ overlays: fx.overlays, box: boxOf(l.children), from: startOf(l) }, ...over] : over);
+        if (seen) {
+          const mode = l.blendMode || 'pass through';
+          if (mode !== 'pass through' && mode !== 'normal') tell(l, mode === 'other' ? 'its blend mode left out' : `its ${titled(mode)} blend left out`);
+          else if (mode === 'normal' && layers.slice(at).some(x => x.visible && x.blend)) tell(l, 'blends inside it now reach the layers below the group');
+          if (l.groupMask || (l.mask && !l.mask.disabled && l.mask.canvas)) tell(l, 'its mask left out');
+        }
+        // a layer here cannot be clipped to a group, so one that was is cut to what the group shows, for good
+        const all = inside.length ? blank(psd.width, psd.height) : null;
+        if (all) for (const p of inside) all.getContext('2d').drawImage(p.canvas, p.x, p.y);
+        base = { canvas: all, left: 0, top: 0, hidden: !all };
         // (in the group with its layers, so it moves with them; not when there are groups inside it, as a group here holds only layers)
         if (fx.glow) addGlow(fx.glow, inside, name, l.children.some(x => x.children) ? null : own, opacity * (l.opacity ?? 1), !hidden, at);
         for (const p of inside) parts.push({ ...p, opacity: p.opacity * (l.opacity ?? 1) });
         continue;
       }
       if (l.canvas && !hidden && /pit\s*box/i.test(name)) pits.push(l);
+      if (l.adjustment || (!l.canvas && l.vectorFill)) { // it has no pixels of its own
+        if (!hidden && !leftOut(name, hidden, false)) tell(l, l.adjustment ? `${titled(l.adjustment.type || '')} adjustment left out`.trim() : 'colour fill left out');
+        continue;
+      }
       if (!l.canvas || leftOut(name, hidden, false)) continue;
       let c = l.canvas;
       if (l.mask && !l.mask.disabled && l.mask.canvas) c = masked(c, l, l.mask);
-      const left = l.left || 0, top = l.top || 0, fx = effects(l, !hidden), cutTo = l.clipping && base;
-      c = overlaid(c, { x: left, y: top }, fx.overlays, { x: left, y: top, w: c.width, h: c.height }, page, startOf(l));
-      if (l.clipping && base) c = clipped(c, l, base);
-      else base = { canvas: c, left, top, hidden };
+      const left = l.left || 0, top = l.top || 0, fx = effects(l, !hidden), cutTo = l.clipping ? base : null, box = { x: left, y: top, w: c.width, h: c.height };
+      c = overlaid(c, { x: left, y: top }, fx.overlays, box, page, startOf(l));
+      if (cutTo && cutTo.over) c = overlaid(c, { x: left, y: top }, cutTo.over.overlays, cutTo.over.box, page, cutTo.over.from);
+      if (!cutTo) base = { canvas: c, left, top, hidden, over: fx.overlays.length && !l.blendInteriorElements ? { overlays: fx.overlays, box, from: startOf(l) } : null };
       for (const o of over) c = overlaid(c, { x: left, y: top }, o.overlays, o.box, page, o.from);
-      const shown = !hidden && !(l.clipping && base && base.hidden); // clipped to a hidden layer: hidden with it
+      const live = cutTo && cutTo.made, shown = !hidden && !(cutTo && cutTo.hidden); // clipped to a hidden layer: hidden with it
+      const seen = cutTo && cutTo.canvas ? clipped(c, l, cutTo) : c;
+      if (cutTo && !live) c = seen;
       if (l.text) lost.text++;
       if (!shown) lost.hidden++;
       const blend = blendFrom(l.blendMode);
-      if (blend === undefined) lost.blend++;
+      if (blend === undefined && shown) tell(l, l.blendMode === 'other' ? 'its blend mode came in as Normal' : `${titled(l.blendMode)} came in as Normal`);
       const strength = l.opacity ?? 1;
-      if (fx.glow && cutTo) lost.fx.add('Outer Glow'); // it would show only inside what the layer is clipped to
+      if (shown && (l.fillOpacity ?? 1) < 1) tell(l, `Fill of ${Math.round(l.fillOpacity * 100)}% came in as 100%`);
+      if (fx.glow && cutTo) { if (shown) tell(l, 'Outer Glow left out'); } // it would show only inside what the layer is clipped to
       else if (fx.glow) addGlow(fx.glow, [{ canvas: c, x: left, y: top }], name || 'Layer', group, opacity * strength, shown);
-      add(c, left, top, { name: name || 'Layer', opacity: opacity * strength, blend: blend || null, group, visible: shown });
-      if (shown) parts.push({ canvas: c, x: left, y: top, opacity: strength });
+      // (clipped, it fades with the layer it is clipped to, so its group's fade is not put on twice)
+      const made = add(c, left, top, { name: name || 'Layer', opacity: live ? strength : opacity * strength, blend: blend || null, group, visible: live ? !hidden : shown, ...(live ? { clip: live, seen } : {}) });
+      if (!cutTo) base.made = made;
+      if (shown) parts.push({ canvas: seen, x: left, y: top, opacity: strength });
     }
     return parts;
   };
@@ -424,7 +453,24 @@ function layersOf(psd, patterns = new Map()) {
     }
     return null;
   };
-  return { layers, lost: { ...lost, fx: [...lost.fx] }, pit, kit: hasWire(psd.children), spec };
+  // (saved without "Maximize Compatibility", a PSD holds only a blank picture, and says so)
+  const flat = psd.canvas && psd.imageResources?.versionInfo?.hasRealMergedData !== false ? psd.canvas : null;
+  return { layers, lost: { ...lost, list: lost.list.map(({ name, why }) => ({ name, why })) }, pit, kit: hasWire(psd.children), spec, flat };
+}
+
+// what the import says once it is done. kept: colours saved, areas: Spec areas made, boxes: pit box squares coloured
+export function importSaid(n, { kept, areas, boxes, lost }) {
+  const some = (k, one, many = one + 's') => `${k} ${k === 1 ? one : many}`;
+  const too = [kept && some(kept, 'colour'), areas && some(areas, 'spec area')].filter(Boolean);
+  const pit = boxes ? "the pit boxes took the file's colours" : '';
+  return [
+    `${some(n, 'layer')} added at the bottom.`,
+    too.length ? `${too.join(' and ')} came in too${pit && ', and ' + pit}.` : pit && pit[0].toUpperCase() + pit.slice(1) + '.',
+    lost.hidden && `${some(lost.hidden, 'layer')} ${lost.hidden === 1 ? 'is' : 'are'} hidden, as in the file.`,
+    lost.text && `Text came in as pictures (${lost.text}).`,
+    lost.patterns && "iRacing's stock Car Patterns were left out.",
+    lost.list.length && `${lost.list.length === 1 ? '1 looks' : lost.list.length + ' look'} different from the file.`,
+  ].filter(Boolean).join(' ');
 }
 
 // made from a kit: it has the kit's wireframe layer (named as flatLayers finds it)

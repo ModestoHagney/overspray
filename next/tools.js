@@ -256,13 +256,13 @@ export function initTools(app, env) {
   // A panel in a group brings the whole group with it. Alt: just the one
   function fillPanel(p, e) {
     const r = pieceAt(app.doc.regionMap, p.x, p.y);
-    if (!r) { env.say(app.doc.regionMap ? 'Click inside a panel' : 'Open a blank template first'); return; }
+    if (!r) { env.tip(app.doc.regionMap ? 'Click inside a panel' : 'Open a blank template first'); return; }
     if (!e.altKey && !e.shiftKey && env.fillPart(r)) { fillRun = null; return; } // one of the car's parts: a layer of its own, in Parts
     const all = e.altKey ? [r] : groupOf(app.doc.regionMap, r);
     const name = all.length > 1 ? r.group : r.name, sel = selShape(), into = sel && (e.shiftKey || sel.id === fillRun) ? sel : null;
     const has = (o) => { const q = o === r ? p : labelPoint(o); return contains(into.pts, q.x, q.y); };
     const add = into && !e.shiftKey ? all.filter(o => !has(o)) : all;
-    if (!add.length) { env.say(`${all.length > 1 ? 'Those panels are' : 'That panel is'} already in this layer. For a new layer, pick Fill panel again (G).`); return; }
+    if (!add.length) { env.tip(`${all.length > 1 ? 'Those panels are' : 'That panel is'} already in this layer. For a new layer, pick Fill panel again (G).`); return; }
     const outlines = add.map(fillOutline);
     if (into) {
       setShape(into, joined([into.pts, ...outlines]));
@@ -285,7 +285,7 @@ export function initTools(app, env) {
     if (!l || p.x < 0 || p.y < 0 || p.x > SIZE || p.y > SIZE) { env.endTrim(); return; } // a click off the sheet is Done
     // several selected: the click goes to each of them, as it does to the one clicked first
     const r = pieceAt(app.doc.regionMap, p.x, p.y), out = clipPolys(l).some(poly => pointInPolygon(poly, p.x, p.y));
-    if (!out && !r) { env.say('Click inside a panel'); return; }
+    if (!out && !r) { env.tip('Click inside a panel'); return; }
     for (const x of env.selectedLayers()) {
       const polys = clipPolys(x).slice(), ats = [].concat(x.clipAt || []);
       const had = polys.findIndex(poly => pointInPolygon(poly, p.x, p.y));
@@ -304,7 +304,7 @@ export function initTools(app, env) {
   function pickAt(p) {
     if (p.x < 0 || p.y < 0 || p.x > SIZE || p.y > SIZE) { env.endPicking(); return; } // a click off the sheet is Done
     const r = pieceAt(app.doc.regionMap, p.x, p.y);
-    if (!r || !r.points) { env.say('Click inside a panel'); return; }
+    if (!r || !r.points) { env.tip('Click inside a panel'); return; }
     env.pickPanel(r.id);
   }
 
@@ -764,14 +764,14 @@ export function initTools(app, env) {
       return false;
     }
     if (shape.pts.length > 3) { setShape(shape, removeAt(shape.pts, vi)); change({ now: true }); }
-    else env.say('A shape needs three points');
+    else env.tip('A shape needs three points');
     return true;
   }
 
   // → true when the key was used
   function key(e) {
     if (app.tool === 'pen') {
-      if (e.key === 'Enter') { if (!finish()) env.say('Click at least three points first'); return true; }
+      if (e.key === 'Enter') { if (!finish()) env.tip('Click at least three points first'); return true; }
       if (e.key === 'Backspace' && draft && draft.length) { draft.pop(); requestDraw(); env.refreshChrome(); return true; } // with no points yet it deletes the selected layer as usual
       if (e.key === 'Escape') {
         if (draft && draft.length) { draft = null; cursor = null; requestDraw(); env.refreshChrome(); }

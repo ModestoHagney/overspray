@@ -1,10 +1,8 @@
 // Blend modes: how a layer's colours mix with what is under them. A layer keeps
 // the canvas's own name for its blend (layer.blend, null for Normal), so the
 // engine hands it straight to the browser, which mixes the stored colours by the
-// same sums as Photoshop. No canvas in here.
-// ponytail: Linear Dodge is the canvas's plain add, the same only where the layer is
-// solid or the sum stays under white: faded over a light colour it comes out brighter
-// than Photoshop's. Mixing it by the pixel, as mixLinearInto does, would match.
+// same sums as Photoshop. No canvas in here. (Linear Dodge is not: the canvas fades the
+// layer before it adds, so the engine mixes that one itself, see addInto.)
 
 // in the order Photoshop lists them, and in its groups
 export const BLENDS = [

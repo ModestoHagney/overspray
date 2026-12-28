@@ -198,10 +198,11 @@ body.mapperpage.reviewlist #menus { display: flex !important; }
 .pos label { display: flex; align-items: center; gap: 5px; }
 .pos input { width: 58px; height: 24px; padding: 0 6px; border: 1px solid var(--outline); border-radius: 5px; background: var(--panel); color: var(--fg); font: 12px var(--mono); text-align: right; }
 
-/* messages: at the foot of the sheet, newest at the bottom. A tick, or a ! for a problem */
+/* messages: at the foot of the sheet, newest at the bottom. A tick for something done, a ! for a problem, nothing for a tip */
 .toasts { position: absolute; left: 50%; bottom: 14px; translate: -50% 0; z-index: 35; display: flex; flex-direction: column; align-items: center; gap: 6px; width: min(560px, calc(100% - 32px)); pointer-events: none; }
 .toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 8px 14px; border-radius: var(--r); background: var(--saved-bg); color: var(--text); font-weight: 600; box-shadow: 0 6px 20px var(--shade); }
 .toast.bad { background: var(--warning-bg); }
+.toast.plain { background: var(--panel); box-shadow: 0 0 0 1px var(--outline), 0 6px 20px var(--shade); }
 .toast button { flex: none; margin-left: 4px; padding: 0 4px; color: var(--link); font-weight: 600; }
 .mapsrc { overflow-wrap: anywhere; }
 .toast.offer { flex-wrap: wrap; }
@@ -522,6 +523,7 @@ dialog .dbody .drow .pair :is(b, .note) { margin-right: auto; }
 dialog .dbody .drow .pair b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 dialog .dbody .prefs { display: flex; flex-direction: column; gap: 10px; }
 dialog .dbody .prefs:empty { display: none; }
+dialog .dbody .differs { margin: 0; padding-left: 18px; overflow-wrap: anywhere; }
 dialog .dbody .note.bad { color: var(--bad); }
 dialog .dbody .accs { justify-content: flex-start; }
 dialog .dbody label.off { opacity: .45; } /* Car setup: not for a helmet or suit */
