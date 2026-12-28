@@ -3,7 +3,7 @@
 // app state and calls back into `actions`; it holds no livery state itself.
 
 import { pieces, hue, linkColours, pairList, partName, PAIR_COLOURS } from './map.js';
-import { SHAPES, PLAIN_SHAPES, roundedOf, plainOf, hollowOf, hollowed, softened, boxOutline, aspect, hasInner } from '../js/shapes.js';
+import { SHAPES, BAND_ENDS, PLAIN_SHAPES, roundedOf, plainOf, hollowOf, hollowed, softened, boxOutline, aspect, hasInner } from '../js/shapes.js';
 import { PATTERNS, PATTERN_LIMITS, patternKind, patternPicture } from '../js/patterns.js';
 import { PARTS, isBoard, onCar, theBoard, boardOf } from '../js/pieces.js';
 import { CARBON_SIZE, TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops, strayExtras, mostBend, isTape } from '../js/engine.js';
@@ -404,7 +404,8 @@ export function initUI(app, actions, version) {
     // and under that its hollow version (a gap where there is none)
     const pick = (k) => (k ? `<button type="button" class="tool" data-kind="${k}" title="${SHAPES[k]}" aria-label="${SHAPES[k]}" aria-pressed="${app.shapeKind === k}">${svg(k)}</button>` : '<span></span>');
     if (app.tool === 'shape') return `<div class="shapes" style="grid-template-columns:repeat(${PLAIN_SHAPES.length}, 1fr)">${[PLAIN_SHAPES, PLAIN_SHAPES.map(roundedOf), PLAIN_SHAPES.map(hollowOf)].map((row) => row.map(pick).join('')).join('')}</div>`;
-    if (app.tool === 'band') return slider('f-band', 4, 300, app.bandWidth, 'Width', 'How wide the band is, in pixels');
+    if (app.tool === 'band') return slider('f-band', 4, 300, app.bandWidth, 'Width', 'How wide the band is, in pixels') +
+      [['start', 'Start'], ['end', 'End']].map(([k, label]) => field(label, `<select id="f-band-${k}" title="The shape of the end where the band ${k}s">${Object.entries(BAND_ENDS).map(([id, name]) => `<option value="${id}"${app.bandEnds[k] === id ? ' selected' : ''}>${name}</option>`).join('')}</select>`)).join('');
     if (app.tool === 'stamp') return field('Shape', `<select id="f-stamp" title="What each click stamps">${motifOptions(app.stamp.key)}</select>`) + slider('f-stamp-size', 10, 600, app.stamp.size, 'Size', 'How big each stamp is, in pixels');
     return '';
   }
@@ -1359,6 +1360,8 @@ export function initUI(app, actions, version) {
     if (e.target.id === 'f-stamp-size') actions.setStamp({ size: +e.target.value });
     else if (e.target.id === 'f-stamp') actions.setStamp({ key: e.target.value });
     else if (e.target.id === 'f-band') actions.setBandWidth(+e.target.value);
+    else if (e.target.id === 'f-band-start') actions.setBandEnds({ start: e.target.value });
+    else if (e.target.id === 'f-band-end') actions.setBandEnds({ end: e.target.value });
   });
   // Layers list: drag a row up or down to change what is in front of what.
   // The top of the list is the front of the sheet.
@@ -1661,7 +1664,7 @@ export function initUI(app, actions, version) {
   // What came in looking different from the file, layer by layer. flat: the file has its own
   // finished picture → true to use that instead
   const importDiffs = (list, flat) => ask({
-    title: 'Different from the file', ok: flat ? "Use the file's picture" : null, cancel: flat ? 'Keep the layers' : 'Close', lightClose: true,
+    title: 'Differences from the file', ok: flat ? "Use the file's picture" : null, cancel: flat ? 'Keep the layers' : 'Close', lightClose: true,
     body: `<ul class="differs">${list.map(({ name, why }) => `<li><b>${esc(name)}</b>: ${esc(why.join(', '))}</li>`).join('')}</ul>` +
       (flat ? '<div class="note">The file also holds its own finished picture. It can go in as one flat layer in place of these layers: it looks exactly right, with everything the file had switched on, but its parts cannot be moved or recoloured. Ctrl+Z brings the layers back.</div>' : ''),
   });

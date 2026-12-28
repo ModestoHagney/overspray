@@ -27,7 +27,7 @@ const around = (...els) => {
     return { left, top, right, bottom, width: right - left, height: bottom - top };
   } };
 };
-// a tool's options (Shape's shapes, Band's width, Stamp's shape and size): its card in the pane, or the tool with its box beside it
+// a tool's options (Shape's shapes, Band's width and ends, Stamp's shape and size): its card in the pane, or the tool with its box beside it
 const withOpts = (id) => () => shown($('f-tool')) || around(tool(id)(), $('toolopts'));
 // a card of the pane, opened: what a step points at in it is not there while it is shut
 const card = (id) => () => { const c = $(id); if (c) c.open = true; };
@@ -60,7 +60,7 @@ const TUTORIALS = {
     { at: tool('hand'), start: pick('hand'), text: '<b>Hand (H).</b> Drag to move around the sheet. Holding Space does the same with any tool, and the mouse wheel zooms.' },
     { at: tool('pen'), start: pick('pen'), text: '<b>Pen (P).</b> Click points to draw your own shape. Enter finishes it.' },
     { at: withOpts('shape'), start: pick('shape'), text: '<b>Shape (U).</b> Ready-made shapes. Pick one here, then drag on the sheet to size it. Each one is a layer of its own.' },
-    { at: withOpts('band'), start: pick('band'), text: '<b>Band (B).</b> A straight stripe. Click where it starts, then where it ends. It snaps to panel edges. This is its width.' },
+    { at: withOpts('band'), start: pick('band'), text: '<b>Band (B).</b> A straight stripe. Click where it starts, then where it ends. It snaps to panel edges. Set its width and the shape of its ends here.' },
     { at: withOpts('stamp'), start: pick('stamp'), text: '<b>Stamp (S).</b> Pick a shape and a size here, then each click drops another copy, all the same size. The copies go in one Stamps layer, so they move and change colour together.' },
     { at: tool('text'), start: pick('text'), text: '<b>Text (T).</b> Click where the text goes, then type. The font is in Properties.' },
     { at: tool('image'), text: '<b>Library.</b> Logos, pictures and the shapes you have saved. The Library tutorial shows it.' },

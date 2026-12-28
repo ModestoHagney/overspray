@@ -370,3 +370,40 @@ export function wrapped(list, steps = 12) {
   };
   return [...half(pts), ...half([...pts].reverse())].map(p => ({ x: p.x, y: p.y }));
 }
+
+// ---------- a band ----------
+export const BAND_ENDS = { square: 'Square', round: 'Round', point: 'Point', slant: 'Slant', notch: 'Notch' };
+// One end, from the band's one side to its other: [how far in from the tip, which side
+// (1 to -1), the bend of the line leaving it, the same two ways]
+const EIGHTH = Math.PI / 4, OUT = 1 / Math.cos(EIGHTH / 2); // half a circle, as four bends
+const round = (a, r = 1) => [1 - r * Math.cos(a), r * Math.sin(a)];
+const END_POINTS = {
+  square: [[0, 1], [0, -1]],
+  round: [2, 1, 0, -1, -2].map((k) => (k > -2 ? [...round(k * EIGHTH), round((k - 0.5) * EIGHTH, OUT)] : round(k * EIGHTH))),
+  point: [[1, 1], [0, 0], [1, -1]],
+  slant: [[0, 1], [1, -1]],
+  notch: [[0, 1], [1, 0], [0, -1]],
+};
+// how far each goes in from the tip, as a share of the band's width
+const END_DEPTH = { square: 0, round: 0.5, point: 0.5, slant: 1, notch: 0.5 };
+// A straight stripe from a to b, whose ends stop at those two spots whatever their
+// shape. On a band too short for both, they are squeezed to meet.
+export function bandOutline(a, b, width, start = 'square', end = 'square') {
+  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / len, uy = (b.y - a.y) / len, half = width / 2;
+  const deep = (END_DEPTH[start] + END_DEPTH[end]) * width, fit = deep > len ? len / deep : 1;
+  const out = [];
+  const cap = (tip, dir, kind) => { // dir: 1 at the end, -1 at the start, which is the same turned round
+    const d = END_DEPTH[kind] * width * fit;
+    const at = ([into, side]) => ({ x: tip.x + dir * (-ux * into * d - uy * side * half), y: tip.y + dir * (-uy * into * d + ux * side * half) });
+    for (const p of END_POINTS[kind]) {
+      const q = at(p), last = out[out.length - 1];
+      if (p[2]) q.c = at(p[2]);
+      if (last && Math.hypot(last.x - q.x, last.y - q.y) < 0.01) out.pop(); // two squeezed ends that meet
+      out.push(q);
+    }
+  };
+  cap(b, 1, end); cap(a, -1, start);
+  const p = out[0], q = out[out.length - 1];
+  if (Math.hypot(p.x - q.x, p.y - q.y) < 0.01) out.pop();
+  return out;
+}

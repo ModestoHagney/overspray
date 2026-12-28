@@ -18,7 +18,7 @@
 // or picture has a handle on each corner to resize it and one above to turn it.
 
 import { SIZE, createFillLayer, isRegionLayer, toLocal, layerCorners, layerMatrix, regenerateText, bendPicture, bendFor, mostBend, arcNow } from '../js/engine.js';
-import { bounds, flatten, contains, moved, mapped, segmentAt, midOf, bendTo, insertAt, removeAt, snapAngle, nextIndex, SHAPES, aspect, boxOutline, placed, joined } from '../js/shapes.js';
+import { bounds, flatten, contains, moved, mapped, segmentAt, midOf, bendTo, insertAt, removeAt, snapAngle, nextIndex, SHAPES, aspect, boxOutline, placed, joined, bandOutline } from '../js/shapes.js';
 import { regionOutline, regionById, snapToOutline, trimShape, growOutline, pointInPolygon, labelPoint, groupOf } from '../js/regions.js';
 import { drawLayer, clipPolys, fadeStyleOf, repeatOffsets, copyLook, repeatAim, repeatLine, repeatAngleTo, holdLine } from '../js/engine.js';
 import { fadesAlong } from '../js/patterns.js';
@@ -350,16 +350,13 @@ export function initTools(app, env) {
     }
     addLayer(layer);
   }
-  const bandPts = (a, b, width) => {
-    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = -(b.y - a.y) / len * width / 2, ny = (b.x - a.x) / len * width / 2;
-    return [{ x: a.x + nx, y: a.y + ny }, { x: b.x + nx, y: b.y + ny }, { x: b.x - nx, y: b.y - ny }, { x: a.x - nx, y: a.y - ny }];
-  };
+  const bandPts = () => bandOutline(band.a, band.b, app.bandWidth, app.bandEnds.start, app.bandEnds.end);
   function finishBand() {
     if (Math.hypot(band.b.x - band.a.x, band.b.y - band.a.y) < 4) { band = null; requestDraw(); return; }
     const layer = createFillLayer(app.colour);
     layer.shape = 'path';
     layer.name = 'Band ' + (app.doc.layers.filter(l => /^Band \d+/.test(l.name)).length + 1);
-    setShape(layer, bandPts(band.a, band.b, app.bandWidth));
+    setShape(layer, bandPts());
     addLayer(layer);
   }
   // Stamp: each click places one copy. Every copy of one go (the tool left
@@ -975,7 +972,7 @@ export function initTools(app, env) {
     }
     if (app.tool === 'stamp' && cursor) { preview(placed(env.motif(app.stamp.key), cursor.x, cursor.y, app.stamp.size)); return; }
     if (band) {
-      if (far(band.a, band.b) > 0) preview(bandPts(band.a, band.b, app.bandWidth));
+      if (far(band.a, band.b) > 0) preview(bandPts());
       square(onScreen(band.a), 4, accent);
       return;
     }
