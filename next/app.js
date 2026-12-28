@@ -26,7 +26,7 @@ import { initUI, ACCENTS } from './ui.js';
 import * as maplib from './maplib.js';
 import { hexToRgb } from './picker.js';
 import { initTools, isShape, isBox, moveLayer, setShape, fadeEnds, hasFade, hasAim } from './tools.js';
-import { moved, joined, boxOutline, placed, pieces, SHAPES, hasInner, outerOnly, wrapped, bounds as shapeBounds, mapped as shapeMapped } from '../js/shapes.js';
+import { moved, joined, bandOutline, bandOf, boxOutline, placed, pieces, SHAPES, hasInner, outerOnly, wrapped, bounds as shapeBounds, mapped as shapeMapped } from '../js/shapes.js';
 import { searchIcons, iconShape, svgToShape } from './icons.js';
 import { loadFlags, findFlags, flagPicture } from './flags.js';
 import { findParts, withoutParts } from '../js/parts.js';
@@ -2955,6 +2955,16 @@ const actions = {
   },
   ownShapes: () => library.shapes,
   setBandWidth(n) { app.bandWidth = Math.max(2, Math.min(800, Math.round(n) || 60)); requestDraw(); },
+  // a band already drawn: its width or its ends (the picked layer's band, or null: it is an ordinary shape)
+  bandNow: () => { const l = actions.selected(); return l && !l.locked && isShape(l) ? bandOf(l.pts, l.band) : null; },
+  setBand(part, live) {
+    const l = actions.selected(), b = actions.bandNow();
+    if (!b) return;
+    const n = { ...b, ...part };
+    l.band = { start: n.start, end: n.end };
+    setShape(l, bandOutline(n.a, n.b, n.width, n.start, n.end, n.flip));
+    change(live ? { panels: false } : { now: true });
+  },
   setBandEnds(part) { Object.assign(app.bandEnds, part); requestDraw(); },
   redraw() { requestDraw(); ui.refresh(); },
   saveView() { saveView(); }, // a view choice kept now, not only when the tab closes

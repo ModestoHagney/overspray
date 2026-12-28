@@ -13,11 +13,15 @@ test('a free shape keeps its points and bends through save and load', async () =
   l.shape = 'path';
   l.pts = [{ x: 0, y: 0, c: { x: 50, y: -80 } }, { x: 100, y: 0 }, { x: 100, y: 100 }];
   l.colorRef = 'c1';
+  l.band = { start: 'round', end: 'nonsense' };
   doc.layers.push(l);
   doc.palette = [{ id: 'c1', name: 'Main', color: '#111214' }];
   doc.baseRef = 'c1';
   const back = await deserializeDoc(JSON.parse(JSON.stringify(serializeDoc(doc))));
   assert.equal(back.layers[0].shape, 'path');
+  assert.equal(back.layers[0].band, undefined, 'an end it does not know');
+  l.band.end = 'slant';
+  assert.deepEqual((await deserializeDoc(JSON.parse(JSON.stringify(serializeDoc(doc))))).layers[0].band, { start: 'round', end: 'slant' });
   assert.deepEqual(back.layers[0].pts, l.pts);
   assert.equal(back.layers[0].colorRef, 'c1');
   assert.deepEqual(back.palette, doc.palette);

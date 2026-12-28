@@ -398,14 +398,16 @@ export function initUI(app, actions, version) {
   const closeMenus = () => document.querySelectorAll('.menu.open').forEach((m) => { m.classList.remove('open'); m.querySelector('.drop').hidden = true; });
 
   // ---------- the strip, modes, hint ----------
+  // a band's width and its two ends: the one about to be drawn, or one on the sheet
+  const bandHtml = (id, width, ends) => slider(id, 4, Math.max(300, Math.ceil(width)), width, 'Width', 'How wide the band is, in pixels') +
+    [['start', 'Start'], ['end', 'End']].map(([k, label]) => field(label, `<select id="${id}-${k}" title="The shape of the end where the band ${k}s">${Object.entries(BAND_ENDS).map(([v, name]) => `<option value="${v}"${ends[k] === v ? ' selected' : ''}>${name}</option>`).join('')}</select>`)).join('');
   // what the armed tool draws with, or '' for a tool with nothing to choose
   function toolOpts() {
     // the plain shapes in a row, under each one its round-cornered version,
     // and under that its hollow version (a gap where there is none)
     const pick = (k) => (k ? `<button type="button" class="tool" data-kind="${k}" title="${SHAPES[k]}" aria-label="${SHAPES[k]}" aria-pressed="${app.shapeKind === k}">${svg(k)}</button>` : '<span></span>');
     if (app.tool === 'shape') return `<div class="shapes" style="grid-template-columns:repeat(${PLAIN_SHAPES.length}, 1fr)">${[PLAIN_SHAPES, PLAIN_SHAPES.map(roundedOf), PLAIN_SHAPES.map(hollowOf)].map((row) => row.map(pick).join('')).join('')}</div>`;
-    if (app.tool === 'band') return slider('f-band', 4, 300, app.bandWidth, 'Width', 'How wide the band is, in pixels') +
-      [['start', 'Start'], ['end', 'End']].map(([k, label]) => field(label, `<select id="f-band-${k}" title="The shape of the end where the band ${k}s">${Object.entries(BAND_ENDS).map(([id, name]) => `<option value="${id}"${app.bandEnds[k] === id ? ' selected' : ''}>${name}</option>`).join('')}</select>`)).join('');
+    if (app.tool === 'band') return bandHtml('f-band', app.bandWidth, app.bandEnds);
     if (app.tool === 'stamp') return field('Shape', `<select id="f-stamp" title="What each click stamps">${motifOptions(app.stamp.key)}</select>`) + slider('f-stamp-size', 10, 600, app.stamp.size, 'Size', 'How big each stamp is, in pixels');
     return '';
   }
@@ -730,7 +732,8 @@ export function initUI(app, actions, version) {
   const paintOverHtml = (l) => `<label class="switch" title="On: designs that cross the panel go over this part. Off: the part covers them">Livery on top<input id="f-paintover" type="checkbox"${l.paintOver ? ' checked' : ''}></label>`;
   // nothing is selected: a tool that paints shows the colour it will use
   const PAINTERS = ['shape', 'pen', 'band', 'stamp', 'text', 'piece'];
-  const toolCard = () => { const html = toolOpts(); return html && fold('f-tool', app.tool === 'shape' ? 'Shape to draw' : TIPS[app.tool][0], html); };
+  const bandCard = () => { const b = actions.bandNow(); return b ? fold('f-bandc', 'Band', bandHtml('f-ban', b.width, b)) : ''; };
+  const toolCard = () => { const html = toolOpts(); return html && fold('f-tool', app.tool === 'shape' ? 'Shape to draw' : app.tool === 'band' ? 'Band to draw' : TIPS[app.tool][0], html); };
   function propsHtml() {
     if (app.sel === 'base') return colourCard(null);
     if (actions.swatchAt(app.sel)) return partCards(actions.swatchAt(app.sel));
@@ -768,7 +771,7 @@ export function initUI(app, actions, version) {
     const fx = l.fx || {};
     const lined = isText && String(l.text || '').includes('\n'); // settings that only mean something with several lines
     // for text, what it says and in what comes first
-    const head = (isText ? fold('f-textc', 'Text', textHtml(l), esc(l.font || '')) : '') + colourCard(l);
+    const head = (isText ? fold('f-textc', 'Text', textHtml(l), esc(l.font || '')) : '') + bandCard() + colourCard(l);
     const inPieces = Array.isArray(l.pts) && l.pts.some((q) => q.m);
     const place = l.locked ? '' : posBoxes() +
       (isPic ? slider('f-rotation', -180, 180, Math.round(l.rotation || 0), 'Rotate') :
@@ -825,7 +828,7 @@ export function initUI(app, actions, version) {
       slider('f-fontSize', 40, 400, l.fontSize || 160, 'Size');
   }
   // the folds left open stay open while the panel is redrawn, and next visit
-  const openFolds = new Set(['f-tool', 'f-colour', 'f-textc', 'f-patc', 'f-finish', 'f-place', 'm-panel', 'm-show']);
+  const openFolds = new Set(['f-tool', 'f-bandc', 'f-colour', 'f-textc', 'f-patc', 'f-finish', 'f-place', 'm-panel', 'm-show']);
   try { const kept = JSON.parse(localStorage.getItem('next-cards')); if (Array.isArray(kept)) { openFolds.clear(); kept.forEach((id) => openFolds.add(id)); } } catch { /* the usual ones open */ }
   // a card opened and brought into sight
   const showCard = (id) => { const c = $(id); if (c) { openCard(c); c.scrollIntoView({ block: 'nearest' }); } };
@@ -1340,6 +1343,7 @@ export function initUI(app, actions, version) {
     const pat = /^f-pat-(size|turn|dx|dy)$/.exec(t.id || '');
     if (pat) { actions.setPattern(pat[1], +t.value); return; }
     if (t.id === 'f-turn') { actions.turnTo(+t.value); return; }
+    if (t.id === 'f-ban') { actions.setBand({ width: +t.value }, true); return; }
     // plain settings: the control's id names the layer setting it sets
     const m = /^f-(fx-)?(fontSize|outlineWidth|outlineColor|letterSpacing|lineSpacing|curve|rotation|shadow|shadowColor|shadowDX|shadowDY|text)$/.exec(t.id || '');
     if (m && layer) {
@@ -1531,6 +1535,7 @@ export function initUI(app, actions, version) {
     if (id === 'fn-sparkle') return actions.tweakFinish('sparkle', e.target.checked);
     if (id === 'fn-same') { if (e.target.value) actions.copyFinish(e.target.value); return; }
     if (/^fn-/.test(id)) return refresh(); // a slider let go: Reset comes or goes, the list's name updates
+    if (id === 'f-ban-start' || id === 'f-ban-end') return actions.setBand({ [id.slice(6)]: e.target.value });
     if (id === 'f-inplace') return actions.setInPlace(e.target.checked);
     if (id === 'f-mirrored') return actions.mirror();
     if (id === 'f-continues') return actions.continues();

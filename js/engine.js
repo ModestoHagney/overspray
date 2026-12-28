@@ -1,7 +1,7 @@
 // Overspray's engine: the livery document, painting it, and its spec map.
 
 import { parseRegionMap } from './regions.js';
-import { SHAPES, placed, flatten, contains } from './shapes.js';
+import { SHAPES, BAND_ENDS, placed, flatten, contains } from './shapes.js';
 import { cleanBlend, keepsFinish } from './blend.js';
 import { weaveIn, weaveOver, carbonSpec, carbonTone } from './carbon.js';
 import { cleanPattern, cleanAlong, fadesAlong, loadPattern, drawPattern, patternKind } from './patterns.js';
@@ -1799,6 +1799,7 @@ export function serializeDoc(doc) {
       whole: l.whole || undefined, off: l.whole ? l.off : undefined,
       linearMix: l.linearMix ? true : undefined, // a merged picture whose soft pixels mix as its parts' did
       pts: Array.isArray(l.pts) ? l.pts.map((q) => { const o = { x: q.x, y: q.y }; if (q.c) o.c = { x: q.c.x, y: q.c.y }; if (q.m) o.m = true; return o; }) : undefined,
+      band: l.band ? { start: l.band.start, end: l.band.end } : undefined, // the ends it was drawn with, see bandOf in shapes.js
       turn: l.type === 'fill' && l.turn ? l.turn : undefined, // the angle a shape's frame stands at, in degrees
       fadeFrom: l.fadeFrom ? { x: l.fadeFrom.x, y: l.fadeFrom.y } : undefined,
       fadeTo: l.fadeTo ? { x: l.fadeTo.x, y: l.fadeTo.y } : undefined,
@@ -2020,6 +2021,7 @@ export async function deserializeDoc(data) {
           ...common(l, 'fill', 'fill'),
           shape: l.shape || 'rect',
           pts: shapePts(l.pts),
+          band: l.band && BAND_ENDS[l.band.start] && BAND_ENDS[l.band.end] ? { start: l.band.start, end: l.band.end } : undefined,
           turn: Number.isFinite(l.turn) ? l.turn : 0,
           colorRef: typeof l.colorRef === 'string' ? l.colorRef : null,
           fillType: l.fillType || 'solid', color2: hexc(l.color2, '#101114'),

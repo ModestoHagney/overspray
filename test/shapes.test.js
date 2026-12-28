@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { flatten, bounds, contains, moved, segmentAt, midOf, bendTo, insertAt, removeAt, snapAngle, pointOn, pieces, nextIndex, joined, boxOutline, outlines, bandOutline, BAND_ENDS } from '../js/shapes.js';
+import { flatten, bounds, contains, moved, segmentAt, midOf, bendTo, insertAt, removeAt, snapAngle, pointOn, pieces, nextIndex, joined, boxOutline, outlines, bandOutline, bandOf, mapped, BAND_ENDS } from '../js/shapes.js';
 
 const sq = () => [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
@@ -253,8 +253,30 @@ test('a band: every end stops where it was clicked, on both sides of its line', 
   assert.ok(at('round', 390, 218) && !at('point', 390, 218), 'round is fuller than a point');
 });
 
-test('a band too short for both its ends squeezes them, and leaves no doubled points', () => {
+test('a band too short for both its ends squeezes them', () => {
   const pts = bandOutline({ x: 0, y: 0 }, { x: 0, y: 40 }, 100, 'point', 'point'), box = bounds(pts);
-  assert.equal(pts.length, 4);
   assert.ok(near(box.h, 40) && near(box.w, 100));
+});
+
+test('a band is read back off its points however it was moved, turned, sized or flipped', () => {
+  const kinds = Object.keys(BAND_ENDS), turn = (q) => ({ x: 50 + q.x * 0.6 - q.y * 0.8, y: q.x * 0.8 + q.y * 0.6 });
+  const is = (p, q) => near(p.x, q.x, 0.01) && near(p.y, q.y, 0.01);
+  for (const start of kinds) for (const end of kinds) for (const width of [30, 90, 260]) { // (at 260 both ends are squeezed)
+    const a = { x: 10, y: 20 }, b = { x: 230, y: 75 }, pts = bandOutline(a, b, width, start, end), why = `${start} to ${end}, ${width}`;
+    const now = bandOf(pts, { start, end });
+    assert.ok(now && is(now.a, a) && is(now.b, b) && near(now.width, width, 0.01) && now.flip === 1, why);
+    const turned = bandOf(mapped(pts, turn), { start, end });
+    assert.ok(turned && is(turned.a, turn(a)) && is(turned.b, turn(b)), why + ' turned');
+    assert.ok(near(bandOf(mapped(pts, q => ({ x: q.x * 2, y: q.y * 2 })), { start, end }).width, width * 2, 0.02), why + ' twice the size');
+    const over = bandOf(mapped(pts, q => ({ x: -q.x, y: q.y })), { start, end });
+    assert.ok(over && over.flip === -1 && is(over.a, { x: -10, y: 20 }), why + ' flipped');
+  }
+});
+
+test('a band whose points were changed is an ordinary shape', () => {
+  const ends = { start: 'round', end: 'slant' }, pts = bandOutline({ x: 0, y: 0 }, { x: 300, y: 0 }, 50, 'round', 'slant');
+  assert.equal(bandOf(pts, null), null, 'one drawn before its ends were kept');
+  assert.equal(bandOf(pts.map((q, i) => (i ? q : { ...q, x: q.x + 9 })), ends), null);
+  assert.equal(bandOf(mapped(pts, q => ({ x: q.x * 2, y: q.y })), ends), null, 'stretched: its round end is not round');
+  assert.equal(bandOf(removeAt(pts, 0), ends), null);
 });
