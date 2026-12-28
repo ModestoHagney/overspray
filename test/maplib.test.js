@@ -6,7 +6,7 @@ import { parseRegionMap } from '../js/regions.js';
 globalThis.document = {
   createElement: () => ({ width: 0, height: 0, getContext: () => null }),
 };
-const { parseZone, leagueName, openReviews, approve, signIn, listMaps, sharedFor, mapSum, mapEdited } = await import('../next/maplib.js');
+const { parseZone, leagueName, openReviews, approve, signIn, listMaps, sharedFor, mapSum, mapEdited, mapSource } = await import('../next/maplib.js');
 
 const zone = (zones, extra = {}) => JSON.stringify({ format: 'overspray-zone', car: 'supercars-mustang', league: 'test', zones, ...extra });
 const box = [[10, 10], [110, 10], [110, 60], [10, 60]];
@@ -103,7 +103,7 @@ test('the shared map for a car: the one in use, then its folder, then its templa
   assert.equal(got({ car: 'porsche992rgt3', regionMap: { car: 'Hyundai Veloster N' } }), undefined); // the folder settles it
   assert.equal(got({ regionMap: { car: 'Hyundai Veloster N' } }), 'hyundaivelostern.json');
   assert.equal(got({ regionMap: { car: 'Porsche 992r GT3' } }), undefined);
-  assert.equal(got({ mapFrom: { name: 'specracer.json' }, car: 'hyundaivelostern' }), 'specracer.json');
+  assert.equal(got({ mapFrom: { name: 'specracer.json', sha: 's' }, car: 'hyundaivelostern' }), 'specracer.json');
   assert.equal(sharedFor({ regionMap: { car: 'x' } }, []), null);
 });
 
@@ -114,4 +114,17 @@ test('a shared map counts as changed only once something in it is', () => {
   doc.regionMap.regions[0].noPair = true;
   assert.equal(mapEdited(doc), true);
   assert.equal(mapEdited({ regionMap: map }), false);
+});
+
+test('the Map file card says where the map came from, and whether it was changed since', () => {
+  const regionMap = parseRegionMap({ format: 'overspray-regions/1', car: 'a', regions: [{ id: 'hood', name: 'Hood', x: 0, y: 0, w: 9, h: 9 }] });
+  const sum = mapSum(regionMap), shared = { name: 'specracer.json', sha: 's', sum };
+  assert.equal(mapSource({ regionMap: null }), '');
+  assert.equal(mapSource({ regionMap }), 'From the template');
+  assert.equal(mapSource({ regionMap, mapFrom: { sum } }), 'From the template');
+  assert.equal(mapSource({ regionMap, mapFrom: { file: 'my-map.json', sum } }), 'File: my-map.json');
+  assert.equal(mapSource({ regionMap, mapFrom: shared }), 'Shared map: specracer');
+  regionMap.regions[0].noPair = true;
+  assert.equal(mapSource({ regionMap, mapFrom: shared }), 'Shared map: specracer (changed by you)');
+  assert.equal(mapSource({ regionMap }), 'Your own map');
 });

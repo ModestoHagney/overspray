@@ -1564,7 +1564,7 @@ export function serializeDoc(doc) {
     kit: doc.kit || null,
     customFonts: (doc.customFonts || []).map(({ name, data }) => ({ name, data })),
     regionMap: doc.regionMap || null,
-    mapFrom: doc.mapFrom || undefined, // the shared map it uses: { name, sha (its version), sum (to tell if it was changed here) }, see maplib.js
+    mapFrom: doc.mapFrom || undefined, // where its map came from: { name, sha (its version) } a shared one, { file } a file, neither the template; and sum, to tell if it was changed here. See maplib.js
     mapNo: doc.mapNo || undefined, // the version of the shared map turned down, so it is not offered again
     mapBefore: doc.mapBefore || undefined, // the map a shared one took the place of, for Swap back: { map (as text, which undo steps share), from (its mapFrom) }
     palette: cleanPalette(doc.palette),
@@ -1783,7 +1783,7 @@ export async function deserializeDoc(data) {
     if (data.regionMap) doc.regionMap = parseRegionMap(data.regionMap);
   } catch { /* a broken map is dropped */ }
   const str = (v) => typeof v === 'string' && !!v;
-  const from = (f) => (f && str(f.name) && str(f.sha) && str(f.sum) ? { name: f.name, sha: f.sha, sum: f.sum } : null);
+  const from = (f) => (!f || !str(f.sum) ? null : str(f.name) && str(f.sha) ? { name: f.name, sha: f.sha, sum: f.sum } : str(f.file) ? { file: f.file.slice(0, 200), sum: f.sum } : { sum: f.sum });
   if (doc.regionMap) {
     doc.mapFrom = from(data.mapFrom);
     doc.mapNo = str(data.mapNo) ? data.mapNo : null;

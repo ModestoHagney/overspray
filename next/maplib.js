@@ -6,7 +6,7 @@
 // pull request, an admin's own maps and review fixes too. No page elements in here.
 
 import { matchCar } from '../js/iracing.js';
-import { parseRegionMap } from '../js/regions.js';
+import { parseRegionMap, mapUntouched } from '../js/regions.js';
 import { textSum } from '../js/library.js';
 
 export const REPO = 'ModestoHagney/overspray-maps';
@@ -57,13 +57,20 @@ export const fetchMap = text;
 // A map's fingerprint. It is read as a file first, so the same map gives the same
 // one whether it was just fetched, has been saved with a livery, or was built here.
 export const mapSum = (map) => textSum(JSON.stringify(parseRegionMap(JSON.parse(JSON.stringify(map)))));
-// has the shared map this livery uses been changed since it was loaded?
+// has the map this livery uses been changed since it was loaded (or found in the template)?
 export const mapEdited = (doc) => !!doc.mapFrom && mapSum(doc.regionMap) !== doc.mapFrom.sum;
+// where the livery's map came from, in words for the Map file card
+export function mapSource(doc) {
+  const { mapFrom: f, regionMap: m } = doc;
+  if (!m) return '';
+  if (!f) return mapUntouched(m) ? 'From the template' : 'Your own map'; // a livery from before this was kept
+  return (f.sha ? `Shared map: ${f.name.replace(/\.json$/, '')}` : f.file ? `File: ${f.file}` : 'From the template') + (mapEdited(doc) ? ' (changed by you)' : '');
+}
 // which of the shared maps (see listMaps) is for this livery's car, or null: the one it
 // uses already, else by its paints folder, else by the name of its template
 export function sharedFor(doc, files) {
   const by = (name) => files.find(f => f.name === name) || null;
-  if (doc.mapFrom) return by(doc.mapFrom.name);
+  if (doc.mapFrom && doc.mapFrom.sha) return by(doc.mapFrom.name);
   if (doc.car) return by(mapFileName(doc.car));
   const { car } = matchCar(doc.regionMap && doc.regionMap.car, files.map(f => f.name.replace(/\.json$/, '')));
   return car && by(car + '.json');

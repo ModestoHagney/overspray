@@ -203,6 +203,7 @@ body.mapperpage.reviewlist #menus { display: flex !important; }
 .toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 8px 14px; border-radius: var(--r); background: var(--saved-bg); color: var(--text); font-weight: 600; box-shadow: 0 6px 20px var(--shade); }
 .toast.bad { background: var(--warning-bg); }
 .toast button { flex: none; margin-left: 4px; padding: 0 4px; color: var(--link); font-weight: 600; }
+.mapsrc { overflow-wrap: anywhere; }
 .toast.offer { flex-wrap: wrap; }
 .toast.offer > span { flex: 1 1 200px; }
 .toast button:hover { text-decoration: underline; text-decoration-thickness: 1px; }

@@ -239,6 +239,8 @@ test('a livery remembers its shared map, the version turned down, and the map fr
   const mine = { ...createDoc(), regionMap, mapFrom: from, mapNo: 's3', mapBefore: { map: '{}', from: null } };
   const doc = await deserializeDoc(JSON.parse(JSON.stringify(serializeDoc(mine))));
   assert.deepEqual([doc.mapFrom, doc.mapNo, doc.mapBefore], [from, 's3', { map: '{}', from: null }]);
+  const file = await deserializeDoc({ regionMap, mapFrom: { file: 'mine.json', sum: 'x:1' } });
+  assert.deepEqual(file.mapFrom, { file: 'mine.json', sum: 'x:1' });
   const bad = await deserializeDoc({ regionMap, mapFrom: { name: 'a.json' }, mapNo: 7, mapBefore: { map: 5 } });
   assert.deepEqual([bad.mapFrom, bad.mapNo, bad.mapBefore], [null, null, undefined]);
 });

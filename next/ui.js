@@ -9,6 +9,7 @@ import { PARTS, isBoard, onCar, theBoard, boardOf } from '../js/pieces.js';
 import { CARBON_SIZE, TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops, strayExtras, mostBend, isTape } from '../js/engine.js';
 import { FINISHES, finishName, finishLabel, finishList, layerColour, isArea, readFinish, presetOf } from '../js/finish.js';
 import { MIRROR_NAMES, mapUntouched, hasOtherSide, groupNames, inGroup, panelLabel } from '../js/regions.js';
+import { mapSource } from './maplib.js';
 import { renderTile } from './preview.js';
 import { initPicker, esc } from './picker.js';
 import { carCss } from './cargrad.js';
@@ -816,6 +817,8 @@ export function initUI(app, actions, version) {
   // the folds left open stay open while the panel is redrawn, and next visit
   const openFolds = new Set(['f-tool', 'f-colour', 'f-textc', 'f-patc', 'f-finish', 'f-place', 'm-panel', 'm-show']);
   try { const kept = JSON.parse(localStorage.getItem('next-cards')); if (Array.isArray(kept)) { openFolds.clear(); kept.forEach((id) => openFolds.add(id)); } } catch { /* the usual ones open */ }
+  // a card opened and brought into sight
+  const showCard = (id) => { const c = $(id); if (c) { openCard(c); c.scrollIntoView({ block: 'nearest' }); } };
   const openCard = (c) => { c.open = true; openFolds.add(c.id); }; // kept at once: its toggle event comes too late when the panel is drawn twice in a row
   const trimCount = (l) => (Array.isArray(l.clip) ? l.clip.length : 0);
   // Trim keeps its name: lit while panels are being picked, with how many it is trimmed to
@@ -1087,7 +1090,7 @@ export function initUI(app, actions, version) {
       fold('m-groups', 'Groups', groupsList(m), groups || '') +
       (r ? fold('m-edges', 'Linked edges', linksList(m, r, mine), mine.length || '') : '') +
       fold('m-show', 'Show the map', showMapHtml()) +
-      fold('m-file', 'Map file', '<div class="acts"><button class="btn" data-act="pickMapFile" title="A map saved as a file">Load map…</button><button class="btn" data-act="saveMap" title="Download this map as a file">Save map…</button></div>' + (app.review ? '' : libraryHtml())) +
+      fold('m-file', 'Map file', (app.review || app.mapperPage ? '' : `<div class="note mapsrc">${esc(mapSource(app.doc))}</div>`) + '<div class="acts"><button class="btn" data-act="pickMapFile" title="A map saved as a file">Load map…</button><button class="btn" data-act="saveMap" title="Download this map as a file">Save map…</button></div>' + (app.review ? '' : libraryHtml())) +
       (app.mapperPage ? `<div class="under">${mapsHtml()}</div>` : '') + (app.review ? `<div class="under">${libraryHtml()}</div>` : '');
   }
   // colours in use; `max`: how many, for the swatches
@@ -1540,12 +1543,16 @@ export function initUI(app, actions, version) {
   // stays until it is closed, so it cannot be missed; the same one twice shows
   // once. An ordinary message is one at a time and fades by itself.
   let plain = null, plainTimer = null;
-  function say(msg, bad = false) {
+  // about: what a problem is with, so fixed(about) takes its message down once it is put right
+  const fixed = (about) => $('toasts').querySelectorAll(`.toast[data-about="${about}"]`).forEach((t) => t.remove());
+  function say(msg, bad = false, about = '') {
     const box = $('toasts');
     if (bad) {
+      if (about) fixed(about);
       if ([...box.querySelectorAll('.toast.bad > span')].some((s) => s.textContent === msg)) return;
       const t = document.createElement('div');
       t.className = 'toast bad';
+      if (about) t.dataset.about = about;
       t.innerHTML = `<i class="badge warn">!</i><span></span><button type="button" class="rowx" title="Close" aria-label="Close this message">${svg('close')}</button>`;
       t.querySelector('span').textContent = msg;
       t.lastChild.onclick = () => t.remove();
@@ -2348,5 +2355,5 @@ export function initUI(app, actions, version) {
 
   // put the cursor in a Properties box, ready to type over what is there
   const focusField = (id) => { const el = $(id); if (el) { el.focus(); if (el.select) el.select(); } };
-  return { pickStop, refresh, refreshChrome, say, offer, closeOffer, ask, askText, zoneSubmit, pictureParts, pickList, oldItems, pickProject, carSetup, preferences, shortcuts, whatsNew, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
+  return { pickStop, refresh, refreshChrome, say, fixed, showCard, offer, closeOffer, ask, askText, zoneSubmit, pictureParts, pickList, oldItems, pickProject, carSetup, preferences, shortcuts, whatsNew, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
 }

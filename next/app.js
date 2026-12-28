@@ -569,7 +569,7 @@ async function applySnap(snap) {
     if (seq !== snapSeq) return;
   }
   // a shared map turned down stays turned down, and so does one just undone
-  const was = app.doc.mapFrom;
+  const was = app.doc.mapFrom && app.doc.mapFrom.sha ? app.doc.mapFrom : null;
   if (!app.mapperPage) doc.mapNo = was && was.sha !== (doc.mapFrom || {}).sha ? was.sha : app.doc.mapNo;
   if (app.doc.mapBefore && !doc.mapBefore) ui.closeOffer(); // the swap it was about is undone
   app.doc = doc;
@@ -685,11 +685,12 @@ const backupState = {
     if (!dir) return null;
     const ok = (await dir.queryPermission({ mode: 'readwrite' }).catch(() => 'denied')) === 'granted';
     app.backupPaused = !ok;
+    if (ok && ui) ui.fixed('backup');
     return { name: dir.name, paused: !ok };
   },
   async pick() { try { await persist.pickBackupFolder(); await persist.saveSetting('backedUp', {}); backup(); } catch { /* cancelled */ } return backupState.now(); },
   async allow() { const dir = await persist.getBackupFolder().catch(() => null); if (dir) await dir.requestPermission({ mode: 'readwrite' }).catch(() => {}); backup(); return backupState.now(); },
-  async stop() { await persist.dropBackupFolder().catch(() => {}); return backupState.now(); },
+  async stop() { await persist.dropBackupFolder().catch(() => {}); ui.fixed('backup'); return backupState.now(); },
 };
 let backingUp = false;
 async function backup() {
@@ -765,9 +766,10 @@ async function runSave() {
       await persist.saveSetting('next-project', app.projectId); // a new tab opens the last one saved
       remember(app.projectId);
       saveWarned = false;
+      if (ui) ui.fixed('save');
     } catch { // quota or private mode: the livery is still on screen, so say so once and try again on the next save
       lastJson = null;
-      if (!saveWarned) { saveWarned = true; ui.say(SAVE_FAILED, true); }
+      if (!saveWarned) { saveWarned = true; ui.say(SAVE_FAILED, true, 'save'); }
       liveSoon();
       return false;
     }
@@ -883,10 +885,13 @@ const liveSoon = () => {
   liveWantPaint();
   liveTimer = setTimeout(liveTick, app.mode === 'finish' ? 0 : LIVE_WAIT); // Spec tab: no paint to wait for
 };
+let settling = false; // a template is being opened, and its car's folder is not picked yet
 let carSheet = null; // a picture for the car that is not the one on screen (see liveTick)
 async function liveTick(attempt = 0) {
   clearTimeout(liveRetry);
   if (!app.live || app.workshop) return; // a shape being drawn is not the livery
+  const d = app.doc;
+  if (d.target === 'car' && !d.car && (settling || !d.template && !d.layers.length)) return; // no car yet and nothing to send, or its folder is on its way: not a problem to report
   if (liveBusy) { liveAgain = true; return; }
   const part = app.mode === 'finish' && liveWants.spec ? 'spec' : nextLivePart(liveWants);
   if (!part) return;
@@ -920,9 +925,10 @@ async function liveTick(attempt = 0) {
   if (!res.ok && attempt < LIVE_RETRIES) { liveRetry = setTimeout(() => liveTick(attempt + 1), 400); return; }
   if (res.ok && stamp === liveEdits && nextLivePart(liveWants)) liveTimer = setTimeout(liveTick, part === 'quick' ? LIVE_FULL_WAIT : 0);
   if (res.ok && res.outside && res.outside.length) { app.liveOutside = { names: res.outside, at: new Date() }; ui.refreshChrome(); }
+  if (res.ok) ui.fixed('sim');
   if (app.liveBad !== !res.ok) {
     app.liveBad = !res.ok;
-    if (!res.ok) ui.say(`Live paused${res.error ? ': ' + res.error.replace(/\.$/, '') : ''}. Click Live to reconnect.`, true);
+    if (!res.ok) ui.say(`Live paused${res.error ? ': ' + res.error.replace(/\.$/, '') : ''}. Click Live to reconnect.`, true, 'sim');
     ui.refreshChrome();
   }
 }
@@ -1070,9 +1076,9 @@ async function checkShared(fresh = false) {
       if (off()) return;
       if (mapUntouched(app.doc.regionMap)) { await useShared(file, map); ui.say('Shared map loaded for this car. Undo takes it off'); return; }
     }
-    const newer = !!app.doc.mapFrom;
+    const newer = !!(app.doc.mapFrom && app.doc.mapFrom.sha);
     const no = () => { app.doc.mapNo = file.sha; keepQuietly(); };
-    const yes = () => { if (off()) ui.say('Finish the shape first, then use Map › Browse maps…'); else useShared(file, map); };
+    const yes = () => { if (off()) ui.say('Finish the shape first, then use Map › Browse maps…'); else useShared(file, map).then(() => { actions.setMode('map'); ui.showCard('m-file'); }); }; // to look it over, with Swap back at hand
     if (newer) ui.offer('The shared map for this car has been updated.' + (maplib.mapEdited(app.doc) ? " You've changed yours, and updating replaces your changes." : ''), [['Update', yes], ['Keep mine', no]]);
     else ui.offer("There's a shared map for this car.", [['Use it', yes], [mapUntouched(app.doc.regionMap) ? 'No thanks' : 'Keep mine', no]]);
   } catch { /* offline, or a map that cannot be read: Browse maps says why */ }
@@ -1556,7 +1562,7 @@ const actions = {
   // every change is saved by itself: this just does it now, and says so
   async save() {
     if (app.mapperPage) { const res = await saveMapFile(true); ui.say(res.error || `Saved ${res.saved}`, !!res.error); return; }
-    if (await runSave() === false) ui.say(SAVE_FAILED, true);
+    if (await runSave() === false) ui.say(SAVE_FAILED, true, 'save');
     else ui.say(app.projectId ? `Saved ${app.doc.name}` : 'Nothing to save yet: open a blank template to start');
     ui.refreshChrome();
   },
@@ -1588,13 +1594,16 @@ const actions = {
     ui.say('Reading template…');
     try {
       const d = app.mapperPage ? newDoc() : app.doc; // there every template is a new map, not one added to the car before it
-      const asShared = d.mapFrom && !maplib.mapEdited(d);
+      settling = true;
+      const had = !!d.regionMap, asLoaded = d.mapFrom && !maplib.mapEdited(d);
       const t = await loadTemplate(file, d.regionMap);
       d.template = t.template;
       d.regionMap = t.regionMap;
       const wrong = t.fit !== null && t.fit < FIT_OK; // the map there is another car's
-      if (wrong) d.mapFrom = d.mapBefore = null;
-      else if (asShared) d.mapFrom.sum = maplib.mapSum(d.regionMap); // the template's boxes were put in afresh: not a change of theirs
+      if (wrong && d.mapFrom && d.mapFrom.sha) d.mapFrom = null;
+      if (wrong) d.mapBefore = null;
+      if (!had && d.regionMap) d.mapFrom = { sum: maplib.mapSum(d.regionMap) };
+      else if (asLoaded && d.mapFrom) d.mapFrom.sum = maplib.mapSum(d.regionMap); // the template's boxes were put in afresh: not a change of theirs
       d.kit = t.kit;
       app.kitSet = 0;
       d.target = templateTarget(t.carName);
@@ -1614,6 +1623,9 @@ const actions = {
       if (!wrong) checkShared(true);
     } catch (err) {
       ui.say('Could not load that template: ' + (err.message || 'unknown error'), true);
+    } finally {
+      settling = false;
+      liveSoon(); // what waited for the car's folder
     }
   },
 
@@ -1689,7 +1701,7 @@ const actions = {
     if (validCustid(app.custid) && await linked()) return true;
     if (!await actions.carSetup()) return false;
     if (await linked()) return true;
-    ui.say('Link your iRacing paints folder first: File › Car setup…', true);
+    ui.say('Link your iRacing paints folder first: File › Car setup…', true, 'sim');
     return false;
   },
 
@@ -1700,8 +1712,9 @@ const actions = {
     if (!await actions.findCar(null, true)) return false;
     const res = await saveToIracing(realShown(), app.custid); // Live sends the "on car" layers; a save never does
     // a helmet or suit shows in iRacing's Paint Shop, which reads the file again when its tab is changed
+    if (res.ok) ui.fixed('sim');
     if (res.ok) ui.say([`Saved ${res.paintName}`, res.backed && 'Your previous paint is kept in overspray-backup', app.doc.target !== 'car' && 'To see it in iRacing, open the Paint Shop and switch tabs'].filter(Boolean).join('. ') + (res.backed || app.doc.target !== 'car' ? '.' : ''));
-    else ui.say(res.error, true);
+    else ui.say(res.error, true, 'sim');
     return res.ok;
   },
 
@@ -2224,15 +2237,16 @@ const actions = {
   pickMapFile: () => $('file-map').click(),
   async loadMapFile(file) {
     if (file.size > MAP_FILE_MAX) { ui.say('Could not read that map: the file is too big for a map', true); return; }
-    await actions.loadMapText(await file.text());
+    await actions.loadMapText(await file.text(), file.name);
   },
   // → the map, or null when it could not be read (and said so)
-  async loadMapText(text) {
+  async loadMapText(text, file) {
     try {
       const map = readMap(text);
       // the map there now came from the template, when one is loaded
       const fit = mapFit(app.doc.regionMap, map);
-      app.doc.mapFrom = app.doc.mapBefore = null; // a file of their own
+      app.doc.mapFrom = file ? { file, sum: maplib.mapSum(map) } : null;
+      app.doc.mapBefore = null;
       await putMap(map, `Map loaded: ${map.regions.length} regions`);
       if (fit !== null && fit < FIT_OK) ui.say(misfit(fit, 'This map'), true);
       return map;
@@ -2276,7 +2290,7 @@ const actions = {
     let map;
     try { map = readMap(was.map); } catch { ui.say('Could not read the map from before', true); return; }
     ui.closeOffer();
-    d.mapNo = d.mapFrom ? d.mapFrom.sha : null;
+    d.mapNo = (d.mapFrom && d.mapFrom.sha) || null;
     d.mapFrom = was.from;
     d.mapBefore = null;
     await putMap(map, 'Your map from before is back');
@@ -4276,7 +4290,7 @@ async function boot() {
   if (libStuck) ui.say("Your library could not be moved to its new layout, so changes to it are not saved this time. Reload to try again. If this keeps happening, the browser's storage may be full", true);
   if (busy) ui.say('Your last livery is open in another tab, so this tab starts a new one', true);
   else if (missingNote(app.doc)) ui.say(missingNote(app.doc), true);
-  else if ((await within(backupState.now()).catch(() => null))?.paused) ui.say('Backup folder paused: File › Preferences… › Allow starts it again', true);
+  else if ((await within(backupState.now()).catch(() => null))?.paused) ui.say('Backup folder paused: File › Preferences… › Allow starts it again', true, 'backup');
   tools = initTools(app, {
     screenToDoc, docToScreen, change, requestDraw,
     select: actions.select, setTool: actions.setTool, toolChanged,
