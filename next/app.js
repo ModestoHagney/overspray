@@ -37,6 +37,7 @@ import { initMap, linkId, syncGuide, guideLayer, guideParts, pairList, setGuideP
 import { initCarGradient } from './cargrad.js';
 import { startTour } from './tour.js';
 import { cleanPattern, cleanAlong, layBars, nextBar, linesFor, withPanels, patternOutline, patternKind, loadPattern, patternPicture } from '../js/patterns.js';
+import { clipBase, clipBelow, reclip, startClips, endClips } from '../js/clip.js';
 import { withPieces, partSets, partLayer, paintPart, unpaintPart, refillPart, partTexture, textPart, PARTS, isBoard, onCar, boardOf, dropPlace, placeOf } from '../js/pieces.js';
 import { mirrorLayer, mirrorImage, withMirrors, withSeams, seamsOf, seamBase } from '../js/mirror.js';
 import { pieceAt } from '../js/mirror.js';
@@ -284,8 +285,8 @@ const withTints = (doc) => (doc.layers.some(l => l.type === 'image' && l.color &
 // let go: blurring one afresh takes longer than all the rest of a frame.
 // With the map on the car, the loose pieces show their own part of it, not what is at their spot.
 const shown = (rough = false) => {
-  const d = withMirrors(withTints(withFinishes(rough ? sansShadows(app.doc) : app.doc)));
-  return withSeams(guideLayer(app.doc) ? d : withPieces(d), rough);
+  const d = withMirrors(withTints(withFinishes(startClips(rough ? sansShadows(app.doc) : app.doc))));
+  return endClips(withSeams(guideLayer(app.doc) ? d : withPieces(d), rough));
 };
 function sansShadows(doc) {
   const ids = tools ? tools.dragged() : new Set();
@@ -298,8 +299,10 @@ function sansShadows(doc) {
 const carOnly = (l) => l.type === 'image' && (l.name === GUIDE || (l.locked && CAR_ONLY.includes(l.name)));
 const realShown = () => {
   const d = app.doc;
-  return withSeams(withPieces(withMirrors(withTints(withFinishes(d.layers.some(carOnly) ? { ...d, layers: d.layers.filter(l => !carOnly(l)) } : d)))));
+  return endClips(withSeams(withPieces(withMirrors(withTints(withFinishes(startClips(d.layers.some(carOnly) ? { ...d, layers: d.layers.filter(l => !carOnly(l)) } : d)))))));
 };
+// some of the livery's layers by themselves on a clear sheet, as they are painted
+const paintOnly = (ls) => paintLayers(endClips(withSeams(withMirrors(withTints(startClips({ ...app.doc, layers: ls }, app.doc.layers))))).layers, { linearEdges: true });
 const realPaint = () => renderPaint(realShown(), { linearEdges: true });
 // What Live makes the spec map from: the livery's own finishes, without the "on
 // car" layers. On the Map tab it is Flat all over instead, or a chrome or matte
@@ -556,6 +559,8 @@ function needFinish() {
   aimPart(p);
 }
 // a layer taken off its board, for one put somewhere else
+// what was clipped to a layer that is now part of another is clipped to that
+function passClips(gone, to) { for (const l of app.doc.layers) if (l !== to && gone.some(x => x.id === l.clipTo)) l.clipTo = to.id; }
 function offBoard(l) { if (l.board) { delete l.board; l.clip = null; l.clipAt = null; } return l; }
 let snapSeq = 0; // undo steps load their pictures at their own pace; only the last one asked for is shown
 async function applySnap(snap) {
@@ -1755,7 +1760,7 @@ const actions = {
     if (!ls.length) return;
     const g = ls[0].groupId && ls.every(l => l.groupId === ls[0].groupId) ? (app.doc.groups || []).find(x => x.id === ls[0].groupId) : null;
     const name = (ls.length > 1 ? (g ? g.name : 'layers') : ls[0].name).replace(/[^\w.-]+/g, '_');
-    const sheet = paintLayers(withSeams(withMirrors(withTints({ ...app.doc, layers: ls }))).layers, { linearEdges: true });
+    const sheet = paintOnly(ls);
     exportPaintCanvas(app.doc, sheet).toBlob((b) => { if (b) download(b, `${safeName()}_${name}.png`); }, 'image/png');
   },
 
@@ -2405,7 +2410,7 @@ const actions = {
   makeZone() {
     const ls = selectedLayers();
     if (!ls.length) return;
-    const sheet = paintLayers(withSeams(withMirrors(withTints({ ...app.doc, layers: ls }))).layers, { linearEdges: true });
+    const sheet = paintOnly(ls);
     const zones = solidOutlines(sheet.getContext('2d').getImageData(0, 0, SIZE, SIZE).data, SIZE, SIZE);
     sheet.width = sheet.height = 0; // let its 16 MB go now
     if (!zones.length) { ui.say('Nothing to make a zone from: the layer is empty', true); return; }
@@ -2966,9 +2971,10 @@ const actions = {
   selectAll() { if (painting()) actions.selectMany(app.doc.layers.filter(l => l.visible && !l.locked && !isArea(l) && listed(l) && l.groupId !== PARTS).map(l => l.id)); },
   copy() {
     const ls = selectedLayers();
-    if (ls.length) { app.clipboard = ls.map(cloneLayer); ui.refreshChrome(); }
+    if (ls.length) { app.clipboard = ls.map(cloneLayer); app.clipboardIds = ls.map(l => l.id); ui.refreshChrome(); }
   },
-  paste(from = app.clipboard) {
+  // was: the ids of the layers these are copies of
+  paste(from = app.clipboard, was = app.clipboardIds || []) {
     if (!from || !from.length || !painting()) return;
     if (app.mode === 'parts' && !app.board) { ui.say('Pick the pitboard or name plate it goes on first', true); return; }
     const made = from.map((src) => {
@@ -2990,6 +2996,7 @@ const actions = {
       }
       l.groupId = to.get(l.groupId);
     }
+    reclip(made, was);
     // a second paste lands beside the first, not on top of it
     if (from === app.clipboard) for (const src of from) moveLayer(src, 40, 40);
     app.doc.layers.push(...made);
@@ -2997,7 +3004,7 @@ const actions = {
     app.sels = made.length > 1 ? made.map(l => l.id) : [];
     change({ now: true });
   },
-  duplicate() { const ls = selectedLayers(); if (ls.length) actions.paste(ls.map(cloneLayer)); },
+  duplicate() { const ls = selectedLayers(); if (ls.length) actions.paste(ls.map(cloneLayer), ls.map(l => l.id)); },
   // one layer, from the x on its row in the Layers list
   removeLayer(id) {
     const gone = app.doc.layers.find(l => l.id === id);
@@ -3057,6 +3064,7 @@ const actions = {
     const sameColour = same(l => (l.color || '').toLowerCase());
     const sameRest = same(l => l.fillType || 'solid') && same(l => l.color2 || '') && same(l => JSON.stringify(l.stops || [])) && same(l => l.opacity ?? 1) && same(l => l.blend || '')
       && same(l => !!l.mirrored) && same(l => JSON.stringify(finishSpec(app.doc, l))) && same(l => JSON.stringify(l.clip || null))
+      && same(l => clipBase(app.doc.layers, l)) // one cut by another is not its own outline
       && same(l => JSON.stringify(l.repeat || null)); // copies and a plain shape are not the same thing
     // They cannot simply become one shape as they are: ask what is wanted.
     // → 'shape' (like the top one) | a colour for them all | 'group' | 'picture'
@@ -3073,6 +3081,7 @@ const actions = {
       top.shape = 'path';
       if (credits.length) top.credits = credits;
       app.doc.layers = app.doc.layers.filter(l => l === top || !targets.includes(l));
+      passClips(targets, top);
       pruneGroups();
       app.sel = top.id; app.sels = [];
       change({ now: true });
@@ -3080,7 +3089,7 @@ const actions = {
       return;
     }
     // their mirrored sides are part of what is painted, so they are part of the picture
-    const sheet = paintLayers(withSeams(withMirrors(withTints({ ...app.doc, layers: targets }))).layers, { linearEdges: true });
+    const sheet = paintOnly(targets);
     const px = sheet.getContext('2d').getImageData(0, 0, SIZE, SIZE).data;
     let x0 = SIZE, y0 = SIZE, x1 = -1, y1 = -1;
     for (let y = 0; y < SIZE; y++) {
@@ -3106,11 +3115,26 @@ const actions = {
     const at = app.doc.layers.indexOf(top);
     app.doc.layers.splice(at, 1, merged);
     app.doc.layers = app.doc.layers.filter(l => !targets.includes(l));
+    passClips(targets, merged);
     pruneGroups();
     app.sel = merged.id; app.sels = [];
     change({ now: true });
     const finishes = new Set(targets.map(l => JSON.stringify(finishSpec(app.doc, l))));
     ui.say(finishes.size > 1 ? `Merged ${targets.length} layers into a picture. They had different finishes, so it took the top one's.` : `Merged ${targets.length} layers into a picture. Ctrl+Z brings them back.`);
+  },
+  // Clip to layer below: these show only where the next layer under them is painted. Any of them clipped: it is let go
+  clipped: () => { const l = actions.selected(); return l ? clipBase(app.doc.layers, l) : null; }, // what the picked layer is clipped to
+  clipOf: (l) => (l.clipTo ? clipBase(app.doc.layers, l) : null),
+  clipBelow: () => clipBelow(app.doc, selectedLayers()),
+  clip() {
+    const ls = selectedLayers();
+    if (!ls.length || !painting()) return;
+    if (ls.some(l => actions.clipOf(l))) { for (const l of ls) delete l.clipTo; change({ now: true }); return; }
+    const base = clipBelow(app.doc, ls);
+    if (!base) { ui.say('There is no layer below to clip to', true); return; }
+    for (const l of ls) l.clipTo = base.id;
+    change({ now: true });
+    ui.say(`Clipped to ${base.name}`);
   },
   // Split: a shape of several pieces becomes one shape per piece again
   split() {
@@ -3638,7 +3662,7 @@ const actions = {
     const x = Math.min(...xs), y = Math.min(...ys), w = Math.max(1, Math.max(...xs) - x), h = Math.max(1, Math.max(...ys) - y);
     const layers = serializeDoc({ ...app.doc, layers: ls }).layers.map(l => ({ ...l, clip: undefined, clipAt: undefined, mirrored: false, colorRef: null, groupId: null }));
     // its picture: the layers alone, as they are painted, at library size
-    const sheet = paintLayers(withTints({ ...app.doc, layers: ls }).layers, { linearEdges: true });
+    const sheet = paintLayers(endClips(withTints(startClips({ ...app.doc, layers: ls }, app.doc.layers))).layers, { linearEdges: true });
     const k = 160 / Math.max(w, h), t = document.createElement('canvas');
     t.width = Math.max(1, Math.round(w * k)); t.height = Math.max(1, Math.round(h * k));
     const tg = t.getContext('2d'); tg.imageSmoothingQuality = 'high'; tg.drawImage(sheet, x, y, w, h, 0, 0, t.width, t.height);
@@ -3652,7 +3676,9 @@ const actions = {
     if (!made.length) { ui.say('That library item could not be read', true); return; }
     const mid = screenToDoc(cv.clientWidth / 2, cv.clientHeight / 2), dx = Math.round(mid.x - (item.x + item.w / 2)), dy = Math.round(mid.y - (item.y + item.h / 2));
     const gid = 'g' + newId();
+    const was = made.map(l => l.id);
     for (const l of made) { offBoard(l); l.id = newId(); l.groupId = gid; moveLayer(l, dx, dy); }
+    reclip(made, was);
     app.doc.groups = [...(app.doc.groups || []), { id: gid, name: item.name, collapsed: true }];
     app.doc.layers.push(...made);
     landed(made);
@@ -4101,6 +4127,7 @@ window.addEventListener('keydown', (e) => {
   if (mod && k === 'v') { e.preventDefault(); actions.paste(); return; }
   if (mod && k === 'd') { e.preventDefault(); actions.duplicate(); return; }
   if (mod && k === 'a') { e.preventDefault(); actions.selectAll(); return; }
+  if (mod && e.altKey && e.code === 'KeyG') { e.preventDefault(); actions.clip(); return; }
   if (mod && k === 'g') { e.preventDefault(); e.shiftKey ? actions.ungroup() : actions.group(); return; }
   if (mod && k === 'e') { e.preventDefault(); actions.merge(); return; }
   // e.key is } and { with Shift held on most keyboards, so go by the physical key
@@ -4315,7 +4342,7 @@ async function boot() {
     endTrim: actions.endTrim, endPicking: actions.endPicking, cancelPicking: actions.cancelPicking, pickPanel: actions.pickPanel, addText: actions.addText,
     selectedLayers, selectMany: actions.selectMany,
     looseSet: looseAt, // the part of a row on the Parts tab
-    listed, partAt: actions.partAt, toBoard: actions.toBoard,
+    listed, clipOf: actions.clipOf, partAt: actions.partAt, toBoard: actions.toBoard,
     // Fill panel on one of the car's parts: the part takes the colour, in its own layer → false when it is not one
     fillPart(r) {
       const set = app.mode === 'paint' && looseAt('pc:' + r.id);

@@ -1057,9 +1057,38 @@ function shadowed(layer) {
   return kept;
 }
 
+// Layers clipped to the same one (clip.js), drawn by themselves: cut to where that one is.
+// For the spec map and wherever the two are not painted one after the other;
+// in the paint they are done together, see paintClipped.
+let cutSheet = null, maskOfClip = null, maskFor = null;
+function drawCut(ctx, cut, forSpec) {
+  const [{ clipSet, blend }] = cut, { layers } = clipSet, box = boxRound(cut);
+  if (!layers.length || box.w <= 0 || box.h <= 0) return;
+  cutSheet ??= slab(); maskOfClip ??= slab();
+  if (maskFor !== clipSet) { // one for all that share it
+    maskFor = clipSet;
+    const m = maskOfClip.getContext('2d');
+    m.clearRect(0, 0, SIZE, SIZE);
+    for (const b of layers) drawLayer(m, b, true);
+  }
+  const c = cutSheet.getContext('2d');
+  c.save();
+  c.beginPath(); c.rect(box.x, box.y, box.w, box.h); c.clip();
+  c.clearRect(box.x, box.y, box.w, box.h);
+  for (const l of cut) drawLayer(c, { ...l, clipSet: null, blend: null }, forSpec);
+  c.globalCompositeOperation = 'destination-in';
+  c.drawImage(maskOfClip, 0, 0);
+  c.restore();
+  ctx.save();
+  if (blend === 'multiply' && !forSpec) ctx.globalCompositeOperation = 'multiply';
+  ctx.drawImage(cutSheet, box.x, box.y, box.w, box.h, box.x, box.y, box.w, box.h);
+  ctx.restore();
+}
+
 // One layer drawn onto ctx: trimmed, carried, at its opacity and blend, with
 // its shadow. forSpec: for the spec map, where only its outline matters.
 export function drawLayer(ctx, layer, forSpec = false) {
+  if (layer.clipOn && layer.clipSet) return drawCut(ctx, [layer], forSpec);
   // a shadow is for text and pictures, and for the paint only: it is not part of the design's own outline
   const { fx } = layer;
   const doShadow = !forSpec && fx && fx.shadow > 0 && layer.img && (layer.type === 'image' || layer.type === 'text');
@@ -1276,6 +1305,14 @@ export function paintBox(layer) {
   return { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) };
 }
 
+// the box round them all
+function boxRound(layers) {
+  const bs = layers.map(paintBox).filter(b => b.w > 0 && b.h > 0);
+  if (!bs.length) return { x: 0, y: 0, w: 0, h: 0 };
+  const x = Math.min(...bs.map(b => b.x)), y = Math.min(...bs.map(b => b.y));
+  return { x, y, w: Math.max(...bs.map(b => b.x + b.w)) - x, h: Math.max(...bs.map(b => b.y + b.h)) - y };
+}
+
 // src (the layer, alone on a clear canvas) laid over ctx within box. Solid
 // pixels are copied as they are, so a chosen colour stays exact.
 function mixLinearInto(ctx, src, box) {
@@ -1317,6 +1354,55 @@ function paintLayerInto(ctx, layer) {
   drawLayer(sctx, layer, false);
   if (box.w > 0 && box.h > 0) lightenFlecks(ctx, light, box, sctx.getImageData(box.x, box.y, box.w, box.h).data);
   sctx.clearRect(0, 0, SIZE, SIZE);
+}
+// Layers onto the sheet, back to front (only those shown in the paint). One with
+// layers clipped to it right over it is painted together with them. one: how to
+// paint any other
+function paintStack(ctx, layers, one = paintLayerInto) {
+  for (let i = 0; i < layers.length;) {
+    const to = clipEnd(layers, i);
+    if (to) { paintClipped(ctx, layers.slice(i, to)); i = to; } else one(ctx, layers[i++]);
+  }
+}
+// where the run of a layer (and the pieces it became) with what is clipped to it ends, or 0: none starts at i
+function clipEnd(layers, i) {
+  const set = layers[i].clipSet;
+  if (!set || layers[i].clipOn) return 0;
+  let j = i, k;
+  while (j < layers.length && layers[j].clipSet === set && !layers[j].clipOn) j++;
+  for (k = j; k < layers.length && layers[k].clipSet === set && layers[k].clipOn;) k++;
+  return k > j ? k : 0;
+}
+// They are made into one picture, which goes down as the bottom layer would. Laid
+// down one by one, a line of the bottom layer's colour would show round the edge.
+// (Read and written as pixels, only inside the bottom layer's box: drawing one of
+// these sheets onto another copies all 16 MB of it first, which made a drag lag.)
+let clipSheet = null, clipOut = null;
+function paintClipped(ctx, layers) {
+  const base = layers.filter(l => !l.clipOn), { opacity = 1, blend } = base[0];
+  if (base.some(l => l.fx && l.fx.shadow > 0)) for (const l of base) paintLayerInto(ctx, l); // for its shadow, which nothing is clipped to
+  const box = boxRound(base.map(l => ({ ...l, fx: null })));
+  if (box.w <= 0 || box.h <= 0) return;
+  clipSheet ??= slab();
+  const c = clipSheet.getContext('2d');
+  c.clearRect(0, 0, SIZE, SIZE);
+  for (const l of base) paintLayerInto(c, { ...l, opacity: 1, blend: null, fx: null });
+  // its colours with no soft edge or fade, the clipped layers over them, then its own edge and fade put back
+  const img = c.getImageData(box.x, box.y, box.w, box.h), d = img.data, own = new Uint8Array(box.w * box.h);
+  for (let i = 0, k = 3; i < own.length; i++, k += 4) if ((own[i] = d[k])) d[k] = 255;
+  c.putImageData(img, box.x, box.y);
+  for (const l of layers) if (l.clipOn) paintLayerInto(c, { ...l, clipSet: null });
+  const out = c.getImageData(box.x, box.y, box.w, box.h), o = out.data;
+  for (let i = 0, k = 3; i < own.length; i++, k += 4) o[k] = own[i];
+  if (linearEdges && base.every(edgesInLinear)) { c.putImageData(out, box.x, box.y); return mixLinearInto(ctx, clipSheet, box); }
+  clipOut ??= document.createElement('canvas');
+  clipOut.width = box.w; clipOut.height = box.h;
+  clipOut.getContext('2d', { willReadFrequently: true }).putImageData(out, 0, 0);
+  ctx.save();
+  ctx.globalAlpha = opacity;
+  if (blend === 'multiply') ctx.globalCompositeOperation = 'multiply';
+  ctx.drawImage(clipOut, box.x, box.y);
+  ctx.restore();
 }
 function paintLayerPaint(ctx, layer) {
   if (!linearEdges || !edgesInLinear(layer)) return drawLayer(ctx, layer, false);
@@ -1361,7 +1447,7 @@ export function paintLayers(layers, { linearEdges: lin = false } = {}) {
   const c = sheet(), ctx = c.getContext('2d');
   linearEdges = lin; // where one of them lies over another, as in renderPaint
   try {
-    for (const l of layers) if (inPaintMap(l)) paintLayerInto(ctx, l);
+    paintStack(ctx, layers.filter(inPaintMap));
   } finally { linearEdges = false; }
   return c;
 }
@@ -1390,7 +1476,7 @@ function paintPieces(ctx, doc) {
   for (const l of doc.layers) {
     if (!l.onPiece || !inPaintMap(l)) continue;
     paintLayerInto(ctx, l);
-    if (l.after) layAfter(ctx, doc, l, (c, layers) => { for (const x of layers) if (inPaintMap(x)) paintLayerInto(c, x); });
+    if (l.after) layAfter(ctx, doc, l, (c, layers) => paintStack(c, layers.filter(inPaintMap)));
   }
 }
 // A placed part with a colour that paint goes over (l.after, see withPieces): the
@@ -1434,7 +1520,7 @@ function paintUnder(ctx, doc, layers) {
   ctx.clearRect(0, 0, SIZE, SIZE);
   paintBase(ctx, doc);
   paintSwatches(ctx, doc, true);
-  for (const l of layers) if (inPaintMap(l)) paintLayerInto(ctx, l);
+  paintStack(ctx, layers.filter(inPaintMap));
 }
 
 // ---------- painting while layers are dragged ----------
@@ -1453,20 +1539,20 @@ const slab = () => {
 // what is under it
 export const buildDragCache = (doc, movingIds) => quickly(() => dragCache(doc, movingIds));
 function dragCache(doc, movingIds) {
-  const at = doc.layers.flatMap((l, i) => (movingIds.has(l.id) ? [i] : []));
+  // a layer and those clipped to it are painted together, so when one moves they all count as moving
+  const sets = new Set(doc.layers.filter(l => l.clipSet && movingIds.has(l.id)).map(l => l.clipSet.toJSON()));
+  const moves = (l) => movingIds.has(l.id) || (!!l.clipSet && sets.has(l.clipSet.toJSON()));
+  const at = doc.layers.flatMap((l, i) => (moves(l) ? [i] : []));
   if (!at.length) return null;
   const lo = at[0], hi = at[at.length - 1];
-  if (doc.layers.slice(lo, hi + 1).some(l => !movingIds.has(l.id) && inPaintMap(l))) return null;
+  if (doc.layers.slice(lo, hi + 1).some(l => !moves(l) && inPaintMap(l))) return null;
   const below = slab(), above = slab();
   paintUnder(below.getContext('2d'), doc, doc.layers.slice(0, lo).filter(l => !l.onPiece));
-  const actx = above.getContext('2d');
-  for (const l of doc.layers.slice(hi + 1)) {
-    if (l.onPiece) continue; // painted each frame, see paintPieces
-    if (l.blend) return null;
-    if (inPaintMap(l)) paintLayerInto(actx, l);
-  }
+  const actx = above.getContext('2d'), over = doc.layers.slice(hi + 1).filter(l => !l.onPiece); // (those are painted each frame, see paintPieces)
+  if (over.some(l => l.blend)) return null;
+  paintStack(actx, over.filter(inPaintMap));
   paintSwatches(actx, doc);
-  return { movingIds, below, above };
+  return { movingIds, moves, below, above };
 }
 
 // The moving layers, a Continues layer's many pieces on one panel under a
@@ -1476,6 +1562,8 @@ function dragCache(doc, movingIds) {
 function paintMoving(ctx, layers) {
   const trimOf = (l) => (l.carry && l.carry.strip && !sparkleLight(l.material, l.matParams) ? l.carry.clip : null);
   for (let i = 0; i < layers.length;) {
+    const to = clipEnd(layers, i);
+    if (to) { paintClipped(ctx, layers.slice(i, to)); i = to; continue; }
     const trim = trimOf(layers[i]);
     if (!trim) { paintLayerInto(ctx, layers[i++]); continue; }
     ctx.save();
@@ -1487,13 +1575,13 @@ function paintMoving(ctx, layers) {
   }
 }
 
-export function renderPaintWithDrag(doc, { movingIds, below, above }) {
+export function renderPaintWithDrag(doc, { moves, below, above }) {
   const ctx = paintCanvas.getContext('2d');
   ctx.clearRect(0, 0, SIZE, SIZE);
   ctx.drawImage(below, 0, 0);
   carMap = doc.regionMap;
   quickly(() => {
-    paintMoving(ctx, doc.layers.filter(l => movingIds.has(l.id) && !l.onPiece && inPaintMap(l)));
+    paintMoving(ctx, doc.layers.filter(l => moves(l) && !l.onPiece && inPaintMap(l)));
     ctx.drawImage(above, 0, 0);
     paintPieces(ctx, doc);
   });
@@ -1576,7 +1664,13 @@ function stampFinishes(ctx, doc, layers, before = () => {}) {
     if (w <= 0 || h <= 0) continue;
     // the run's shapes in any colour, then their insides set to the finish's
     // three numbers, with sparkle laid on top for flake and glitter
-    for (const l of run) drawLayer(sctx, l, true); // silhouette pass: no shadow
+    for (let a = 0, b; a < run.length; a = b) { // silhouette pass: no shadow
+      const { clipSet, clipOn } = run[a];
+      b = a + 1;
+      if (!clipOn) { drawLayer(sctx, run[a], true); continue; }
+      while (b < run.length && run[b].clipOn && run[b].clipSet === clipSet) b++; // clipped to the same layer: cut once
+      drawCut(sctx, run.slice(a, b), true);
+    }
     if (layer.under === true) {
       if (mat.tex) textureOver(ctx, sctx, mat.tex, p, x0, y0, w, h, doc.regionMap);
       sctx.clearRect(x0, y0, w, h);
@@ -1645,6 +1739,7 @@ export function serializeDoc(doc) {
     layers: doc.layers.map(l => ({
       id: l.id, type: l.type, name: l.name, groupId: l.groupId || null,
       visible: l.visible, locked: !!l.locked, opacity: l.opacity, blend: l.blend || null,
+      clipTo: l.clipTo || undefined, // the id of the layer it is clipped to, see clip.js
       material: l.material, matParams: l.matParams || null, specOnly: !!l.specOnly,
       fx: l.fx || null,
       // a shape's fill
@@ -1944,6 +2039,7 @@ export async function deserializeDoc(data) {
     if (!l || !loaded.has(l.id)) continue;
     if (l.mirrored) loaded.get(l.id).mirrored = true; // any layer type, like the trim
     if (l.mirrorFlip) loaded.get(l.id).mirrorFlip = true;
+    if (typeof l.clipTo === 'string') loaded.get(l.id).clipTo = l.clipTo;
     if (typeof l.continues === 'string') loaded.get(l.id).continues = l.continues;
     if (l.finishOwn) loaded.get(l.id).finishOwn = true;
     if (l.under && l.specOnly) loaded.get(l.id).under = l.under === 'own' ? 'own' : true;

@@ -55,6 +55,7 @@ const TABLER = {
   close: '<path d="M18 6l-12 12"/><path d="M6 6l12 12"/>', // x
   plus: '<path d="M12 5l0 14"/><path d="M5 12l14 0"/>', // plus
   chev: '<path d="M9 6l6 6l-6 6"/>', // chevron-right
+  clip: '<path d="M18 6h-6a3 3 0 0 0 -3 3v10l-4 -4m8 0l-4 4"/>', // corner-left-down
   tick: '<path d="M5 12l5 5l10 -10"/>', // check
   cog: '<path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065"/><path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/>', // settings
   reset: '<path d="M3.06 13a9 9 0 1 0 .49 -4.087"/><path d="M3 4.001v5h5"/><path d="M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/>', // restore
@@ -298,13 +299,14 @@ export function initUI(app, actions, version) {
     ...(app.zonesAsk ? [['Make exclusion zone', '', 'makeZone', { off: !hasLayer(), tip: 'Everything this layer covers becomes the exclusion zone for this car' }]] : []),
     ...shapeItems(), 0,
     ['Mirrored', 'Ctrl+M', 'mirror', { off: !hasLayer() || app.mode === 'parts', needs: 1, tick: !!(actions.selected() || {}).mirrored }],
+    ['Clip to layer below', 'Ctrl+Alt+G', 'clip', { off: !hasLayer() || (!actions.clipped() && !actions.clipBelow()), tick: !!actions.clipped() }],
     ['Flip', '', '', { sub: [['Left/Right', '', 'flipH', { off: !hasLayer() }], ['Top/Bottom', '', 'flipV', { off: !hasLayer() }]] }], ['Trim', '', 'trim', { off: !hasLayer() || app.mode === 'parts', needs: 1 }], 0,
     ['Delete', 'Del', 'remove', { off: !hasLayer() }],
   ];
   // the right-click menu: what is wanted most, the rest under More
   const ctxItems = (...more) => {
-    const all = layerItems().filter(Boolean), named = (n) => all.find((it) => it[0] === n), arrange = named('Arrange')[3].sub, top = ['Copy', 'Paste', 'Duplicate', 'Arrange', 'Mirrored', 'Delete', 'Shape'];
-    return [named('Copy'), named('Paste'), named('Duplicate'), 0, arrange[1], arrange[2], named('Mirrored'), 0,
+    const all = layerItems().filter(Boolean), named = (n) => all.find((it) => it[0] === n), arrange = named('Arrange')[3].sub, top = ['Copy', 'Paste', 'Duplicate', 'Arrange', 'Mirrored', 'Clip to layer below', 'Delete', 'Shape'];
+    return [named('Copy'), named('Paste'), named('Duplicate'), 0, arrange[1], arrange[2], named('Mirrored'), named('Clip to layer below'), 0,
       ['More', '', '', { sub: [arrange[0], arrange[3], 0, ...all.filter((it) => !top.includes(it[0])), 0, ...named('Shape')[3].sub, ...more] }], 0, named('Delete')];
   };
   const layerItem = (n) => layerItems().find((it) => it && it[0] === n);
@@ -454,7 +456,8 @@ export function initUI(app, actions, version) {
   };
   // room at the left for the arrows, in a list where something folds
   const gutted = (html) => (html.includes('class="twist"') ? `<div class="gut">${html}</div>` : html);
-  const layerRow = (l) => `<div class="row${actions.selectedLayers().includes(l) ? ' sel' : ''}${l.groupId || app.mode === 'parts' ? ' grouped' : ''}" data-layer="${esc(l.id)}" draggable="true"><span class="sw" style="${swatch(l)}"></span><span class="name">${esc(l.name)}</span>${l.mirrored ? '<span class="tags"><i title="Mirrored">⇄</i></span>' : ''}<button class="rowx" data-del="${esc(l.id)}" title="Delete" aria-label="Delete ${esc(l.name)}">${svg('close')}</button><button class="eye${l.visible ? '' : ' off'}" data-eye="${esc(l.id)}" title="Show or hide" aria-label="Show or hide ${esc(l.name)}">${svg('eye')}</button></div>`;
+  const clipMark = (l) => { const to = actions.clipOf(l); return to ? `<span class="clipto" title="Clipped to ${esc(to.name)}: it only shows there">${svg('clip')}</span>` : ''; };
+  const layerRow = (l) => `<div class="row${actions.selectedLayers().includes(l) ? ' sel' : ''}${l.groupId || app.mode === 'parts' ? ' grouped' : ''}" data-layer="${esc(l.id)}" draggable="true">${clipMark(l)}<span class="sw" style="${swatch(l)}"></span><span class="name">${esc(l.name)}</span>${l.mirrored ? '<span class="tags"><i title="Mirrored">⇄</i></span>' : ''}<button class="rowx" data-del="${esc(l.id)}" title="Delete" aria-label="Delete ${esc(l.name)}">${svg('close')}</button><button class="eye${l.visible ? '' : ' off'}" data-eye="${esc(l.id)}" title="Show or hide" aria-label="Show or hide ${esc(l.name)}">${svg('eye')}</button></div>`;
   function layersHtml() {
     const d = app.doc;
     const picked = new Set(actions.selectedLayers().map((l) => l.id));
@@ -561,7 +564,11 @@ export function initUI(app, actions, version) {
   // what every kind of layer has: how strong it is, and how it is laid over what is under it
   const pct = (l) => Math.round((l.opacity ?? 1) * 100) + '%';
   const lookTail = (l) => slider('f-opacity', 0, 100, (l.opacity ?? 1) * 100, 'Opacity') +
-    field('Blend', `<select id="f-blend" title="Multiply darkens what's under it, good for textures">${opt('', 'Normal', !l.blend)}${opt('multiply', 'Multiply', l.blend === 'multiply')}</select>`);
+    field('Blend', `<select id="f-blend" title="Multiply darkens what's under it, good for textures">${opt('', 'Normal', !l.blend)}${opt('multiply', 'Multiply', l.blend === 'multiply')}</select>`) + clipHtml();
+  const clipHtml = () => {
+    const on = actions.selectedLayers().map(actions.clipOf).find(Boolean), to = on || actions.clipBelow();
+    return !to ? '' : `<label class="switch" title="${on ? 'Clipped to' : 'Shows only where this layer is painted:'} ${esc(to.name)} (Ctrl+Alt+G)">Clip to layer below<input id="f-clip" type="checkbox"${on ? ' checked' : ''}></label>`;
+  };
   // Repeat: the layer copied in a line, a grid, or scattered, from where it
   // is. `l`: the layer whose settings show (the first, when several are selected).
   function repeatHtml(l) {
@@ -1537,6 +1544,7 @@ export function initUI(app, actions, version) {
     if (id === 'f-fade-out') return actions.setFade('out', e.target.checked);
     if (id === 'f-italic') { actions.setProp('italic', e.target.checked); return; }
     if (id === 'f-mirrorFlip') { actions.setProp('mirrorFlip', e.target.checked); return; }
+    if (id === 'f-clip') return actions.clip();
     if (id === 'f-blend') { actions.setProp('blend', e.target.value || null); return; }
     if (id === 'm-name') return actions.mapRename(e.target.value.trim());
     if (id === 'm-pair') return actions.mapPair(e.target.value);
@@ -2133,7 +2141,7 @@ export function initUI(app, actions, version) {
     ]],
     ['Arrange', [
       ['Bring forward', ['Ctrl', ']']], ['Send backward', ['Ctrl', '[']], ['Bring to front', ['Ctrl', 'Shift', ']']], ['Send to back', ['Ctrl', 'Shift', '[']],
-      ['Group', ['Ctrl', 'G']], ['Ungroup', ['Ctrl', 'Shift', 'G']], ['Merge', ['Ctrl', 'E']], ['Mirrored', ['Ctrl', 'M']],
+      ['Group', ['Ctrl', 'G']], ['Ungroup', ['Ctrl', 'Shift', 'G']], ['Merge', ['Ctrl', 'E']], ['Mirrored', ['Ctrl', 'M']], ['Clip to layer below', ['Ctrl', 'Alt', 'G']],
     ]],
     ['Drawing', [
       ['Finish path', ['Enter']], ['Remove last point', ['Backspace']], ['Cancel', ['Esc']],
