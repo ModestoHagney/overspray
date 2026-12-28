@@ -77,6 +77,7 @@ export const app = {
   clipboard: null,                    // a copied layer
   shapeKind: 'ellipse',               // which ready-made shape the Shape tool draws
   bandWidth: 60,                      // px on the sheet
+  bandEnds: { start: 'square', end: 'square' }, // the shape of a new band's two ends (BAND_ENDS)
   stamp: { key: 'star', size: 120 },  // what the Stamp tool places: a shape's key (see motifOf) and its size on the sheet
   trimming: false,                    // clicks on the sheet choose the selected layer's panels
   picking: null,                      // …or a pattern's: { id: which pattern, layer: its layer's id, once it has one, was: how its layer was, for Cancel }
@@ -670,7 +671,8 @@ let saveTimer = null, lastJson = null, saveWarned = false;
 // each other's work. The tab remembers its livery (sessionStorage), so a reload brings back that one.
 const TAB_KEY = 'overspray-livery';
 let heldId = null, letGo = null;
-function remember(id) { try { if (id) sessionStorage.setItem(TAB_KEY, id); else sessionStorage.removeItem(TAB_KEY); } catch { /* storage blocked: a reload opens the last one saved */ } }
+const NEW_LIVERY = 'new'; // in place of an id: this tab has a new livery, with nothing in it to save yet
+function remember(id) { try { sessionStorage.setItem(TAB_KEY, id || NEW_LIVERY); } catch { /* storage blocked: a reload opens the last one saved */ } }
 // → whether this tab now holds livery `id` (false: another tab has it). The one held before is let go.
 function claim(id) {
   if (!id || id === heldId) return Promise.resolve(true);
@@ -2953,6 +2955,7 @@ const actions = {
   },
   ownShapes: () => library.shapes,
   setBandWidth(n) { app.bandWidth = Math.max(2, Math.min(800, Math.round(n) || 60)); requestDraw(); },
+  setBandEnds(part) { Object.assign(app.bandEnds, part); requestDraw(); },
   redraw() { requestDraw(); ui.refresh(); },
   saveView() { saveView(); }, // a view choice kept now, not only when the tab closes
   hint: () => (app.mode === 'map' ? (mapTools ? mapTools.hint() : '') : tools ? tools.hint() : ''),
@@ -3607,7 +3610,7 @@ const actions = {
       app.sel = made[made.length - 1].id;
       change({ now: true });
       const { list } = lost, ids = new Set(made.map(l => l.id)), name = file.name.replace(/\.[^.]+$/, '');
-      ui.note(importSaid(made.length, { kept, areas, boxes, lost }), list.length ? [["What's different", async () => {
+      ui.note(importSaid(made.length, { kept, areas, boxes, lost }), list.length ? [['Show differences', async () => {
         if (await ui.importDiffs(list, !!flat)) await actions.importFlat(flat, ids, name);
       }]] : []);
     } catch (err) {
@@ -4335,10 +4338,11 @@ async function boot() {
   if (!app.reviewPage && !app.mapperPage) try {
     let id = null;
     try { id = sessionStorage.getItem(TAB_KEY); } catch { /* blocked: the last one saved */ }
-    id = id || (await within(persist.loadSetting('next-project')).catch(() => null)) || null;
+    const fresh = id === NEW_LIVERY; // (a reload after New stays on it; another tab opens the last one saved)
+    id = fresh ? null : id || (await within(persist.loadSetting('next-project')).catch(() => null)) || null;
     let data = id && await claim(id) ? await within(persist.loadProject(id)) : null;
     busy = !!id && heldId !== id;
-    if (!data && !id) data = await within(persist.loadBlob('next-autosave')); // ponytail: from before every livery was a project; it becomes one on its next save
+    if (!data && !id && !fresh) data = await within(persist.loadBlob('next-autosave')); // ponytail: from before every livery was a project; it becomes one on its next save
     else app.projectId = data ? id : null;
     if (data) {
       const json = typeof data === 'string' ? data : JSON.stringify(data);

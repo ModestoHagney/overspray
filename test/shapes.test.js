@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { flatten, bounds, contains, moved, segmentAt, midOf, bendTo, insertAt, removeAt, snapAngle, pointOn, pieces, nextIndex, joined, boxOutline, outlines } from '../js/shapes.js';
+import { flatten, bounds, contains, moved, segmentAt, midOf, bendTo, insertAt, removeAt, snapAngle, pointOn, pieces, nextIndex, joined, boxOutline, outlines, bandOutline, BAND_ENDS } from '../js/shapes.js';
 
 const sq = () => [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
@@ -238,4 +238,23 @@ test('contains: a hollow shape\'s middle is a hole, its band is not', () => {
   const pts = boxOutline('ellipse-h', 0, 0, 100, 100);
   assert.equal(contains(pts, 50, 50), false);
   assert.equal(contains(pts, 50, 3), true);
+});
+
+test('a band: every end stops where it was clicked, on both sides of its line', () => {
+  const a = { x: 100, y: 200 }, b = { x: 400, y: 200 };
+  assert.deepEqual(bandOutline(a, b, 60), [{ x: 400, y: 230 }, { x: 400, y: 170 }, { x: 100, y: 170 }, { x: 100, y: 230 }]);
+  for (const start of Object.keys(BAND_ENDS)) for (const end of Object.keys(BAND_ENDS)) {
+    const box = bounds(bandOutline(a, b, 60, start, end));
+    assert.ok(near(box.x, 100, 0.1) && near(box.y, 170, 0.1) && near(box.w, 300, 0.2) && near(box.h, 60, 0.2), `${start} to ${end}`);
+  }
+  const at = (kind, x, y) => contains(bandOutline(a, b, 60, 'square', kind), x, y);
+  assert.ok(at('square', 395, 225) && !at('round', 395, 225) && !at('point', 395, 225) && !at('slant', 395, 175) && at('slant', 390, 225)); // (its cut runs through 395, 225)
+  assert.ok(!at('notch', 395, 200) && at('notch', 395, 226));
+  assert.ok(at('round', 390, 218) && !at('point', 390, 218), 'round is fuller than a point');
+});
+
+test('a band too short for both its ends squeezes them, and leaves no doubled points', () => {
+  const pts = bandOutline({ x: 0, y: 0 }, { x: 0, y: 40 }, 100, 'point', 'point'), box = bounds(pts);
+  assert.equal(pts.length, 4);
+  assert.ok(near(box.h, 40) && near(box.w, 100));
 });
