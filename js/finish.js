@@ -8,9 +8,11 @@
 //   a layer   — this layer's own finish (layer.finishOwn, layer.material);
 //   a colour  — a rule, "everything this colour" (doc.finishRules). It
 //               follows the colour: recolour a shape and its finish changes.
-// Anything else is gloss. Pure: no canvas, runs under node --test.
+// Anything else is gloss, but for a blended layer (Multiply, Overlay…) with none
+// of its own: it keeps whatever finish is under it (keepsFinish in blend.js). Pure: no canvas, runs under node --test.
 
 import { CARBON_SIZE, MATERIALS, resolveParams } from './engine.js';
+import { keepsFinish } from './blend.js';
 
 // The finishes offered, in the order shown. Each is a starting point: three
 // numbers (metallic, roughness, clearcoat — the spec map's three channels)
@@ -104,8 +106,7 @@ const specOf = (r) => r ? { material: r.material, params: r.params || null } : {
 // the finish a layer ends up with: { material, params }
 export function finishSpec(doc, layer) {
   if (isArea(layer) || hasOwnFinish(layer)) return { material: layer.material || 'gloss', params: layer.matParams || null };
-  const r = ruleFor(doc, layerColour(layer));
-  return specOf(r);
+  return specOf(keepsFinish(layer) ? null : ruleFor(doc, layerColour(layer)));
 }
 // a Repeat's copies in its extra colours take those colours' finishes:
 // → [the layer's own, then one per extra colour], or null when all match
@@ -128,7 +129,7 @@ export function withFinishes(doc) {
   if (!(doc.finishRules || []).length) return doc;
   let changed = false;
   const layers = doc.layers.map((l) => {
-    if (isArea(l) || hasOwnFinish(l)) return l; // it already carries its own, copies and all
+    if (isArea(l) || hasOwnFinish(l) || keepsFinish(l)) return l; // it already carries its own, copies and all
     const f = finishSpec(doc, l), copies = copyFinishes(doc, l, f);
     if (f.material === (l.material || 'gloss') && !f.params && !copies) return l;
     changed = true;
@@ -166,7 +167,7 @@ export function finishList(doc) {
   const used = new Map(); // colour → count, base coat first, then back to front
   const count = (c) => { if (c) used.set(c, (used.get(c) || 0) + 1); };
   count(hex(doc.baseColor));
-  for (const l of doc.layers) if (l.visible !== false && !isArea(l) && !hasOwnFinish(l)) layerColours(l).forEach(count);
+  for (const l of doc.layers) if (l.visible !== false && !isArea(l) && !hasOwnFinish(l) && !keepsFinish(l)) layerColours(l).forEach(count);
   const out = [];
   for (const [colour, n] of used) {
     const r = ruleFor(doc, colour);

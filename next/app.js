@@ -31,6 +31,7 @@ import { searchIcons, iconShape, svgToShape } from './icons.js';
 import { loadFlags, findFlags, flagPicture } from './flags.js';
 import { findParts, withoutParts } from '../js/parts.js';
 import { traceImage, paintColours, specAreas, solidOutlines } from '../js/trace.js';
+import { keepsFinish } from '../js/blend.js';
 import { finishSpec, finishList, withFinishes, setRule, clearRule, ruleFor, layerColour, layerColours, isArea, asArea, hasOwnFinish, readFinish, writeFinish, presetOf, FINISHES, SPARKLE, CARBON, liverySparkle, oneSparkle } from '../js/finish.js';
 import { initMapCommands } from './mapcommands.js';
 import { initMap, linkId, syncGuide, guideLayer, guideParts, pairList, setGuidePink, GUIDE } from './map.js';
@@ -371,7 +372,7 @@ function picture(wantAccurate) {
   }
   const moving = new Set();
   if (still(seen)) sigs.forEach((sig, i) => { if (sig !== seen.sigs[i]) moving.add(ids[i]); });
-  const cache = moving.size ? buildDragCache(doc, { has: (id) => moving.has(seamBase(id)) }) : null; // null: they are not next to each other in the stack, or something blends over them
+  const cache = moving.size ? buildDragCache(doc, { has: (id) => moving.has(seamBase(id)) }) : null; // null: they are not next to each other in the stack
   kept = cache ? { cache, sigs, base } : null;
   seen = { sigs, base };
   composite = cache ? renderPaintWithDrag(doc, cache) : renderPaint(doc, { quick: true });
@@ -1937,8 +1938,8 @@ const actions = {
       if (!isArea(l)) l.finishOwn = false;
       // its row may have just gone: what is picked goes with it, to the colour it now follows
       const t = app.ftarget, c = layerColour(l);
-      if (t && t.kind === 'layer' && t.id === key && !hasOwnFinish(l)) app.ftarget = c ? { kind: 'colour', colour: c, layerId: key } : null;
-      app.fmore = app.fmore.filter(x => !(x.kind === 'layer' && x.id === key && !hasOwnFinish(l)));
+      if (t && t.kind === 'layer' && t.id === key && !hasOwnFinish(l)) app.ftarget = keepsFinish(l) ? t : c ? { kind: 'colour', colour: c, layerId: key } : null;
+      app.fmore = app.fmore.filter(x => !(x.kind === 'layer' && x.id === key && !hasOwnFinish(l) && !keepsFinish(l)));
     }
     change({ now: true });
   },
@@ -3057,7 +3058,7 @@ const actions = {
     const ids = new Set(selectedLayers().map(l => l.id));
     const targets = app.doc.layers.filter(l => ids.has(l.id) && l.visible && !isArea(l)); // back to front
     if (targets.length < 2) { ui.say('Select two or more layers to merge. Ctrl+click them, or drag a box round them.'); return; }
-    const top = targets[targets.length - 1], spec = finishSpec(app.doc, top);
+    const top = targets[targets.length - 1], finished = targets.filter(l => !keepsFinish(l)), spec = finishSpec(app.doc, finished[finished.length - 1] || top); // (a blended one has the finish under it)
     const credits = cleanCredits(targets.flatMap(l => l.credits || [])); // whatever they become, the icons in them stay credited
     const same = (f) => targets.every(l => f(l) === f(top));
     const shapes = targets.every(l => isShape(l) || (isBox(l) && ['rect', 'ellipse', 'triangle'].includes(l.shape) && !l.flipH && !l.flipV));
@@ -3119,7 +3120,7 @@ const actions = {
     pruneGroups();
     app.sel = merged.id; app.sels = [];
     change({ now: true });
-    const finishes = new Set(targets.map(l => JSON.stringify(finishSpec(app.doc, l))));
+    const finishes = new Set(finished.map(l => JSON.stringify(finishSpec(app.doc, l))));
     ui.say(finishes.size > 1 ? `Merged ${targets.length} layers into a picture. They had different finishes, so it took the top one's.` : `Merged ${targets.length} layers into a picture. Ctrl+Z brings them back.`);
   },
   // Clip to layer below: these show only where the next layer under them is painted. Any of them clipped: it is let go
@@ -4382,7 +4383,7 @@ async function boot() {
       } else {
         const c = colour || layerColour(hit);
         t = isArea(hit) ? { kind: 'area', id: hit.id }
-          : c && !hasOwnFinish(hit) ? { kind: 'colour', colour: c, layerId: hit.id } // by colour is the quick way in
+          : c && !hasOwnFinish(hit) && !keepsFinish(hit) ? { kind: 'colour', colour: c, layerId: hit.id } // by colour is the quick way in
           : { kind: 'layer', id: hit.id };
       }
       if (!(adding && !t)) pickFinish(t, adding && 'add'); // Ctrl or Shift on nothing changes nothing
@@ -4395,7 +4396,7 @@ async function boot() {
       if (!app.ftarget) return () => false;
       const ts = [app.ftarget, ...app.fmore];
       const cols = ts.filter(t => t.kind === 'colour').map(t => t.colour), ids = ts.filter(t => t.kind !== 'colour').map(t => t.id);
-      return (l) => ids.includes(l.id) || (!isArea(l) && !hasOwnFinish(l) && layerColours(l).some(c => cols.includes(c)));
+      return (l) => ids.includes(l.id) || (!isArea(l) && !hasOwnFinish(l) && !keepsFinish(l) && layerColours(l).some(c => cols.includes(c)));
     },
     areas: () => areasShown,
     arrowStep: () => (carGrad ? carGrad.step() : ''),

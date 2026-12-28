@@ -2,6 +2,7 @@
 
 import { parseRegionMap } from './regions.js';
 import { SHAPES, placed, flatten, contains } from './shapes.js';
+import { cleanBlend, keepsFinish } from './blend.js';
 import { weaveIn, weaveOver, carbonSpec, carbonTone } from './carbon.js';
 import { cleanPattern, cleanAlong, fadesAlong, loadPattern, drawPattern, patternKind } from './patterns.js';
 
@@ -1080,7 +1081,7 @@ function drawCut(ctx, cut, forSpec) {
   c.drawImage(maskOfClip, 0, 0);
   c.restore();
   ctx.save();
-  if (blend === 'multiply' && !forSpec) ctx.globalCompositeOperation = 'multiply';
+  if (blend && !forSpec) ctx.globalCompositeOperation = blend;
   ctx.drawImage(cutSheet, box.x, box.y, box.w, box.h, box.x, box.y, box.w, box.h);
   ctx.restore();
 }
@@ -1120,7 +1121,7 @@ export function drawLayer(ctx, layer, forSpec = false) {
   if (k) ctx.transform(k.a, k.b, k.c, k.d, k.e, k.f);
   const whole = doShadow && k && k.of ? shadowed(layer) : null;
   ctx.globalAlpha = whole ? 1 : layer.opacity;
-  if (layer.blend === 'multiply' && !forSpec) ctx.globalCompositeOperation = 'multiply'; // darkens what is under it: a texture over the paint
+  if (layer.blend && !forSpec) ctx.globalCompositeOperation = layer.blend; // see blend.js
   if (whole) {
     ctx.drawImage(whole, 0, 0);
   } else if (doShadow) {
@@ -1400,7 +1401,7 @@ function paintClipped(ctx, layers) {
   clipOut.getContext('2d', { willReadFrequently: true }).putImageData(out, 0, 0);
   ctx.save();
   ctx.globalAlpha = opacity;
-  if (blend === 'multiply') ctx.globalCompositeOperation = 'multiply';
+  if (blend) ctx.globalCompositeOperation = blend;
   ctx.drawImage(clipOut, box.x, box.y);
   ctx.restore();
 }
@@ -1481,7 +1482,7 @@ function paintPieces(ctx, doc) {
 }
 // A placed part with a colour that paint goes over (l.after, see withPieces): the
 // layers put on the car since, by themselves on a clear sheet, copied from its spot onto it.
-// ponytail: one set to Multiply lies on the part as plain paint, as there is nothing under it on that sheet
+// ponytail: a blended one lies on the part as plain paint, as there is nothing under it on that sheet
 let later = null;
 function layAfter(ctx, doc, { after }, draw) {
   later ??= slab();
@@ -1534,9 +1535,10 @@ const slab = () => {
   return c;
 };
 
-// → { movingIds, below, above }, or null (paint the whole stack instead) when
-// a layer that stays sits among the moving ones, or a blend above them needs
-// what is under it
+// → { movingIds, below, above, rest }, or null (paint the whole stack instead)
+// when a layer that stays sits among the moving ones. A blended layer above them
+// needs what is under it, so from the first of those on they are painted each
+// frame (rest)
 export const buildDragCache = (doc, movingIds) => quickly(() => dragCache(doc, movingIds));
 function dragCache(doc, movingIds) {
   // a layer and those clipped to it are painted together, so when one moves they all count as moving
@@ -1549,10 +1551,10 @@ function dragCache(doc, movingIds) {
   const below = slab(), above = slab();
   paintUnder(below.getContext('2d'), doc, doc.layers.slice(0, lo).filter(l => !l.onPiece));
   const actx = above.getContext('2d'), over = doc.layers.slice(hi + 1).filter(l => !l.onPiece); // (those are painted each frame, see paintPieces)
-  if (over.some(l => l.blend)) return null;
-  paintStack(actx, over.filter(inPaintMap));
-  paintSwatches(actx, doc);
-  return { movingIds, moves, below, above };
+  const seen = over.filter(inPaintMap), first = seen.findIndex(l => l.blend), rest = first === -1 ? [] : seen.slice(first);
+  paintStack(actx, first === -1 ? seen : seen.slice(0, first));
+  if (!rest.length) paintSwatches(actx, doc);
+  return { movingIds, moves, below, above, rest };
 }
 
 // The moving layers, a Continues layer's many pieces on one panel under a
@@ -1575,7 +1577,7 @@ function paintMoving(ctx, layers) {
   }
 }
 
-export function renderPaintWithDrag(doc, { moves, below, above }) {
+export function renderPaintWithDrag(doc, { moves, below, above, rest }) {
   const ctx = paintCanvas.getContext('2d');
   ctx.clearRect(0, 0, SIZE, SIZE);
   ctx.drawImage(below, 0, 0);
@@ -1583,6 +1585,7 @@ export function renderPaintWithDrag(doc, { moves, below, above }) {
   quickly(() => {
     paintMoving(ctx, doc.layers.filter(l => moves(l) && !l.onPiece && inPaintMap(l)));
     ctx.drawImage(above, 0, 0);
+    if (rest.length) { paintStack(ctx, rest); paintSwatches(ctx, doc); }
     paintPieces(ctx, doc);
   });
   return paintCanvas;
@@ -1646,7 +1649,9 @@ function stampFinishes(ctx, doc, layers, before = () => {}) {
   // touches only the box its layers lie in.
   const sctx = scratch.getContext('2d');
   sctx.clearRect(0, 0, SIZE, SIZE);
-  const stamped = layers.filter(l => l.visible).flatMap(byCopyFinish);
+  // (one clipped to a blended layer is blended with it: see paintClipped)
+  const keeps = (l) => !l.after && (keepsFinish(l) || (l.clipOn && !l.finishOwn && !!l.clipSet && l.clipSet.layers.some(b => b.blend)));
+  const stamped = layers.filter(l => l.visible && !keeps(l)).flatMap(byCopyFinish);
   const finishKey = (l) => (l.after ? l.id : '') + (l.under === true ? 'under|' : '') + (l.onPiece ? 'on|' : '') + (l.material || 'gloss') + '|' + JSON.stringify(l.matParams || null);
   for (let i = 0; i < stamped.length;) {
     const layer = stamped[i], key = finishKey(layer);
@@ -1973,7 +1978,7 @@ export async function deserializeDoc(data) {
   // what every kind of layer reads the same way, and where a picture or text sits
   const common = (l, type, name) => ({
     id: l.id || newId(), type, name: l.name || name,
-    visible: l.visible !== false, locked: !!l.locked, opacity: l.opacity ?? 1, blend: l.blend === 'multiply' ? 'multiply' : null,
+    visible: l.visible !== false, locked: !!l.locked, opacity: l.opacity ?? 1, blend: cleanBlend(l.blend),
     material: l.material || 'gloss', matParams: l.matParams || null, specOnly: !!l.specOnly,
   });
   const placing = (l) => ({
