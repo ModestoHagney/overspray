@@ -3569,7 +3569,7 @@ const actions = {
     const d = app.doc;
     ui.say('Reading layers…');
     try {
-      const { layers, lost, kit, spec } = await (/\.xcf$/i.test(file.name) ? xcfToLayers : psdToLayers)(await file.arrayBuffer());
+      const { layers, lost, kit, spec, pit } = await (/\.xcf$/i.test(file.name) ? xcfToLayers : psdToLayers)(await file.arrayBuffer());
       if (!d.template && kit) await actions.loadTemplateFile(file);
       if (!layers.length) { ui.say('No layers to bring in from that file', true); return; }
       const made = [], groups = new Map(); // PSD group name → its layers
@@ -3587,15 +3587,20 @@ const actions = {
         for (const l of ls) l.groupId = id;
       }
       d.layers.unshift(...made);
-      // multiply layers (shading) are not colours of the livery
-      const kept = keepColours(layers.filter(e => e.visible && !e.blend).map(e => ({ name: e.name, src: e.canvas, scale: e.scale, scaleY: e.scaleY })));
+      let boxes = 0; // the pit box squares take the file's own colours
+      for (const p of d.swatches || []) {
+        const c = !p.points && pit(p.x + p.w / 2, p.y + p.h / 2);
+        if (c && c !== p.color) { p.color = c; p.ref = null; boxes++; }
+      }
+      // blended layers (shading) and glows are not colours of the livery
+      const kept = keepColours(layers.filter(e => e.visible && !e.blend && !e.glow).map(e => ({ name: e.name, src: e.canvas, scale: e.scale, scaleY: e.scaleY })));
       const areas = spec ? specToAreas(spec) : 0;
       if (app.mode !== 'paint') actions.setMode('paint');
       actions.setTool('select');
       app.sel = made[made.length - 1].id;
       change({ now: true });
-      const notes = [kept && `${kept} colours saved to the colour list`, areas && `the spec map as ${areas} spec areas`, lost.patterns && 'Car Patterns left out (iRacing\'s stock patterns are not imported)', lost.hidden && `${lost.hidden} turned off, as they were in the file`, lost.fx && `${lost.fx} without their effects (shadows, strokes)`, lost.blend && `${lost.blend} with a blend mode Overspray lacks, as normal`, lost.text && `${lost.text} text as pictures`].filter(Boolean);
-      ui.say(`${made.length} layers added at the bottom` + (notes.length ? `: ${notes.join(', ')}` : ''), !!(lost.fx || lost.blend || lost.text)); // turned off is not a loss
+      const notes = [kept && `${kept} colours saved to the colour list`, areas && `the spec map as ${areas} spec areas`, lost.patterns && 'Car Patterns left out (iRacing\'s stock patterns are not imported)', lost.hidden && `${lost.hidden} turned off, as they were in the file`, boxes && 'the pit box colours', lost.fx.length && `${lost.fx.join(', ')} left out`, lost.blend && `${lost.blend} with a blend mode Overspray lacks, as normal`, lost.text && `${lost.text} text as pictures`].filter(Boolean);
+      ui.say(`${made.length} layers added at the bottom` + (notes.length ? `: ${notes.join(', ')}` : ''), !!(lost.fx.length || lost.blend || lost.text)); // turned off is not a loss
     } catch (err) {
       ui.say('Could not read the layers in that file: ' + (err.message || 'unknown error'), true);
     }

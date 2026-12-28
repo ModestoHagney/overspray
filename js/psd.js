@@ -8,6 +8,7 @@ import { detectPieces } from './regions.js';
 import { alphaComponents } from './zones.js';
 import { readXcf } from './xcf.js';
 import { blendFrom } from './blend.js';
+import { mendPsd, effectsOn, overlaid, glowPicture } from './psdfx.js';
 
 let reader = null; // a promise of the PSD reader, once it has been asked for
 function psdReader() {
@@ -150,7 +151,7 @@ function extractSwatches(entries, w, h) {
   }
   for (const e of entries) {
     const name = e.layer.name || '', c = e.layer.canvas;
-    if (e.hidden || e.kit || e.wire || !c.width || !c.height || PITBOX_RE.test(name) || NOT_SQUARES_RE.test(name) || NAME_PLATE_RE.test(name) || HEADLIGHT_RE.test(name) || zoneKind(name) || DECAL_RE.test(name)) continue;
+    if (e.hidden || e.kit || e.wire || e.layer.text || !c.width || !c.height || PITBOX_RE.test(name) || NOT_SQUARES_RE.test(name) || NAME_PLATE_RE.test(name) || HEADLIGHT_RE.test(name) || zoneKind(name) || DECAL_RE.test(name)) continue;
     const img = c.getContext('2d').getImageData(0, 0, c.width, c.height);
     const found = alphaComponents(img, 4, 127);
     if (found.length && found.every(r => Math.max(r.w * kx, r.h * ky) <= SQUARE_MAX && r.area >= 0.8 * r.w * r.h)) add(img, found, partName(name), e.layer.left || 0, e.layer.top || 0);
@@ -303,13 +304,15 @@ function clipped(c, l, base) {
 // → { layers: [{ name, canvas, x, y, scale, scaleY, opacity, blend, group }]
 //     bottom first, x/y the centre in 2048-sheet space, visible as in the PSD; group: the PSD group
 //     it was in (not the kit's "Paintable Area"), or null,
-//     lost: { fx, blend, text, hidden, patterns }: how many came in without effects, with a
+//     lost: { fx, blend, text, hidden, patterns }: the names of effects left out, how many came in with a
 //     blend Overspray does not have (as normal), as a picture of their text, or turned off;
 //     patterns: a stock pattern that was showing was left out },
+//     pit(x, y): the colour the file's own pit box layer has at a spot on the sheet, or null,
 //     kit: it has the kit's wireframe, so it can be the template too,
 //     spec: the spec map group's shown layers as one canvas the file's size, or null }
 export async function psdToLayers(arrayBuffer) {
-  return layersOf((await psdReader()).readPsd(arrayBuffer));
+  const reader = await psdReader(), patterns = mendPsd(arrayBuffer);
+  return layersOf(reader.readPsd(arrayBuffer), patterns);
 }
 // The same from a GIMP file: only the layers that come in have their pixels read
 export async function xcfToLayers(buf) {
@@ -323,13 +326,48 @@ export async function xcfToLayers(buf) {
     return true;
   } })));
 }
-function layersOf(psd) {
+// where a layer's patterns start from, in the file
+const startOf = (l) => l.referencePoint || { x: 0, y: 0 };
+// the box round everything in a group
+function boxOf(children) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const go = (ls) => { for (const l of ls) if (l.hidden) continue; else if (l.children) go(l.children); else if (l.canvas) { const x = l.left || 0, y = l.top || 0; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + l.canvas.width); y1 = Math.max(y1, y + l.canvas.height); } };
+  go(children);
+  return x1 > x0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : { x: 0, y: 0, w: 1, h: 1 };
+}
+function layersOf(psd, patterns = new Map()) {
   const kx = SIZE / psd.width, ky = SIZE / psd.height;
-  const layers = [], lost = { fx: 0, blend: 0, text: 0, hidden: 0, patterns: false };
+  const layers = [], lost = { fx: new Set(), blend: 0, text: 0, hidden: 0, patterns: false };
   const shownIn = (ls) => ls.some(c => !c.hidden && (c.children ? shownIn(c.children) : true));
   const showing = (ls) => ls.flatMap(c => c.hidden ? [] : c.children ? showing(c.children) : c.canvas ? [c] : []);
-  const specs = [];
-  const walk = (children, group, opacity, off) => {
+  const specs = [], pits = [], page = { w: psd.width, h: psd.height };
+  const effects = (l, shown) => {
+    const fx = effectsOn(l.effects, patterns, blendFrom);
+    if (shown) for (const n of fx.left) lost.fx.add(n);
+    return fx;
+  };
+  // a picture at left, top in the file, as a layer; at: where in the list
+  const add = (c, left, top, rest, at = layers.length) => {
+    const x = (left + c.width / 2) * kx, y = (top + c.height / 2) * ky;
+    let scale = kx, scaleY = ky === kx ? null : ky;
+    if (kx < 1 || ky < 1) { // a bigger PSD's layers brought down to the sheet, as pictures are
+      const s = blank(Math.max(1, Math.round(c.width * kx)), Math.max(1, Math.round(c.height * ky)));
+      const g = s.getContext('2d');
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(c, 0, 0, s.width, s.height);
+      c = s; scale = 1; scaleY = null;
+    }
+    layers.splice(at, 0, { ...rest, canvas: c, x, y, scale, scaleY });
+  };
+  // the glow of `parts`, as a picture of its own under them
+  const addGlow = (glow, parts, name, group, opacity, visible, at) => {
+    const p = glowPicture(parts, glow, page);
+    if (p) add(p.canvas, p.x, p.y, { name: `${name} glow`, opacity: opacity * glow.opacity, blend: glow.blend, group, visible, glow: true }, at);
+  };
+  // over: the overlays of the groups it is in, inner first: { overlays, box, from }.
+  // → what was brought in that shows, for the glow of a group: [{ canvas, x, y, opacity }]
+  const walk = (children, group, opacity, off, over = []) => {
+    const parts = [];
     let base = null; // what a clipping layer clips to: { canvas, left, top, hidden }, or 'off' when it was left out
     for (const l of children || []) {
       const name = l.name || '';
@@ -340,31 +378,35 @@ function layersOf(psd) {
       if (l.children && SPEC_RE.test(name)) { specs.push(...showing(l.children)); continue; } // ponytail: masks and blends in it are not applied
       if (l.children) {
         base = null; // what clips to a group comes in unclipped
-        if (!leftOut(name, hidden, true)) walk(l.children, /paintable/i.test(name) ? group : name, opacity * (l.opacity ?? 1), hidden);
+        if (leftOut(name, hidden, true)) continue;
+        const fx = effects(l, !hidden && shownIn(l.children)), at = layers.length, own = /paintable/i.test(name) ? group : name;
+        const inside = walk(l.children, own, opacity * (l.opacity ?? 1), hidden, fx.overlays.length ? [{ overlays: fx.overlays, box: boxOf(l.children), from: startOf(l) }, ...over] : over);
+        // (in the group with its layers, so it moves with them; not when there are groups inside it, as a group here holds only layers)
+        if (fx.glow) addGlow(fx.glow, inside, name, l.children.some(x => x.children) ? null : own, opacity * (l.opacity ?? 1), !hidden, at);
+        for (const p of inside) parts.push({ ...p, opacity: p.opacity * (l.opacity ?? 1) });
         continue;
       }
+      if (l.canvas && !hidden && /pit\s*box/i.test(name)) pits.push(l);
       if (!l.canvas || leftOut(name, hidden, false)) continue;
       let c = l.canvas;
       if (l.mask && !l.mask.disabled && l.mask.canvas) c = masked(c, l, l.mask);
+      const left = l.left || 0, top = l.top || 0, fx = effects(l, !hidden), cutTo = l.clipping && base;
+      c = overlaid(c, { x: left, y: top }, fx.overlays, { x: left, y: top, w: c.width, h: c.height }, page, startOf(l));
       if (l.clipping && base) c = clipped(c, l, base);
-      else base = { canvas: c, left: l.left || 0, top: l.top || 0, hidden };
+      else base = { canvas: c, left, top, hidden };
+      for (const o of over) c = overlaid(c, { x: left, y: top }, o.overlays, o.box, page, o.from);
       const shown = !hidden && !(l.clipping && base && base.hidden); // clipped to a hidden layer: hidden with it
-      if (l.effects && !l.effects.disabled) lost.fx++;
       if (l.text) lost.text++;
       if (!shown) lost.hidden++;
       const blend = blendFrom(l.blendMode);
       if (blend === undefined) lost.blend++;
-      const x = ((l.left || 0) + c.width / 2) * kx, y = ((l.top || 0) + c.height / 2) * ky;
-      let scale = kx, scaleY = ky === kx ? null : ky;
-      if (kx < 1 || ky < 1) { // a bigger PSD's layers brought down to the sheet, as pictures are
-        const s = blank(Math.max(1, Math.round(c.width * kx)), Math.max(1, Math.round(c.height * ky)));
-        const g = s.getContext('2d');
-        g.imageSmoothingQuality = 'high';
-        g.drawImage(c, 0, 0, s.width, s.height);
-        c = s; scale = 1; scaleY = null;
-      }
-      layers.push({ name: name || 'Layer', canvas: c, x, y, scale, scaleY, opacity: opacity * (l.opacity ?? 1), blend: blend || null, group, visible: shown });
+      const strength = l.opacity ?? 1;
+      if (fx.glow && cutTo) lost.fx.add('Outer Glow'); // it would show only inside what the layer is clipped to
+      else if (fx.glow) addGlow(fx.glow, [{ canvas: c, x: left, y: top }], name || 'Layer', group, opacity * strength, shown);
+      add(c, left, top, { name: name || 'Layer', opacity: opacity * strength, blend: blend || null, group, visible: shown });
+      if (shown) parts.push({ canvas: c, x: left, y: top, opacity: strength });
     }
+    return parts;
   };
   walk(psd.children, null, 1, false);
   let spec = null;
@@ -373,7 +415,16 @@ function layersOf(psd) {
     const g = spec.getContext('2d');
     for (const l of specs) { g.globalAlpha = l.opacity ?? 1; g.drawImage(l.canvas, l.left || 0, l.top || 0); }
   }
-  return { layers, lost, kit: hasWire(psd.children), spec };
+  const pit = (x, y) => {
+    for (const l of [...pits].reverse()) {
+      const px = Math.floor(x / kx) - (l.left || 0), py = Math.floor(y / ky) - (l.top || 0);
+      if (px < 0 || py < 0 || px >= l.canvas.width || py >= l.canvas.height) continue;
+      const [r, g, b, a] = l.canvas.getContext('2d').getImageData(px, py, 1, 1).data;
+      if (a > 200) return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+    }
+    return null;
+  };
+  return { layers, lost: { ...lost, fx: [...lost.fx] }, pit, kit: hasWire(psd.children), spec };
 }
 
 // made from a kit: it has the kit's wireframe layer (named as flatLayers finds it)
