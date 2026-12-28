@@ -20,7 +20,7 @@ import { pack, unpack, tidy } from '../js/history.js';
 import { readKit, kitLayers } from '../js/logos.js';
 import { moveIn, leftBehind, withoutItems, textSum, libraryFile, readLibraryFile } from '../js/library.js';
 import { loadTemplate, templatesNamed } from '../js/template.js';
-import { psdToLayers, xcfToLayers } from '../js/psd.js';
+import { psdToLayers, xcfToLayers, importSaid } from '../js/psd.js';
 import { saveToIracing, keepPaint, putPaintBack, paintStamps, nextLivePart, paintFilenames, validCustid, exportPaintCanvas, paintsDir, carFolders, isPaintsFolder, matchCar, templateTarget } from '../js/iracing.js';
 import { initUI, ACCENTS } from './ui.js';
 import * as maplib from './maplib.js';
@@ -46,7 +46,7 @@ import { pointInPolygon, regionOutline, parseRegionMap, mapFit, mapUntouched, li
 
 // what needs the template's panels says so, greyed out, until one is loaded
 const NEEDS_TEMPLATE = 'Open a blank template first';
-const needTemplate = () => { if (app.doc.template) return false; ui.say(NEEDS_TEMPLATE, true); return true; };
+const needTemplate = () => { if (app.doc.template) return false; ui.tip(NEEDS_TEMPLATE); return true; };
 export const VERSION = (self.VERSION || 'unknown') + (location.pathname.includes('/_lab/') ? ` (build ${self.BUILD})` : ''); // from version.js, which the page loads first; the build only on the test copy
 
 const $ = (id) => document.getElementById(id);
@@ -815,7 +815,7 @@ async function writeMapFile(force) {
       s.warned = false;
     }
   } catch (err) { error = 'The map could not be saved: ' + err.message; }
-  if (error && !s.warned) { s.warned = true; ui.say(error); } // the panel keeps saying it until it is put right
+  if (error && !s.warned) { s.warned = true; ui.say(error, true); } // the panel keeps saying it until it is put right
   s.error = error;
   if (was !== s.file + error && !held && !typing()) ui.refresh(); // what the panel says about it changed
   return error ? { saved: false, error } : { saved: s.file };
@@ -1086,7 +1086,7 @@ async function checkShared(fresh = false) {
     }
     const newer = !!(app.doc.mapFrom && app.doc.mapFrom.sha);
     const no = () => { app.doc.mapNo = file.sha; keepQuietly(); };
-    const yes = () => { if (off()) ui.say('Finish the shape first, then use Map › Browse maps…'); else useShared(file, map).then(() => { actions.setMode('map'); ui.showCard('m-file'); }); }; // to look it over, with Swap back at hand
+    const yes = () => { if (off()) ui.tip('Finish the shape first, then use Map › Browse maps…'); else useShared(file, map).then(() => { actions.setMode('map'); ui.showCard('m-file'); }); }; // to look it over, with Swap back at hand
     if (newer) ui.offer('The shared map for this car has been updated.' + (maplib.mapEdited(app.doc) ? " You've changed yours, and updating replaces your changes." : ''), [['Update', yes], ['Keep mine', no]]);
     else ui.offer("There's a shared map for this car.", [['Use it', yes], [mapUntouched(app.doc.regionMap) ? 'No thanks' : 'Keep mine', no]]);
   } catch { /* offline, or a map that cannot be read: Browse maps says why */ }
@@ -1479,7 +1479,7 @@ async function endShape(keep) {
   let item = null;
   if (keep) {
     const drawn = app.doc.layers.filter(l => l.visible && l.type === 'fill' && !l.specOnly);
-    if (!drawn.length) { ui.say('Nothing is drawn yet', true); return; }
+    if (!drawn.length) { ui.tip('Nothing is drawn yet'); return; }
     const name = await ui.askText({ title: 'Save the shape', label: 'Name', value: 'Shape ' + (library.shapes.length + 1), ok: 'Save' });
     if (!name) return; // back to drawing
     const all = joined(drawn.map(l => (isShape(l) ? l.pts : boxOutline(l.shape, l.rx, l.ry, l.rw, l.rh))));
@@ -1549,7 +1549,7 @@ const actions = {
   async newLivery() {
     const had = app.projectId && app.doc.name;
     await setDoc(newDoc(), null);
-    if (had) ui.say(`${had} is kept in File › Open › From this browser…`);
+    if (had) ui.tip(`${had} is kept in File › Open › From this browser…`);
   },
 
   async open() {
@@ -1560,7 +1560,7 @@ const actions = {
       let data = await persist.loadProject(id);
       if (typeof data === 'string') data = JSON.parse(data);
       if (!data) throw new Error('missing');
-      if (await setDoc(await deserializeDoc(data), id) === false) { ui.say('That livery is open in another tab', true); return; }
+      if (await setDoc(await deserializeDoc(data), id) === false) { ui.tip('That livery is open in another tab'); return; }
       const lost = missingNote(app.doc);
       ui.say(`Opened ${app.doc.name}` + (lost ? ` · ${lost}` : ''), !!lost);
       checkShared();
@@ -1573,7 +1573,8 @@ const actions = {
   async save() {
     if (app.mapperPage) { const res = await saveMapFile(true); ui.say(res.error || `Saved ${res.saved}`, !!res.error); return; }
     if (await runSave() === false) ui.say(SAVE_FAILED, true, 'save');
-    else ui.say(app.projectId ? `Saved ${app.doc.name}` : 'Nothing to save yet: open a blank template to start');
+    else if (app.projectId) ui.say(`Saved ${app.doc.name}`);
+    else ui.tip('Nothing to save yet: open a blank template to start');
     ui.refreshChrome();
   },
   // a name another livery has gets a number, as a new one does: each has its own backup file
@@ -1583,7 +1584,7 @@ const actions = {
     const free = await freeName(name);
     app.doc.name = free;
     change({ now: true });
-    if (free !== name) ui.say(`The name ${name} is already taken, so this one is ${free}`);
+    if (free !== name) ui.tip(`The name ${name} is already taken, so this one is ${free}`);
   },
 
   // It starts in the templates folder, when one is set in Preferences; anywhere else can still be gone to
@@ -1601,7 +1602,7 @@ const actions = {
   // where the cars' template files are: Trading Paints lists them all, free, no login
   getTemplate() { const tab = window.open('https://www.tradingpaints.com/cartemplates', '_blank'); if (tab) tab.opener = null; else ui.say('Allow pop-ups for this site, or open tradingpaints.com/cartemplates', true); },
   async loadTemplateFile(file) {
-    ui.say('Reading template…');
+    ui.tip('Reading template…');
     try {
       const d = app.mapperPage ? newDoc() : app.doc; // there every template is a new map, not one added to the car before it
       settling = true;
@@ -1711,7 +1712,7 @@ const actions = {
     if (validCustid(app.custid) && await linked()) return true;
     if (!await actions.carSetup()) return false;
     if (await linked()) return true;
-    ui.say('Link your iRacing paints folder first: File › Car setup…', true, 'sim');
+    ui.tip('Link your iRacing paints folder first: File › Car setup…');
     return false;
   },
 
@@ -1947,7 +1948,7 @@ const actions = {
   // ---- the map ----
   pickPiece(id) {
     const g = groupEditing();
-    if (g) { if (id) { g.ids = togglePick(g.ids, id); const r = regionById(app.doc.regionMap, id); if (r.group && r.group !== g.was && g.ids.includes(id)) ui.say(`${r.name} is in ${r.group}. Done takes it out of there`); relight(); ui.refresh(); } return; } // a click beside the panels loses nothing
+    if (g) { if (id) { g.ids = togglePick(g.ids, id); const r = regionById(app.doc.regionMap, id); if (r.group && r.group !== g.was && g.ids.includes(id)) ui.tip(`${r.name} is in ${r.group}. Done takes it out of there`); relight(); ui.refresh(); } return; } // a click beside the panels loses nothing
     if (app.finding && !id) return actions.findPanel(); // Esc, or a click beside the panels: only the looking stops
     app.piece = id; app.mapMark = null; layStart(); requestDraw();
     if (app.finding) relight();
@@ -1956,11 +1957,11 @@ const actions = {
   // the picked panel pink and the rest grey, on the sheet and the car, until it is asked for again
   findPanel() {
     if (groupEditing()) { actions.groupBusy(); return; }
-    if (!app.finding && !regionById(app.doc.regionMap, app.piece)) { ui.say('Click a panel first'); return; }
+    if (!app.finding && !regionById(app.doc.regionMap, app.piece)) { ui.tip('Click a panel first'); return; }
     if (!app.finding && app.tool !== 'mpick') actions.setTool('mpick');
     app.finding = !app.finding;
     relight(); ui.refresh();
-    if (app.finding && !app.live) ui.say('Turn Live on to see it on the car too');
+    if (app.finding && !app.live) ui.tip('Turn Live on to see it on the car too');
   },
   // every edit to the map ends here
   async mapChanged(msg) {
@@ -1992,7 +1993,7 @@ const actions = {
     const g = groupEditing();
     if (!g) return;
     const had = inGroup(app.doc.regionMap, g.was).map(r => r.id), wrong = editGroup(app.doc.regionMap, g.was, g.name, g.ids);
-    if (wrong) { ui.say(wrong, true); return; }
+    if (wrong) { ui.tip(wrong); return; }
     if (g.was) refillPart(app.doc, { ids: had, name: g.was }, { ids: g.ids, name: g.name.trim() });
     const n = g.ids.length;
     return actions.groupEnd(`${n} panel${n > 1 ? 's' : ''} in ${g.name.trim()}`);
@@ -2002,7 +2003,7 @@ const actions = {
     return actions.mapChanged(`${name} deleted. Its panels are still there`);
   },
   // the car is showing the group being picked, so the map can't go on or off it
-  groupBusy() { if (app.lit) ui.say(app.finding ? 'Stop finding the panel first (P)' : 'Finish the group first: Done or Cancel', true); return !!app.lit; },
+  groupBusy() { if (app.lit) ui.tip(app.finding ? 'Stop finding the panel first (P)' : 'Finish the group first: Done or Cancel'); return !!app.lit; },
   mapPair(id) {
     const m = app.doc.regionMap, r = regionById(m, app.piece);
     if (!r) return;
@@ -2229,7 +2230,7 @@ const actions = {
   // the guide on the car: C or View › Show in sim › Map puts it on with the parts last
   // ticked (all, if none were) or takes it off
   toggleGuide: () => guideTurn(async () => {
-    if (!app.doc.regionMap) { ui.say(NEEDS_TEMPLATE, true); return; }
+    if (!app.doc.regionMap) { ui.tip(NEEDS_TEMPLATE); return; }
     if (actions.groupBusy()) return;
     const s = app.mapShow, on = !guideLayer(app.doc);
     if (on && !s.carColours && !s.carLinks && !s.carCentres) s.carColours = s.carLinks = s.carCentres = true;
@@ -2237,7 +2238,7 @@ const actions = {
   }),
   // one part of the map on the car (the Map tab's Sim switches, 1 2 3); the guide is on while any of them is
   toggleCarPart: (k) => guideTurn(async () => {
-    if (!app.doc.regionMap) { ui.say(NEEDS_TEMPLATE, true); return; }
+    if (!app.doc.regionMap) { ui.tip(NEEDS_TEMPLATE); return; }
     if (actions.groupBusy()) return;
     const s = app.mapShow;
     if (!guideLayer(app.doc)) s.carColours = s.carLinks = s.carCentres = false; // they showed off: start from just this one
@@ -2284,7 +2285,7 @@ const actions = {
   // ---- the shared map library (see maplib.js) ----
   async browseMaps() {
     let list;
-    ui.say('Looking for shared maps…');
+    ui.tip('Looking for shared maps…');
     try { list = await maplib.listMaps(); } catch (err) { ui.say('Could not reach the map library: ' + err.message, true); return; }
     const mine = maplib.mapFileName(app.doc.car, app.doc.regionMap && app.doc.regionMap.car);
     list.sort((a, b) => (b.name === mine) - (a.name === mine)); // this car's first
@@ -2318,8 +2319,8 @@ const actions = {
   // which turns the upload into a pull request, so it waits for review
   shareMap() {
     const m = app.doc.regionMap;
-    if (!m || !m.regions.length) { ui.say('Make a map first', true); return; }
-    if (!app.doc.car) { ui.say('Link your paints folder and choose the car first, so the map gets the car\'s name', true); return; }
+    if (!m || !m.regions.length) { ui.tip('Make a map first'); return; }
+    if (!app.doc.car) { ui.tip('Link your paints folder and choose the car first, so the map gets the car\'s name'); return; }
     const name = maplib.mapFileName(app.doc.car);
     download(new Blob([JSON.stringify(m, null, 2)], { type: 'application/json' }), name);
     const tab = window.open(maplib.uploadPage, '_blank');
@@ -2340,7 +2341,7 @@ const actions = {
     const mine = zoneCar(), now = app.zone && app.zone.league;
     try {
       if (!league) {
-        ui.say('Looking for exclusion zones…');
+        ui.tip('Looking for exclusion zones…');
         const leagues = await maplib.listLeagues();
         league = await ui.pickList({ title: 'Exclusion zone: pick a league', empty: 'No league has shared an exclusion zone yet.',
           items: leagues.map(l => ({ id: l.name, name: l.name, note: l.name === now ? 'Showing now' : '' })) });
@@ -2364,7 +2365,7 @@ const actions = {
   async toggleZoneOnCar() {
     const old = zoneLayer();
     if (old) { app.doc.layers.splice(app.doc.layers.indexOf(old), 1); change({ now: true }); ui.say('Exclusion zone is off the car'); return; }
-    if (!app.zone || !app.zone.zones) { ui.say('Show an exclusion zone first: View › Exclusion zone › Show', true); return; }
+    if (!app.zone || !app.zone.zones) { ui.tip('Show an exclusion zone first: View › Exclusion zone › Show'); return; }
     const src = (await zonePicture(app.zone.zones, SIZE, false)).toDataURL('image/png');
     const l = createImageLayer(await loadImage(src), src, ZONE_LAYER);
     l.scale = 1;
@@ -2394,7 +2395,7 @@ const actions = {
     const old = carLayer(name);
     if (old) { app.doc.layers.splice(app.doc.layers.indexOf(old), 1); change({ now: true }); ui.say(`${name} off the car`); return; }
     let p = name === KIT_LAYER ? kitSet() : app.doc.kit && app.doc.kit.boxes;
-    if (!p) { ui.say(app.doc.template ? 'This template has none: they come from the car\'s template PSD' : 'Open the car\'s blank template (PSD) first: these come from it', true); return; }
+    if (!p) { ui.tip(app.doc.template ? 'This template has none: they come from the car\'s template PSD' : 'Open the car\'s blank template (PSD) first: these come from it'); return; }
     if (name === BOXES_LAYER) await loadBoxFont();
     const own = name === BOXES_LAYER && boxesPicture(), src = own ? own.toDataURL('image/png') : p.src;
     if (own) p = { x: 0, y: 0, w: SIZE, h: SIZE };
@@ -2414,7 +2415,7 @@ const actions = {
     const sheet = paintOnly(ls);
     const zones = solidOutlines(sheet.getContext('2d').getImageData(0, 0, SIZE, SIZE).data, SIZE, SIZE);
     sheet.width = sheet.height = 0; // let its 16 MB go now
-    if (!zones.length) { ui.say('Nothing to make a zone from: the layer is empty', true); return; }
+    if (!zones.length) { ui.tip('Nothing to make a zone from: the layer is empty'); return; }
     app.zone = { league: null, file: zoneCar(), path: zonePath(zones), zones, on: true, for: zoneCar() };
     ui.say(`Exclusion zone made: ${zones.length} ${zones.length === 1 ? 'area' : 'areas'}. Hide the layer to see it on its own.`);
     actions.redraw();
@@ -2424,14 +2425,14 @@ const actions = {
   // Share map does), after a look at it; and as a picture for the drivers
   async submitZone() {
     const z = app.zone;
-    if (!z || !z.zones) { ui.say('Make an exclusion zone first: right-click a layer > Make exclusion zone', true); return; }
-    if (!app.doc.car) { ui.say('Link your paints folder and choose the car first, so the zone gets the car\'s name', true); return; }
+    if (!z || !z.zones) { ui.tip('Make an exclusion zone first: right-click a layer > Make exclusion zone'); return; }
+    if (!app.doc.car) { ui.tip('Link your paints folder and choose the car first, so the zone gets the car\'s name'); return; }
     const file = maplib.mapFileName(app.doc.car);
     const thumb = (await zonePicture(z.zones, 320, true)).toDataURL('image/png');
     const got = await ui.zoneSubmit({ car: (app.doc.regionMap && app.doc.regionMap.car) || app.doc.car, folder: app.doc.car, league: app.zoneLeague || z.league || '', thumb });
     if (!got) return;
     const league = maplib.leagueName(got.league);
-    if (!league) { ui.say('Give the league a name first', true); return; }
+    if (!league) { ui.tip('Give the league a name first'); return; }
     app.zoneLeague = league;
     download(new Blob([JSON.stringify({ format: 'overspray-zone', car: app.doc.car, league, zones: z.zones })], { type: 'application/json' }), file);
     const tab = window.open(maplib.zoneUploadPage(league), '_blank');
@@ -2478,8 +2479,8 @@ const actions = {
     app.reviewBusy = true;
     try {
       const dir = await persist.getTemplatesFolder({ ask: true }); // first, while the click still counts
-      if (!dir) { ui.say('Choose your templates folder first, and allow Overspray to read it'); return; }
-      ui.say('Opening the map…');
+      if (!dir) { ui.tip('Choose your templates folder first, and allow Overspray to read it'); return; }
+      ui.tip('Opening the map…');
       const [{ next, now }, files] = await Promise.all([maplib.reviewMaps(app.admin.key, pr), persist.listTemplates(dir)]);
       const zone = pr.file.startsWith('zones/') ? maplib.parseZone(next) : null, carFile = maplib.carFile(pr.file).split('/').pop();
       const text = zone ? await maplib.carMap(app.admin.key, carFile) : next; // a zone does not name its template: the car's shared map does
@@ -2564,7 +2565,7 @@ const actions = {
   async reviewLive() {
     if (app.live && !app.liveBad) { await actions.reviewLiveOff(); return; }
     const rv = app.mapperPage ? app.mapping : app.review, still = () => rv === (app.mapperPage ? app.mapping : app.review);
-    if (!rv && app.mapperPage) ui.say("Open a car's blank template first");
+    if (!rv && app.mapperPage) ui.tip("Open a car's blank template first");
     if (!rv || reviewLiveBusy) return;
     reviewLiveBusy = true;
     try {
@@ -2574,7 +2575,7 @@ const actions = {
       if (!root || !cars.length) { ui.say('Allow Overspray to write to your iRacing paints folder, then click Live again', true); return; }
       let car = null;
       if (app.mapperPage) {
-        if (app.doc.target !== 'car') { ui.say('Only a car has a map to look at in the sim', true); return; }
+        if (app.doc.target !== 'car') { ui.tip('Only a car has a map to look at in the sim'); return; }
         if (!app.doc.car && !await actions.findCar(rv.car, true)) return;
         car = app.doc.car;
       } else {
@@ -2621,7 +2622,7 @@ const actions = {
       const changed = await putPaintBack(await root.getDirectoryHandle(k.car), k.car, k.files, await persist.loadSetting(keptAs + 'At') || {});
       app.reviewKept = null;
       await persist.saveSetting(keptAs, null);
-      ui.say(changed.length ? `${changed.join(' and ')} changed since ${app.mapperPage ? 'the map went on' : 'the review'}, so it is left as it is` : 'Your own paint is back on the car');
+      (changed.length ? ui.tip : ui.say)(changed.length ? `${changed.join(' and ')} changed since ${app.mapperPage ? 'the map went on' : 'the review'}, so it is left as it is` : 'Your own paint is back on the car');
     } catch { ui.say(`Your own paint could not be put back on the car yet. It is kept: use Put it back ${app.mapperPage ? 'on this page' : 'in the list of maps'}`, true); }
     ui.refresh();
     return !app.reviewKept;
@@ -2657,9 +2658,9 @@ const actions = {
       x.mirrored = true; done++;
       where = where || (res.dst.mirror ? `Mirrored onto ${res.dst.name}` : `Mirrored across ${res.dst.name}'s centreline`);
     }
-    if (!done) { ui.say(first, true); ui.refresh(); return; }
+    if (!done) { ui.tip(first); ui.refresh(); return; }
     // some could not be: say so, or the others look forgotten
-    if (first) ui.say(`Mirrored ${done} of ${ls.length}. ${first}`, true);
+    if (first) ui.tip(`Mirrored ${done} of ${ls.length}. ${first}`);
     else ui.say(ls.length > 1 ? `Mirrored ${done} layers` : where);
     change({ now: true });
   },
@@ -2693,13 +2694,14 @@ const actions = {
         if (s.error) first = first || s.error;
         else { x.continues = s.home.id; done++; }
       }
-      if (!done) { ui.say(first, true); ui.refresh(); return; }
-      ui.say(first ? `${done} of ${ls.length} continue across edges. ${first}` : `${done} layers continue across edges`, !!first);
+      if (!done) { ui.tip(first); ui.refresh(); return; }
+      if (first) ui.tip(`${done} of ${ls.length} continue across edges. ${first}`);
+      else ui.say(`${done} layers continue across edges`);
       change({ now: true });
       return;
     }
     const s = seamsOf(app.doc.regionMap, ls[0]);
-    if (s.error) { ui.say(s.error, true); ui.refresh(); return; }
+    if (s.error) { ui.tip(s.error); ui.refresh(); return; }
     ls[0].continues = s.home.id;
     const names = [...new Set(s.links.map(({ link, side }) => (regionById(app.doc.regionMap, link[side === 'a' ? 'b' : 'a'].region) || {}).name))].filter(n => !s.homes.some(h => h.name === n));
     ui.say(names.length ? `Continues onto ${names.join(', ')} where it hangs over the edge` : 'Continues across the linked edges between its panels');
@@ -2756,7 +2758,7 @@ const actions = {
     app.ftarget = null; app.fmore = [];
     app.picking = { id, layer: null };
     toolChanged(); requestDraw(); ui.refresh();
-    ui.say(`${patternKind(id).name}: click the panels to put it on`);
+    ui.tip(`${patternKind(id).name}: click the panels to put it on`);
   },
   // Choose panels, on a pattern layer: carry on picking
   choosePanels() {
@@ -2802,7 +2804,7 @@ const actions = {
     if (!app.picking) return;
     const map = app.doc.regionMap, linked = new Set((map.links || []).flatMap(k => [k.a.region, k.b.region]));
     const ids = map.regions.filter(r => r.points && !r.kind && (!linked.size || linked.has(r.id))).map(r => r.id);
-    if (!ids.length) { ui.say('This template has no panels yet: set them up in Map', true); return; }
+    if (!ids.length) { ui.tip('This template has no panels yet: set them up in Map'); return; }
     const l = app.doc.layers.find(x => x.id === app.picking.layer && x.pattern);
     putPattern(l, [...new Set([...(l ? l.pattern.panels : []), ...ids])]);
   },
@@ -2859,7 +2861,7 @@ const actions = {
   },
   trim() {
     if (!actions.selected() || app.mode === 'map' || app.mode === 'parts' || !canChange()) return;
-    if (!app.doc.regionMap) { ui.say(NEEDS_TEMPLATE, true); return; }
+    if (!app.doc.regionMap) { ui.tip(NEEDS_TEMPLATE); return; }
     if (actions.selected().car) carGrad.close(); // its own window takes clicks on panels too, for its groups
     app.trimming = !app.trimming; app.picking = null;
     toolChanged();
@@ -2977,7 +2979,7 @@ const actions = {
   // was: the ids of the layers these are copies of
   paste(from = app.clipboard, was = app.clipboardIds || []) {
     if (!from || !from.length || !painting()) return;
-    if (app.mode === 'parts' && !app.board) { ui.say('Pick the pitboard or name plate it goes on first', true); return; }
+    if (app.mode === 'parts' && !app.board) { ui.tip('Pick the pitboard or name plate it goes on first'); return; }
     const made = from.map((src) => {
       const l = offBoard(cloneLayer(src));
       if (!/ copy$/.test(l.name)) l.name += ' copy';
@@ -3057,7 +3059,7 @@ const actions = {
     if (!painting()) return;
     const ids = new Set(selectedLayers().map(l => l.id));
     const targets = app.doc.layers.filter(l => ids.has(l.id) && l.visible && !isArea(l)); // back to front
-    if (targets.length < 2) { ui.say('Select two or more layers to merge. Ctrl+click them, or drag a box round them.'); return; }
+    if (targets.length < 2) { ui.tip('Select two or more layers to merge. Ctrl+click them, or drag a box round them.'); return; }
     const top = targets[targets.length - 1], finished = targets.filter(l => !keepsFinish(l)), spec = finishSpec(app.doc, finished[finished.length - 1] || top); // (a blended one has the finish under it)
     const credits = cleanCredits(targets.flatMap(l => l.credits || [])); // whatever they become, the icons in them stay credited
     const same = (f) => targets.every(l => f(l) === f(top));
@@ -3098,7 +3100,7 @@ const actions = {
         if (px[(y * SIZE + x) * 4 + 3] > 0) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
       }
     }
-    if (x1 < 0) { ui.say('Those layers paint nothing, so there is nothing to merge'); return; }
+    if (x1 < 0) { ui.tip('Those layers paint nothing, so there is nothing to merge'); return; }
     const crop = document.createElement('canvas'); // just what was painted, so the layer's box is its artwork
     crop.width = x1 - x0 + 1;
     crop.height = y1 - y0 + 1;
@@ -3132,7 +3134,7 @@ const actions = {
     if (!ls.length || !painting()) return;
     if (ls.some(l => actions.clipOf(l))) { for (const l of ls) delete l.clipTo; change({ now: true }); return; }
     const base = clipBelow(app.doc, ls);
-    if (!base) { ui.say('There is no layer below to clip to', true); return; }
+    if (!base) { ui.tip('There is no layer below to clip to'); return; }
     for (const l of ls) l.clipTo = base.id;
     change({ now: true });
     ui.say(`Clipped to ${base.name}`);
@@ -3161,7 +3163,7 @@ const actions = {
     if (!painting()) return;
     const ids = new Set(selectedLayers().map(l => l.id));
     const targets = app.doc.layers.filter(l => ids.has(l.id) && l.visible && l.type === 'fill' && !l.pattern && !isArea(l)); // back to front
-    if (!targets.length) { ui.say('Select the shapes to wrap. Ctrl+click them, or drag a box round them.'); return; }
+    if (!targets.length) { ui.tip('Select the shapes to wrap. Ctrl+click them, or drag a box round them.'); return; }
     const top = targets[targets.length - 1];
     const pts = wrapped(targets.map(l => (isShape(l) ? l.pts : boxOutline(l.shape, l.rx, l.ry, l.rw, l.rh))));
     if (pts.length < 3) return;
@@ -3346,7 +3348,7 @@ const actions = {
     const typed = await ui.askText({ title: 'Add a Google font', label: 'Font name', value: '', ok: 'Add' });
     if (!typed) return;
     const clean = typed.trim().replace(/\s+/g, ' ');
-    ui.say(`Looking for ${clean}…`);
+    ui.tip(`Looking for ${clean}…`);
     // Google's names are case-sensitive: try it as typed, then with each word capitalised
     let name = null;
     for (const cand of new Set([clean, clean.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase())])) {
@@ -3470,7 +3472,7 @@ const actions = {
     ui.refresh();
     const n = (k, one, many) => (k ? [`${k} ${k === 1 ? one : many}`] : []);
     const added = [...n(library.logos.length - was.logos, 'picture', 'pictures'), ...n(library.shapes.length + library.sets.length - was.shapes, 'shape', 'shapes'), ...n(library.palettes.length - was.palettes, 'palette', 'palettes')];
-    ui.say(added.length ? `Added ${added.length > 1 ? added.slice(0, -1).join(', ') + ' and ' + added.at(-1) : added[0]} to the library` : 'Everything in that file is already in the library');
+    (added.length ? ui.say : ui.tip)(added.length ? `Added ${added.length > 1 ? added.slice(0, -1).join(', ') + ' and ' + added.at(-1) : added[0]} to the library` : 'Everything in that file is already in the library');
   },
   async openLiveryFile(file) {
     let data;
@@ -3510,7 +3512,7 @@ const actions = {
   },
   async importPaint(file) {
     if (/\.(psd|xcf)$/i.test(file.name)) return actions.importPsd(file);
-    ui.say('Reading paint…');
+    ui.tip('Reading paint…');
     try {
       let src;
       if (/\.tga$/i.test(file.name)) {
@@ -3567,17 +3569,19 @@ const actions = {
   // paint. With no template yet, a PSD made from a kit is the template too.
   async importPsd(file) {
     const d = app.doc;
-    ui.say('Reading layers…');
+    ui.tip('Reading layers…');
     try {
-      const { layers, lost, kit, spec, pit } = await (/\.xcf$/i.test(file.name) ? xcfToLayers : psdToLayers)(await file.arrayBuffer());
+      const { layers, lost, kit, spec, pit, flat } = await (/\.xcf$/i.test(file.name) ? xcfToLayers : psdToLayers)(await file.arrayBuffer());
       if (!d.template && kit) await actions.loadTemplateFile(file);
       if (!layers.length) { ui.say('No layers to bring in from that file', true); return; }
-      const made = [], groups = new Map(); // PSD group name → its layers
+      const made = [], became = new Map(), groups = new Map(); // PSD group name → its layers
       for (const e of layers) {
         const src = e.canvas.toDataURL('image/png');
         const l = createImageLayer(await loadImage(src), src, e.name);
         Object.assign(l, { x: e.x, y: e.y, scale: e.scale, scaleY: e.scaleY, opacity: e.opacity, blend: e.blend, visible: e.visible });
         if (e.group) groups.set(e.group, [...(groups.get(e.group) || []), l]);
+        if (e.clip) l.clipTo = became.get(e.clip).id;
+        became.set(e, l);
         made.push(l);
       }
       for (const [name, ls] of groups) {
@@ -3593,17 +3597,44 @@ const actions = {
         if (c && c !== p.color) { p.color = c; p.ref = null; boxes++; }
       }
       // blended layers (shading) and glows are not colours of the livery
-      const kept = keepColours(layers.filter(e => e.visible && !e.blend && !e.glow).map(e => ({ name: e.name, src: e.canvas, scale: e.scale, scaleY: e.scaleY })));
+      const kept = keepColours(layers.filter(e => e.visible && !e.blend && !e.glow).map(e => { // (of a clipped one, what shows)
+        const src = e.seen || e.canvas, k = e.canvas.width / src.width;
+        return { name: e.name, src, scale: e.scale * k, scaleY: e.scaleY && e.scaleY * k };
+      }));
       const areas = spec ? specToAreas(spec) : 0;
       if (app.mode !== 'paint') actions.setMode('paint');
       actions.setTool('select');
       app.sel = made[made.length - 1].id;
       change({ now: true });
-      const notes = [kept && `${kept} colours saved to the colour list`, areas && `the spec map as ${areas} spec areas`, lost.patterns && 'Car Patterns left out (iRacing\'s stock patterns are not imported)', lost.hidden && `${lost.hidden} turned off, as they were in the file`, boxes && 'the pit box colours', lost.fx.length && `${lost.fx.join(', ')} left out`, lost.blend && `${lost.blend} with a blend mode Overspray lacks, as normal`, lost.text && `${lost.text} text as pictures`].filter(Boolean);
-      ui.say(`${made.length} layers added at the bottom` + (notes.length ? `: ${notes.join(', ')}` : ''), !!(lost.fx.length || lost.blend || lost.text)); // turned off is not a loss
+      const { list } = lost, ids = new Set(made.map(l => l.id)), name = file.name.replace(/\.[^.]+$/, '');
+      ui.note(importSaid(made.length, { kept, areas, boxes, lost }), list.length ? [["What's different", async () => {
+        if (await ui.importDiffs(list, !!flat)) await actions.importFlat(flat, ids, name);
+      }]] : []);
     } catch (err) {
       ui.say('Could not read the layers in that file: ' + (err.message || 'unknown error'), true);
     }
+  },
+  // the file's own finished picture, in place of the layers that came from it (ids)
+  async importFlat(flat, ids, name) {
+    if (!app.doc.layers.some(l => ids.has(l.id))) { ui.tip('Those layers are not in this livery any more'); return; }
+    let c = flat;
+    if (Math.max(c.width, c.height) > SIZE) {
+      c = Object.assign(document.createElement('canvas'), { width: SIZE, height: SIZE });
+      const g = c.getContext('2d');
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(flat, 0, 0, SIZE, SIZE);
+    }
+    const src = c.toDataURL('image/png'), l = createImageLayer(await loadImage(src), src, name), d = app.doc;
+    l.scale = SIZE / c.width;
+    l.scaleY = c.width === c.height ? null : SIZE / c.height;
+    const at = d.layers.findIndex(x => ids.has(x.id));
+    if (at === -1) return; // another livery was opened meanwhile
+    d.layers.splice(at, 0, l);
+    d.layers = d.layers.filter(x => !ids.has(x.id));
+    d.groups = (d.groups || []).filter(g => d.layers.some(x => x.groupId === g.id));
+    app.sel = l.id; app.sels = [];
+    change({ now: true });
+    ui.say(`${name} is in as one flat layer`);
   },
 
   // ---- the library ----
@@ -3779,7 +3810,7 @@ const actions = {
       else if (l.type === 'text') { l.textColor = hex; l.colorRef = ref; regenerateText(l); painted++; }
       else if (l.type === 'image') { l.color = hex; l.colorRef = ref; painted++; } // the whole picture, one colour
     }
-    if (kept) ui.say(KEEPS);
+    if (kept) ui.tip(KEEPS);
     if (!painted && !(kept && ref)) { if (!typed) ui.refresh(); return; } // nothing to paint: just the next shape's colour
     change({ panels: !typed });
   },
@@ -3789,7 +3820,7 @@ const actions = {
   makeShapes() {
     const l = actions.selected();
     if (!l || (l.type !== 'image' && l.type !== 'text') || !l.img || !canChange()) return; // text is a picture of its letters
-    if (l.keepColour) { ui.say(KEEPS); return; } // shapes take any colour
+    if (l.keepColour) { ui.tip(KEEPS); return; } // shapes take any colour
     const iw = l.img.naturalWidth || l.img.width, ih = l.img.naturalHeight || l.img.height;
     const k = Math.min(1, TRACE_PX / Math.max(iw, ih)), w = Math.max(1, Math.round(iw * k)), h = Math.max(1, Math.round(ih * k));
     const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -3797,7 +3828,7 @@ const actions = {
     g.drawImage(l.img, 0, 0, w, h);
     let found;
     try { found = traceImage(g.getImageData(0, 0, w, h).data, w, h); } catch { ui.say('That picture cannot be read. Bring it in again as a file from your computer.', true); return; }
-    if (!found.length) { ui.say('No flat colours found in that picture, so there are no shapes to make', true); return; }
+    if (!found.length) { ui.tip('No flat colours found in that picture, so there are no shapes to make'); return; }
     // from the picture's own pixels to where it lies on the sheet
     const m = layerMatrix(l), r = (v) => Math.round(v * 100) / 100;
     const at = (q) => { const p = m.transformPoint(new DOMPoint(q.x / k - iw / 2, q.y / k - ih / 2)); return { x: r(p.x), y: r(p.y) }; };
@@ -3833,7 +3864,7 @@ const actions = {
       px = g.getImageData(0, 0, c.width, c.height).data;
       parts = findParts(px, c.width, c.height);
     } catch { ui.say('That picture cannot be read. Bring it in again as a file from your computer.', true); return; }
-    if (!parts.list.length) { ui.say('No flat colours found in that picture, so it has no parts to turn off', true); return; }
+    if (!parts.list.length) { ui.tip('No flat colours found in that picture, so it has no parts to turn off'); return; }
     const off = await ui.pictureParts(px, parts, new Set((l.whole && l.off || []).map((i) => parts.one[i]).filter((p) => p >= 0)));
     if (!off || !app.doc.layers.includes(l)) return;
     let src = whole;
@@ -3951,7 +3982,7 @@ const actions = {
     if (base) { d.baseColor = base.color; d.baseRef = base.id; }
     const fonts = await paletteFonts(p);
     change({ now: true });
-    ui.say((added ? `${added} colour${added > 1 ? 's' : ''} from "${p.name}" added` : `This livery already has every colour in "${p.name}"`) + (base ? ', base coat set' : '') + (fonts ? `, ${fonts} font${fonts > 1 ? 's' : ''} added` : ''));
+    (added || base || fonts ? ui.say : ui.tip)((added ? `${added} colour${added > 1 ? 's' : ''} from "${p.name}" added` : `This livery already has every colour in "${p.name}"`) + (base ? ', base coat set' : '') + (fonts ? `, ${fonts} font${fonts > 1 ? 's' : ''} added` : ''));
   },
   pickPalette: () => $('file-palette').click(),
   // for Livery colours: one picked and read, nothing kept yet. → its palettes, or null when cancelled
@@ -4169,7 +4200,7 @@ $('stage').addEventListener('drop', (e) => {
   e.preventDefault();
   const f = e.dataTransfer.files[0];
   if (!f || app.reviewPage) return;
-  if (app.mapperPage && !/\.(psd|xcf)$/i.test(f.name)) { ui.say('Only a blank template opens here: PSD or XCF'); return; }
+  if (app.mapperPage && !/\.(psd|xcf)$/i.test(f.name)) { ui.tip('Only a blank template opens here: PSD or XCF'); return; }
   // a kit's PSD or GIMP file is a template; any other picture dropped on the sheet is a logo
   if (/\.overspray$/i.test(f.name)) actions.openLiveryFile(f);
   else if (/\.(psd|xcf)$/i.test(f.name)) actions.loadTemplateFile(f);
@@ -4338,13 +4369,13 @@ async function boot() {
   Object.assign(guideParts, { colours: app.mapShow.carColours, links: app.mapShow.carLinks, centres: app.mapShow.carCentres });
   ui = initUI(app, actions, VERSION);
   if (libStuck) ui.say("Your library could not be moved to its new layout, so changes to it are not saved this time. Reload to try again. If this keeps happening, the browser's storage may be full", true);
-  if (busy) ui.say('Your last livery is open in another tab, so this tab starts a new one', true);
+  if (busy) ui.note('Your last livery is open in another tab, so this tab starts a new one');
   else if (missingNote(app.doc)) ui.say(missingNote(app.doc), true);
   else if ((await within(backupState.now()).catch(() => null))?.paused) ui.say('Backup folder paused: File › Preferences… › Allow starts it again', true, 'backup');
   tools = initTools(app, {
     screenToDoc, docToScreen, change, requestDraw,
     select: actions.select, setTool: actions.setTool, toolChanged,
-    say: ui.say, refreshChrome: ui.refreshChrome, slid: ui.slid, viewSize: () => ({ w: cv.clientWidth, h: cv.clientHeight }),
+    tip: ui.tip, refreshChrome: ui.refreshChrome, slid: ui.slid, viewSize: () => ({ w: cv.clientWidth, h: cv.clientHeight }),
     endTrim: actions.endTrim, endPicking: actions.endPicking, cancelPicking: actions.cancelPicking, pickPanel: actions.pickPanel, addText: actions.addText,
     selectedLayers, selectMany: actions.selectMany,
     looseSet: looseAt, // the part of a row on the Parts tab
@@ -4409,7 +4440,7 @@ async function boot() {
   });
   mapTools = initMap(app, {
     screenToDoc, docToScreen, requestDraw,
-    say: ui.say, refreshChrome: ui.refreshChrome,
+    tip: ui.tip, refreshChrome: ui.refreshChrome,
     setTool: actions.setTool, pickPiece: actions.pickPiece, unplace: actions.unplace, layDone: actions.layDone, layCancel: actions.layCancel, groupEditing,
     // the pointer over the sheet, for a tool that changes it as it goes; null: the usual one
     pointer: (c) => { cv.classList.toggle('cur', !!c); cv.style.setProperty('--cur', c || 'auto'); },
@@ -4419,7 +4450,7 @@ async function boot() {
     lines: () => { const L = templateLines(app.doc); return [L.mesh, L.borders].filter(Boolean); }, // the template's lines, those switched on
   });
   carGrad = initCarGradient(app, {
-    screenToDoc, docToScreen, requestDraw, say: ui.say, refreshChrome: ui.refreshChrome, choosePanels: actions.choosePanels,
+    screenToDoc, docToScreen, requestDraw, tip: ui.tip, refreshChrome: ui.refreshChrome, choosePanels: actions.choosePanels,
     nextColour: (has) => nextMix(has),
     // live: while dragging; the save, undo step and paints folder follow once it is let go
     setBlocks(id, blocks, live) {

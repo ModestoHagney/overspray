@@ -1343,6 +1343,30 @@ function mixLinearInto(ctx, src, box) {
   if (touched) ctx.putImageData(img, box.x, box.y);
 }
 
+// The same for Linear Dodge (Add): the two colours added, stopping at white, and then faded by
+// the layer's own see-through. (The canvas's 'lighter' fades first, so over a light colour a
+// faded or soft-edged layer came out too bright.)
+export function addInto(ctx, src, box, opacity = 1) {
+  if (box.w <= 0 || box.h <= 0 || opacity <= 0) return;
+  const s = src.getContext('2d').getImageData(box.x, box.y, box.w, box.h).data;
+  const img = ctx.getImageData(box.x, box.y, box.w, box.h), d = img.data;
+  let touched = false;
+  for (let i = 0; i < s.length; i += 4) {
+    if (!s[i + 3]) continue;
+    touched = true;
+    if (d[i + 3] === 255) { // the usual case, and the same sum worked out shorter
+      const k = s[i + 3] * opacity / 255, r = d[i], g = d[i + 1], b = d[i + 2];
+      d[i] = r + k * Math.min(s[i], 255 - r); d[i + 1] = g + k * Math.min(s[i + 1], 255 - g); d[i + 2] = b + k * Math.min(s[i + 2], 255 - b);
+      continue;
+    }
+    const a = s[i + 3] / 255 * opacity, under = d[i + 3] / 255, both = a * under, all = a + under - both;
+    for (let c = i; c < i + 3; c++) d[c] = (a * (1 - under) * s[c] + both * Math.min(255, s[c] + d[c]) + (1 - a) * under * d[c]) / all; // (rounded as it is stored)
+    d[i + 3] = all * 255;
+  }
+  if (touched) ctx.putImageData(img, box.x, box.y);
+}
+const adds = (layer) => layer.blend === 'lighter';
+
 // a layer onto the sheet, with its sparkle's lighter flecks over it
 function paintLayerInto(ctx, layer) {
   if (!layer.under) paintLayerPaint(ctx, layer);
@@ -1399,6 +1423,7 @@ function paintClipped(ctx, layers) {
   clipOut ??= document.createElement('canvas');
   clipOut.width = box.w; clipOut.height = box.h;
   clipOut.getContext('2d', { willReadFrequently: true }).putImageData(out, 0, 0);
+  if (adds(base[0])) { c.putImageData(out, box.x, box.y); return addInto(ctx, clipSheet, box, opacity); }
   ctx.save();
   ctx.globalAlpha = opacity;
   if (blend) ctx.globalCompositeOperation = blend;
@@ -1406,13 +1431,14 @@ function paintClipped(ctx, layers) {
   ctx.restore();
 }
 function paintLayerPaint(ctx, layer) {
-  if (!linearEdges || !edgesInLinear(layer)) return drawLayer(ctx, layer, false);
+  const add = adds(layer);
+  if (!add && (!linearEdges || !edgesInLinear(layer))) return drawLayer(ctx, layer, false);
   // only its box is cleared and read: whatever an earlier layer left outside it is never looked at
   // (clearing the whole sheet for each was most of the time of a Continues layer's many strips)
   const s = scratch.getContext('2d'), box = paintBox(layer);
   s.clearRect(box.x, box.y, box.w, box.h);
-  drawLayer(s, layer, false);
-  for (const area of mixAreas(layer, box)) mixLinearInto(ctx, scratch, area);
+  drawLayer(s, add ? { ...layer, blend: null } : layer, false);
+  for (const area of mixAreas(layer, box)) (add ? addInto : mixLinearInto)(ctx, scratch, area);
 }
 // where in box to mix: copies spread thin (scattered, say) leave most of their
 // box empty, so only the squares some copy reaches are read back. Each pixel
@@ -1559,10 +1585,10 @@ function dragCache(doc, movingIds) {
 
 // The moving layers, a Continues layer's many pieces on one panel under a
 // single trim to it: trimming to the outline afresh for each was most of a
-// frame. (Not with sparkle, whose flecks are written past any trim but the
-// layer's own.)
+// frame. (Not with sparkle or Linear Dodge, which are written past any trim but
+// the layer's own.)
 function paintMoving(ctx, layers) {
-  const trimOf = (l) => (l.carry && l.carry.strip && !sparkleLight(l.material, l.matParams) ? l.carry.clip : null);
+  const trimOf = (l) => (l.carry && l.carry.strip && !adds(l) && !sparkleLight(l.material, l.matParams) ? l.carry.clip : null);
   for (let i = 0; i < layers.length;) {
     const to = clipEnd(layers, i);
     if (to) { paintClipped(ctx, layers.slice(i, to)); i = to; continue; }

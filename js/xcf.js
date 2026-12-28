@@ -72,7 +72,7 @@ async function inflate(src, n) {
 
 // → { width, height, children }: nodes { name, hidden, opacity (0..1),
 //   blendMode (as in MODES, or 'other'), left, top,
-//   text, children (a group, bottom first) | image: { w, h, rgba } (trimmed
+//   text, children (a group, bottom first; groupMask: it has a mask) | image: { w, h, rgba } (trimmed
 //   to what is not see-through; none when nothing is), mask: { left, top, w,
 //   h, data (grey bytes), disabled } }.
 // keep(node, ancestors): whether to read a layer's pixels (the rest come back
@@ -167,6 +167,7 @@ export async function readXcf(buf, { keep = () => true } = {}) {
 
   const ancestors = (f) => f.path.slice(1).map((_, k) => byPath.get(f.path.slice(0, k + 1).join('/')));
   for (const f of flat) {
+    if (f.node.children && f.maskAt && f.applyMask) f.node.groupMask = true; // not read, only said to be there
     if (f.node.children || !keep(f.node, ancestors(f))) continue;
     const { w, h, comps, px } = await pixels(f.hier);
     const rgba = new Uint8ClampedArray(w * h * 4), hasAlpha = comps === 2 || comps === 4, indexed = base === 2;

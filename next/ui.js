@@ -1561,7 +1561,8 @@ export function initUI(app, actions, version) {
   // ---------- messages ----------
   // One column at the foot of the sheet, newest at the bottom. A problem (bad)
   // stays until it is closed, so it cannot be missed; the same one twice shows
-  // once. An ordinary message is one at a time and fades by itself.
+  // once. An ordinary message is one at a time and fades by itself: something done
+  // has a tick (say), a tip or a "do this first" has nothing (tip).
   let plain = null, plainTimer = null;
   // about: what a problem is with, so fixed(about) takes its message down once it is put right
   const fixed = (about) => $('toasts').querySelectorAll(`.toast[data-about="${about}"]`).forEach((t) => t.remove());
@@ -1579,34 +1580,46 @@ export function initUI(app, actions, version) {
       box.append(t);
       return;
     }
+    fading('toast', `<i class="badge">${svg('tick')}</i>`, msg, 3200);
+  }
+  const tip = (msg) => fading('toast plain', '', msg, Math.max(3200, msg.length * 70)); // it is there to be read, so a long one stays longer
+  function fading(cls, icon, msg, ms) {
     if (plain) plain.remove();
     clearTimeout(plainTimer);
     const t = plain = document.createElement('div');
-    t.className = 'toast';
-    t.innerHTML = `<i class="badge">${svg('tick')}</i><span></span>`;
+    t.className = cls;
+    t.innerHTML = icon + '<span></span>';
     t.lastChild.textContent = msg;
-    box.append(t);
-    plainTimer = setTimeout(() => { t.remove(); if (plain === t) plain = null; }, 3200);
+    $('toasts').append(t);
+    plainTimer = setTimeout(() => { t.remove(); if (plain === t) plain = null; }, ms);
   }
 
   // A question that can wait, in the same place: it stays until one of its buttons is
   // pressed. One at a time. buttons: [label, what it does]; the ✕ does nothing.
-  let offered = null;
+  let offered = null, noted = null;
   function closeOffer() { if (offered) offered.remove(); offered = null; }
-  function offer(msg, buttons) {
-    closeOffer();
-    const t = offered = document.createElement('div');
-    t.className = 'toast offer';
+  function offer(msg, buttons) { closeOffer(); offered = staying(msg, buttons); }
+  // A plain message with too much in it to fade. One at a time, and beside a question, not in its place
+  function note(msg, buttons = []) {
+    if (noted) noted.remove();
+    if (plain) plain.remove(); // "Reading…": it is read
+    noted = staying(msg, buttons);
+  }
+  function staying(msg, buttons) {
+    const t = document.createElement('div');
+    t.className = 'toast plain offer';
     t.setAttribute('role', 'status');
     t.innerHTML = `<span></span>${buttons.map(([label], i) => `<button type="button" data-i="${i}">${esc(label)}</button>`).join('')}<button type="button" class="rowx" title="Close" aria-label="Close this message">${svg('close')}</button>`;
     t.firstChild.textContent = msg;
     t.onclick = (e) => {
       const b = e.target.closest('button');
       if (!b) return;
-      closeOffer();
+      t.remove();
+      if (t === offered) offered = null;
       if (b.dataset.i) buttons[+b.dataset.i][1]();
     };
     $('toasts').prepend(t);
+    return t;
   }
 
   // ---------- dialogs ----------
@@ -1645,6 +1658,13 @@ export function initUI(app, actions, version) {
     $('dlg-text').select();
     return (await p) ? $('dlg-text').value.trim() || null : null;
   }
+  // What came in looking different from the file, layer by layer. flat: the file has its own
+  // finished picture → true to use that instead
+  const importDiffs = (list, flat) => ask({
+    title: 'Different from the file', ok: flat ? "Use the file's picture" : null, cancel: flat ? 'Keep the layers' : 'Close', lightClose: true,
+    body: `<ul class="differs">${list.map(({ name, why }) => `<li><b>${esc(name)}</b>: ${esc(why.join(', '))}</li>`).join('')}</ul>` +
+      (flat ? '<div class="note">The file also holds its own finished picture. It can go in as one flat layer in place of these layers: it looks exactly right, with everything the file had switched on, but its parts cannot be moved or recoloured. Ctrl+Z brings the layers back.</div>' : ''),
+  });
   // the exclusion zone about to be sent: what it is for, and a look at it → { league, png, mesh }, or null
   async function zoneSubmit({ car, folder, league, thumb }) {
     const p = ask({ title: 'Submit exclusion zone', ok: 'Submit', body:
@@ -2376,5 +2396,5 @@ export function initUI(app, actions, version) {
 
   // put the cursor in a Properties box, ready to type over what is there
   const focusField = (id) => { const el = $(id); if (el) { el.focus(); if (el.select) el.select(); } };
-  return { pickStop, refresh, refreshChrome, slid, say, fixed, showCard, offer, closeOffer, ask, askText, zoneSubmit, pictureParts, pickList, oldItems, pickProject, carSetup, preferences, shortcuts, whatsNew, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
+  return { pickStop, refresh, refreshChrome, slid, say, tip, note, fixed, showCard, offer, closeOffer, ask, importDiffs, askText, zoneSubmit, pictureParts, pickList, oldItems, pickProject, carSetup, preferences, shortcuts, whatsNew, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
 }

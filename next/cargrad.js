@@ -418,7 +418,7 @@ export function initCarGradient(app, env) {
     if (L.kind === 'end') { if (L.moved) env.setLines(copy(), false); return; }
     let ids;
     if (apart(L.from, L.to) < 6) { // a click puts a panel in, or takes it out again
-      if (!L.id) { if (L.off) env.say('The pattern isn\'t on that panel. Choose panels puts it there'); requestDraw(); return; }
+      if (!L.id) { if (L.off) env.tip('The pattern isn\'t on that panel. Choose panels puts it there'); requestDraw(); return; }
       ids = picked.includes(L.id) ? picked.filter((id) => id !== L.id) : [...picked, L.id];
     } else { // a box: the panels whose middle is inside it join
       const x0 = Math.min(L.from.x, L.to.x), x1 = Math.max(L.from.x, L.to.x), y0 = Math.min(L.from.y, L.to.y), y1 = Math.max(L.from.y, L.to.y);
