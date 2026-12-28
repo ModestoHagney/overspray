@@ -1039,15 +1039,17 @@ export function initUI(app, actions, version) {
   const groupRows = (m) => groupNames(m).map((g) => `<div class="row" data-editgroup="${esc(g)}" title="See its panels, add some or take some out"><span class="name">${esc(g)}</span><button class="rowx" data-delgroup="${esc(g)}" title="Delete the group. Its panels stay" aria-label="Delete ${esc(g)}">${svg('close')}</button><span class="tags">${inGroup(m, g).length}</span></div>`).join('');
   const groupsList = (m) => `<div>${groupRows(m) || '<div class="note">Panels in a group are filled together.</div>'}</div>` +
     '<div class="acts"><button class="btn" data-act="groupStartNew" title="Panels in a group are filled together">New group</button></div>';
+  // the way back for links put away with their eye, on this panel or another
+  const hiddenLinks = () => { const n = actions.linksHidden(); return n ? `<div class="acts"><button class="btn" data-act="linksShowAll" title="Shows every linked edge on the sheet again">Show all (${n} hidden)</button></div>` : ''; };
   // the links of one panel, by the panel each one meets
   function linksList(m, r, mine) {
     const cols = linkColours(m), name = (id) => (m.regions.find((x) => x.id === id) || { name: id }).name;
     const sides = new Set(mine.filter((l) => hasOtherSide(m, l))); // the ones with another side to match
     return (sides.size ? '<div class="linkhead">Match other side</div>' : '') + `<div>${mine.map((l) => {
       const i = m.links.indexOf(l), to = name(l.a.region === r.id ? l.b.region : l.a.region);
-      return `<div class="row${l === app.linkOn ? ' sel' : ''}" data-link="${i}" title="Show it on the sheet, ready to adjust"><span class="sdot" style="--c:${cols[i]}"></span><span class="name">${esc(to)}</span>${sides.has(l) ? `<label class="switch" title="Off: adjust each side separately, for a panel that isn\'t drawn evenly. Turning it on copies this side to the other"><input type="checkbox" data-linkmatch="${i}" aria-label="Match the other side: link to ${esc(to)}"${l.apart ? '' : ' checked'}></label>` : ''}<button class="rowx" data-droplink="${i}" title="Remove this link${l.apart ? '' : ', and its twin on the other side'}" aria-label="Remove the link to ${esc(to)}">${svg('close')}</button></div>`;
+      return `<div class="row${l === app.linkOn ? ' sel' : ''}" data-link="${i}" title="Show it on the sheet, ready to adjust"><span class="sdot" style="--c:${cols[i]}"></span><span class="name">${esc(to)}</span>${sides.has(l) ? `<label class="switch" title="Off: adjust each side separately, for a panel that isn\'t drawn evenly. Turning it on copies this side to the other"><input type="checkbox" data-linkmatch="${i}" aria-label="Match the other side: link to ${esc(to)}"${l.apart ? '' : ' checked'}></label>` : ''}<button class="eye${actions.linkHidden(l) ? ' off' : ''}" data-linkeye="${i}" title="Show or hide its colours on the sheet, for now" aria-label="Show or hide the link to ${esc(to)}">${svg('eye')}</button><button class="rowx" data-droplink="${i}" title="Remove this link${l.apart ? '' : ', and its twin on the other side'}" aria-label="Remove the link to ${esc(to)}">${svg('close')}</button></div>`;
     }).join('') || '<div class="note">Linked edges carry paint from one panel to the next.</div>'}</div>` +
-      `<div class="acts"><button class="btn" data-act="linkStart" title="Click an edge, then the edge it meets">${mine.length ? 'Link another edge' : 'Link an edge'}</button></div>`;
+      `<div class="acts"><button class="btn" data-act="linkStart" title="Click an edge, then the edge it meets">${mine.length ? 'Link another edge' : 'Link an edge'}</button></div>` + hiddenLinks();
   }
   // Place a part: which of its three steps this is
   function layHtml(m, r) {
@@ -1076,7 +1078,7 @@ export function initUI(app, actions, version) {
       ['Centrelines', 'centres', 'carCentres', '3']].map(([name, k, car, key]) =>
       `<span class="name">${name}</span><label class="switch" title="Show on the sheet"><input id="m-${k}" type="checkbox" aria-label="${name} on the sheet"${app.mapShow[k] ? ' checked' : ''}></label>` +
       `<label class="switch" title="Show on the car in iRacing (${key}). Turns Live on"><input id="m-${car}" type="checkbox" aria-label="${name} in the sim"${actions.carOn(car) ? ' checked' : ''}></label>`).join('') + '</div>' +
-    `<div id="m-carnote" class="note"${carNote() ? '' : ' hidden'}>${carNote()}</div>`;
+    `<div id="m-carnote" class="note"${carNote() ? '' : ' hidden'}>${carNote()}</div>` + (app.piece ? '' : hiddenLinks()); // with a panel picked it is under its links
   function pieceHtml() {
     const m = app.doc.regionMap, list = pieces(m), pair = openPair();
     if (!list.length) return '<div class="note">Open a blank template to get a map</div>' + libraryHtml();
@@ -2225,6 +2227,7 @@ export function initUI(app, actions, version) {
     if (t.dataset.repcdrop !== undefined) return actions.dropRepeatColour(+t.dataset.repcdrop);
     if (t.dataset.fstopdrop !== undefined) return actions.dropFadeColour(+t.dataset.fstopdrop);
     if (t.dataset.piece) return actions.pickPiece(t.dataset.piece);
+    if (t.dataset.linkeye) return actions.linkEye(+t.dataset.linkeye);
     if (t.dataset.droplink) return actions.linkRemove(+t.dataset.droplink);
     if (t.dataset.link) return e.target.closest('label') ? undefined : actions.linkOpen(+t.dataset.link); // not from its switch
     if (t.dataset.delgroup) return actions.groupDelete(t.dataset.delgroup);

@@ -757,7 +757,21 @@ function workOutOffsets(layer) {
       out.push({ x, y });
     }
   }
-  return { cx, cy, W, H, list: out };
+  return { cx, cy, W, H, list: out, ex, ey };
+}
+// Which way a Repeat's copies go, for the arrow on the sheet: from the layer's
+// middle, a unit vector. Down goes its own way; a grid goes by its rows.
+export function repeatLine(layer) {
+  const { cx, cy, W, H, ex, ey } = repeatOffsets(layer), t = layer.repeat.angle * Math.PI / 180, c = Math.cos(t), s = Math.sin(t);
+  const [u, v] = layer.repeat.way === 'down' ? [-s, c] : [c, s];
+  const x = ex.x * u + ey.x * v, y = ex.y * u + ey.y * v, len = Math.hypot(x, y) || 1;
+  return { from: { x: cx, y: cy }, way: { x: x / len, y: y / len }, W, H };
+}
+// → the Angle, in whole degrees, that sends the copies toward p
+export function repeatAngleTo(layer, p) {
+  const { cx, cy, ex, ey } = repeatOffsets(layer), x = p.x - cx, y = p.y - cy, k = ex.x * ey.y - ex.y * ey.x || 1;
+  const u = (x * ey.y - y * ey.x) / k, v = (ex.x * y - ex.y * x) / k;
+  return Math.round((layer.repeat.way === 'down' ? Math.atan2(-u, v) : Math.atan2(v, u)) * 180 / Math.PI) || 0;
 }
 // Scattered: the layer, then copies dropped at random (by the seed) on its
 // trimmed panels, or anywhere on the sheet, each box at least `space` clear of
@@ -849,7 +863,7 @@ function drawCopies(ctx, layer, cull = null) {
   const looks = new Map();
   const look = (c, s) => { // each look's outline and fill made once, for all the copies that wear it
     const key = c * 8 + s;
-    if (!looks.has(key)) { const v = lookOf(layer, c ? r.colors[c - 1] : null, s ? r.shapes[s - 1] : null, cx, cy, Math.max(W, H)); looks.set(key, [v, regionPaint(ctx, v)]); }
+    if (!looks.has(key)) { const v = lookOf(layer, c ? r.colors[c - 1] : null, s ? r.shapes[s - 1] : null, cx, cy, Math.max(W, H)); looks.set(key, [v, (quickCopies && stampOf(v)) || regionPaint(ctx, v)]); }
     return looks.get(key);
   };
   const seen = cull && copySpots(layer);
@@ -866,16 +880,50 @@ function drawCopies(ctx, layer, cull = null) {
     if (r.shrink) size *= 1 - t;
     const a = r.fadeOut ? 1 - t : 1;
     if (size <= 0.01 || a <= 0.01) return;
+    const [v, pre] = look(c, s);
+    if (pre && pre.stamp && !turn && size === 1) { // on whole pixels, which is a plain copy
+      ctx.globalAlpha = alpha * a;
+      ctx.drawImage(pre.stamp, Math.round(pre.x + o.x), Math.round(pre.y + o.y));
+      return;
+    }
     ctx.save();
     ctx.globalAlpha = alpha * a;
     ctx.translate(cx + o.x, cy + o.y);
     if (turn) ctx.rotate(turn);
     if (size !== 1) ctx.scale(size, size);
     ctx.translate(-cx, -cy);
-    const [v, pre] = look(c, s);
-    drawLayerContent(ctx, v, pre);
+    if (pre && pre.stamp) ctx.drawImage(pre.stamp, pre.x, pre.y);
+    else drawLayerContent(ctx, v, pre);
     ctx.restore();
   });
+  ctx.globalAlpha = alpha;
+}
+// While something is being changed, a repeated picture or text is brought to its
+// size on the sheet once and that is laid down for every copy: shrinking the full
+// picture again for each was most of a redraw. The picture made once an edit
+// settles, the files and the spec map draw each copy from the original.
+let quickCopies = false;
+const quickly = (draw) => { quickCopies = true; try { return draw(); } finally { quickCopies = false; } };
+const stamps = new WeakMap(); // a picture → the last stamp made of it
+// → { stamp, x, y }: the layer as it stands on the sheet, cut to what it paints; null when there is none to make
+function stampOf(layer) {
+  if (isRegionLayer(layer) || !layer.img) return null;
+  const { a, b, c, d, e, f } = layerMatrix(layer), { width: w, height: h } = layer.img, ink = inkBox(layer.img);
+  const xs = [], ys = [];
+  for (const u of [ink.x0, ink.x1]) for (const v of [ink.y0, ink.y1]) { const p = (u - 0.5) * w, q = (v - 0.5) * h; xs.push(a * p + c * q); ys.push(b * p + d * q); }
+  const edge = 2 + Math.ceil(Math.hypot(a, b, c, d) * Math.max(w, h) / 256); // the ink is measured on a small copy: a spot of it either way
+  const ox = Math.floor(e), oy = Math.floor(f), x = Math.floor(Math.min(...xs)) - edge, y = Math.floor(Math.min(...ys)) - edge;
+  const W = Math.ceil(Math.max(...xs)) + edge + 1 - x, H = Math.ceil(Math.max(...ys)) + edge + 1 - y;
+  if (!(W * H <= SIZE * SIZE)) return null; // as big as the sheet: nothing to gain
+  const key = [a, b, c, d, e - ox, f - oy].join();
+  let got = stamps.get(layer.img);
+  if (!got || got.key !== key) {
+    const stamp = Object.assign(document.createElement('canvas'), { width: W, height: H }), g = stamp.getContext('2d', NEAR);
+    g.translate(-x - ox, -y - oy);
+    drawLayerContent(g, layer);
+    stamps.set(layer.img, got = { key, stamp });
+  }
+  return { stamp: got.stamp, x: x + ox, y: y + oy };
 }
 // a shape's fill and outline, or null for anything else
 function regionPaint(ctx, layer) {
@@ -1307,7 +1355,9 @@ export function paintLayers(layers, { linearEdges: lin = false } = {}) {
 // linearEdges: mix the soft edges of shapes and text in linear light (see
 // mixLinearInto). Truer, and a good deal slower, so a caller asks for it —
 // for what goes to the car, and for the screen once an edit has settled.
-export function renderPaint(doc, { linearEdges: lin = false } = {}) {
+// quick: for the screen while something is being changed (see stampOf)
+export function renderPaint(doc, { linearEdges: lin = false, quick = false } = {}) {
+  if (quick && !quickCopies) return quickly(() => renderPaint(doc, { linearEdges: lin }));
   const ctx = paintCanvas.getContext('2d');
   linearEdges = lin;
   try {
@@ -1387,7 +1437,8 @@ const slab = () => {
 // → { movingIds, below, above }, or null (paint the whole stack instead) when
 // a layer that stays sits among the moving ones, or a blend above them needs
 // what is under it
-export function buildDragCache(doc, movingIds) {
+export const buildDragCache = (doc, movingIds) => quickly(() => dragCache(doc, movingIds));
+function dragCache(doc, movingIds) {
   const at = doc.layers.flatMap((l, i) => (movingIds.has(l.id) ? [i] : []));
   if (!at.length) return null;
   const lo = at[0], hi = at[at.length - 1];
@@ -1427,9 +1478,11 @@ export function renderPaintWithDrag(doc, { movingIds, below, above }) {
   ctx.clearRect(0, 0, SIZE, SIZE);
   ctx.drawImage(below, 0, 0);
   carMap = doc.regionMap;
-  paintMoving(ctx, doc.layers.filter(l => movingIds.has(l.id) && !l.onPiece && inPaintMap(l)));
-  ctx.drawImage(above, 0, 0);
-  paintPieces(ctx, doc);
+  quickly(() => {
+    paintMoving(ctx, doc.layers.filter(l => movingIds.has(l.id) && !l.onPiece && inPaintMap(l)));
+    ctx.drawImage(above, 0, 0);
+    paintPieces(ctx, doc);
+  });
   return paintCanvas;
 }
 

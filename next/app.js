@@ -33,7 +33,7 @@ import { findParts, withoutParts } from '../js/parts.js';
 import { traceImage, paintColours, specAreas, solidOutlines } from '../js/trace.js';
 import { finishSpec, finishList, withFinishes, setRule, clearRule, ruleFor, layerColour, layerColours, isArea, asArea, hasOwnFinish, readFinish, writeFinish, presetOf, FINISHES, SPARKLE, CARBON, liverySparkle, oneSparkle } from '../js/finish.js';
 import { initMapCommands } from './mapcommands.js';
-import { initMap, syncGuide, guideLayer, guideParts, pairList, setGuidePink, GUIDE } from './map.js';
+import { initMap, linkId, syncGuide, guideLayer, guideParts, pairList, setGuidePink, GUIDE } from './map.js';
 import { initCarGradient } from './cargrad.js';
 import { startTour } from './tour.js';
 import { cleanPattern, cleanAlong, layBars, nextBar, linesFor, withPanels, patternOutline, patternKind, loadPattern, patternPicture } from '../js/patterns.js';
@@ -88,6 +88,7 @@ export const app = {
   mapShow: { colours: true, links: true, centres: true, carColours: true, carLinks: true, carCentres: true }, // Map mode: what shows on the sheet, and on the car with the guide on
   pairOpen: null,                     // Pair panels: the list's open row, { key, ids (one panel, or the two being checked) }
   looseHover: null,                   // Parts tab: the row under the pointer, as app.sel would name it
+  hidLinks: new Set(),                // Map mode: links whose colours are put away for now, see linkId in map.js; never saved
   linkHover: null,                    // Map mode: the link whose row is under the pointer
   linkOn: null,                       // Link edges: the link clicked in a panel's list, until another tool or a press elsewhere
   pairHover: null,                    // Pair panels: ids of the row under the pointer
@@ -369,7 +370,7 @@ function picture(wantAccurate) {
   const cache = moving.size ? buildDragCache(doc, { has: (id) => moving.has(seamBase(id)) }) : null; // null: they are not next to each other in the stack, or something blends over them
   kept = cache ? { cache, sigs, base } : null;
   seen = { sigs, base };
-  composite = cache ? renderPaintWithDrag(doc, cache) : renderPaint(doc, { linearEdges: false });
+  composite = cache ? renderPaintWithDrag(doc, cache) : renderPaint(doc, { quick: true });
 }
 
 function draw() {
@@ -1094,6 +1095,7 @@ async function useShared(file, map) {
 }
 async function putMap(map, msg) {
   mapTools.cancel(); // whatever was being done was on the map before
+  app.hidLinks.clear();
   app.doc.regionMap = map;
   app.piece = null;
   await actions.mapChanged(msg);
@@ -1115,6 +1117,7 @@ async function setDoc(doc, projectId) {
   if (!projectId) { if (letGo) letGo(); letGo = heldId = null; }
   remember(projectId);
   mapAsk++; if (ui) ui.closeOffer(); // about the livery before
+  app.hidLinks.clear();
   if (tools) tools.cancel();
   if (mapTools) mapTools.cancel();
   app.piece = app.centreFor = null;
@@ -2178,6 +2181,14 @@ const actions = {
     const l = i === null ? null : app.doc.regionMap.links[i];
     if (l !== app.linkHover) { app.linkHover = l; requestDraw(); }
   },
+  linkHidden: (l) => app.hidLinks.has(linkId(app.doc.regionMap, l)),
+  linksHidden: () => (app.hidLinks.size ? (app.doc.regionMap.links || []).filter(actions.linkHidden).length : 0),
+  linkEye(i) {
+    const m = app.doc.regionMap, l = m.links[i], id = linkId(m, l);
+    if (app.hidLinks.delete(id)) { /* shown again */ } else { app.hidLinks.add(id); if (app.linkOn === l) mapTools.cancel(); app.linkHover = null; }
+    requestDraw(); ui.refresh();
+  },
+  linksShowAll() { app.hidLinks.clear(); requestDraw(); ui.refresh(); },
   linkRemove(i) { app.linkHover = null; mapTools.removeLink(app.doc.regionMap.links[i]); },
   linkMatch(i, on) { mapTools.matchSides(app.doc.regionMap.links[i], on); },
   // a click on its row: its handles ready to use, and the sheet moved to it when some of it is out of view
@@ -2185,6 +2196,7 @@ const actions = {
     const m = app.doc.regionMap, l = m.links[i];
     actions.setTool('mlink'); // lets go of the one before
     app.linkOn = l;
+    app.hidLinks.delete(linkId(m, l));
     bringIntoView(['a', 'b'].flatMap(side => linkPoints(m, l, side)));
     requestDraw(); ui.refresh();
   },
