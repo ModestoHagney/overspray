@@ -1564,6 +1564,9 @@ export function serializeDoc(doc) {
     kit: doc.kit || null,
     customFonts: (doc.customFonts || []).map(({ name, data }) => ({ name, data })),
     regionMap: doc.regionMap || null,
+    mapFrom: doc.mapFrom || undefined, // the shared map it uses: { name, sha (its version), sum (to tell if it was changed here) }, see maplib.js
+    mapNo: doc.mapNo || undefined, // the version of the shared map turned down, so it is not offered again
+    mapBefore: doc.mapBefore || undefined, // the map a shared one took the place of, for Swap back: { map (as text, which undo steps share), from (its mapFrom) }
     palette: cleanPalette(doc.palette),
     baseRef: doc.baseRef || null,
     swatches: doc.swatches || [],
@@ -1779,6 +1782,13 @@ export async function deserializeDoc(data) {
   try {
     if (data.regionMap) doc.regionMap = parseRegionMap(data.regionMap);
   } catch { /* a broken map is dropped */ }
+  const str = (v) => typeof v === 'string' && !!v;
+  const from = (f) => (f && str(f.name) && str(f.sha) && str(f.sum) ? { name: f.name, sha: f.sha, sum: f.sum } : null);
+  if (doc.regionMap) {
+    doc.mapFrom = from(data.mapFrom);
+    doc.mapNo = str(data.mapNo) ? data.mapNo : null;
+    if (data.mapBefore && str(data.mapBefore.map)) doc.mapBefore = { map: data.mapBefore.map, from: from(data.mapBefore.from) };
+  }
   doc.palette = cleanPalette(data.palette);
   doc.finishRules = cleanFinishRules(data.finishRules);
   doc.googleFonts = Array.isArray(data.googleFonts) ? data.googleFonts.filter(f => typeof f === 'string' && f).slice(0, 60) : [];

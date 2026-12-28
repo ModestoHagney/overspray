@@ -203,6 +203,8 @@ body.mapperpage.reviewlist #menus { display: flex !important; }
 .toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 8px 14px; border-radius: var(--r); background: var(--saved-bg); color: var(--text); font-weight: 600; box-shadow: 0 6px 20px var(--shade); }
 .toast.bad { background: var(--warning-bg); }
 .toast button { flex: none; margin-left: 4px; padding: 0 4px; color: var(--link); font-weight: 600; }
+.toast.offer { flex-wrap: wrap; }
+.toast.offer > span { flex: 1 1 200px; }
 .toast button:hover { text-decoration: underline; text-decoration-thickness: 1px; }
 .badge { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; flex: none; color: var(--on-fill); background: var(--saved); font: 600 12px/1 var(--ui); }
 .badge.warn { background: var(--warning); }
@@ -291,7 +293,6 @@ body.mapperpage.reviewlist #menus { display: flex !important; }
 .row .rename { height: 26px; padding: 0 5px; border: 1px solid var(--text); border-radius: 5px; background: var(--panel); color: var(--fg); outline: none; cursor: text; }
 .row .count, .row .what { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; font-weight: 400; }
 .row.off .name, .row.off .sw { opacity: .45; }
-.row.still { cursor: default; }
 .body > [inert] { opacity: .55; } /* the list, while a job in Properties is not done */
 .row .tags { display: flex; gap: 5px; color: var(--muted); font-size: 13px; font-weight: 400; flex: none; }
 .row .tags i { font-style: normal; }
@@ -547,7 +548,7 @@ dialog.notes-dlg { width: min(520px, calc(100% - 32px)); }
 .notes ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; line-height: 1.4; }
 dialog.lib .dbody { height: 60vh; } /* the same size whichever tab is open */
 .tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; padding: 3px; border-radius: 9px; background: var(--page); }
-#lib-q { width: 100%; height: var(--h); padding: 0 10px; border: 1px solid var(--outline); border-radius: var(--r); background: var(--panel); color: var(--fg); font: inherit; }
+#lib-q, #pl-q { width: 100%; height: var(--h); padding: 0 10px; border: 1px solid var(--outline); border-radius: var(--r); background: var(--panel); color: var(--fg); font: inherit; }
 #lib-found { flex: 1; min-height: 0; overflow: auto; }
 .note.small { font-size: 12px; }
 .tabs button[data-libtab] { flex: 1; min-height: calc(var(--h) - 4px); padding: 0 12px; border-radius: 6px; font-weight: 600; white-space: nowrap; }
@@ -579,6 +580,7 @@ dialog .dbody .kitcol { display: flex; align-items: center; justify-content: spa
 .tile img, .tile svg { width: 100%; height: 68px; object-fit: contain; border-radius: 6px; background: #8a909a; color: #f4f2ec; padding: 5px; }
 .tile.pat img { height: auto; aspect-ratio: 3 / 2; padding: 0; object-fit: cover; }
 .tile span { font-size: 13px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pl-q { position: sticky; top: 0; z-index: 1; flex: none; } /* it stays in sight as the list scrolls */
 .plist { display: flex; flex-direction: column; gap: 4px; }
 .zthumb { display: block; width: 320px; max-width: 100%; margin: 0 auto 10px; border: 1px solid var(--line); border-radius: 6px; }
 .plist button { display: flex; align-items: center; gap: 10px; padding: 6px; text-align: left; width: 100%; }
