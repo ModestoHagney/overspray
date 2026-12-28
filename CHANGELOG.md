@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.17.0 (28 Dec 2026)
+
+### New
+- Repeat has a blue arrow on the sheet: swing it to set which way the copies go, and pull it out for more copies.
+- Rotating a repeated layer turns each copy where it is, and the line stays put. Hold Alt with the round handle to turn the line too.
+- In place, under Rotate: with several layers selected, each one rotates around its own middle.
+- If your car has a shared map, it loads by itself with a new template. If you already have a map, you're asked first, and Swap back returns to it.
+- Map file, on the Map tab, says where the map came from and whether it's been changed since.
+- Find on car (P), on the Map tab: the panel you picked turns pink and the rest go grey, on the sheet and on the car with Live on.
+- Linked edges are easier to adjust: click one in the list to open it, or click a handle on the sheet and use the arrow keys. Shift+click an edge to move all of it.
+- Match other side: turn it off to adjust a linked edge without changing the other side of the car.
+- Hide a linked edge's colours with its eye button when several sit close together.
+- Long lists, such as your liveries and Browse maps, have a search box.
+- On the Chevrolet SS, Ford Fusion and Toyota Camry, the black tape by the bonnet pins can be cleared on the Parts tab, so your paint shows there.
+
+### Fixed
+- Repeats with lots of copies, and very detailed shapes, no longer lag while you change them.
+- SVG pictures come in at the right size.
+- Centreline points can be adjusted after they're placed, and linked edges follow.
+- Number and sponsor boxes are labelled, and use the same colours on every car.
+- Messages about Live, saving and the backup folder go away once the problem is fixed.
+
 ## v0.16.0 (27 Dec 2026)
 
 ### New
