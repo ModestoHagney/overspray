@@ -8,7 +8,7 @@ import { detectPieces } from './regions.js';
 import { alphaComponents } from './zones.js';
 import { readXcf } from './xcf.js';
 import { blendFrom } from './blend.js';
-import { mendPsd, effectsOn, overlaid, glowPicture, stroked } from './psdfx.js';
+import { mendPsd, effectsOn, overlaid, fillOf, filled, glowPicture, stroked } from './psdfx.js';
 
 let reader = null; // a promise of the PSD reader, once it has been asked for
 function psdReader() {
@@ -270,6 +270,10 @@ const PATTERN_RE = /car[\s_]*patterns?/i; // iRacing's stock designs (a group of
 const SKIP_LAYER_RE = /pit\s*box|pit\s*board|^(wire|mask)$|(sponsor|number)\s*blocks|car[\s_]*mandatory/i;
 // hidden kit extras, as a template import leaves them: alt-series decals
 const KIT_HIDDEN_RE = /decal|logos?\b/i;
+const FILLS = { color: 'Colour', pattern: 'Pattern' };
+// Photoshop's blends that take Fill otherwise than Opacity
+const ODD_FILL = new Set(['color burn', 'linear burn', 'color dodge', 'linear dodge', 'vivid light', 'linear light', 'hard mix', 'difference']);
+const oddFill = (fill, mode) => `Fill of ${Math.round(fill * 100)}% is close, not exact, with ${mode.replace(/\b[a-z]/g, c => c.toUpperCase())}`;
 // what the import leaves out: a layer, or a group with all in it (hidden: it, or a group it is in, is turned off)
 const leftOut = (name, hidden, group) => (group ? SKIP_GROUP_RE : SKIP_LAYER_RE).test(name) || (hidden && KIT_HIDDEN_RE.test(name));
 
@@ -380,9 +384,15 @@ function layersOf(psd, patterns = new Map()) {
     return made;
   };
   // the shadows and the glow of `parts`, each a picture of its own under them. at: where in the list
-  const addUnder = (fx, parts, name, group, opacity, visible, at = layers.length) => {
+  // knock: they are faded, by Fill or Opacity, and a shadow does not show through (unless it is set to), nor a glow
+  const addUnder = (fx, parts, name, group, opacity, visible, knock = false, at = layers.length) => {
     for (const s of [...fx.shadows, fx.glow]) {
       const p = s && glowPicture(parts, s, page);
+      if (p && knock && !s.through) {
+        const g = p.canvas.getContext('2d');
+        g.globalCompositeOperation = 'destination-out';
+        for (const q of parts) g.drawImage(q.canvas, q.x - p.x, q.y - p.y);
+      }
       if (p) add(p.canvas, p.x, p.y, { name: `${name} ${s === fx.glow ? 'glow' : 'shadow'}`, opacity: opacity * s.opacity, blend: s.blend, group, visible, under: true }, at++);
     }
   };
@@ -393,6 +403,22 @@ function layersOf(psd, patterns = new Map()) {
     add(p.canvas, p.x, p.y, { name: `${name} stroke`, opacity, blend: s.blend, group, visible });
     return { canvas: p.canvas, x: p.x, y: p.y, opacity: 1 };
   });
+  // The fill layers, which have no pixels in the file, given them: their colour, gradient or pattern, cut by their path and mask
+  const drawFills = (ls, off = false) => {
+    for (const l of ls || []) {
+      const name = l.name || '', hidden = off || !!l.hidden;
+      if (PATTERN_RE.test(name) || (!SPEC_RE.test(name) && leftOut(name, hidden, !!l.children))) continue;
+      if (l.children) { drawFills(l.children, hidden); continue; }
+      if (l.canvas || !l.vectorFill || l.adjustment || (l.vectorStroke && l.vectorStroke.fillEnabled === false)) continue;
+      const mask = l.mask && !l.mask.disabled && l.mask.canvas ? l.mask : null, o = fillOf(l.vectorFill, patterns);
+      const path = l.vectorMask && !l.vectorMask.disable && !(mask && mask.fromVectorData) ? l.vectorMask : null; // (that mask is the path, already drawn)
+      const made = o && filled(o, path, page, startOf(l));
+      if (!made) continue;
+      Object.assign(l, made, { drawnFill: true });
+      if (mask) l.canvas = masked(l.canvas, l, mask);
+      delete l.mask;
+    }
+  };
   // over: the overlays of the groups it is in, inner first: { overlays, box, from }.
   // → what was brought in that shows, for the glow, shadow or stroke of a group: [{ canvas, x, y, opacity }]
   const walk = (children, group, opacity, off, over = []) => {
@@ -424,6 +450,7 @@ function layersOf(psd, patterns = new Map()) {
           if (mixed === undefined) tell(l, mode === 'other' ? 'its blend mode came in as Normal' : `its ${titled(mode)} blend came in as Normal`);
           else if (!flat && blend && blend !== 'normal') tell(l, `its ${titled(mode)} blend left out, as it has groups in it`);
           else if (!flat && blend && layers.slice(at).some(x => x.visible && (x.blend || (x.group && x.group.blend && x.group.blend !== 'normal')))) tell(l, 'blends inside it now reach the layers below the group');
+          if (fill < 1 && ODD_FILL.has(mode)) tell(l, oddFill(fill, mode));
           if (!flat && mask) tell(l, 'its mask left out, as it has groups in it');
           if (flat && mask) inside = inside.map(p => ({ ...p, canvas: masked(p.canvas, { left: p.x, top: p.y }, mask) }));
         }
@@ -433,28 +460,39 @@ function layersOf(psd, patterns = new Map()) {
         base = { canvas: all, left: 0, top: 0, hidden: !all };
         // In the group with its layers, so they move with them; not when there are groups inside it, nor when its blend, mask or Fill is not for them
         const into = flat && !(looks && (mask || fill < 1 || (blend && blend !== 'normal'))) ? own : null, by = looks && into ? 1 : strong;
-        addUnder(fx, inside, name, into, by, !hidden, at);
+        addUnder(fx, inside, name, into, by, !hidden, by * fill < 1, at);
         if (all && fx.strokes.length) inside.push(...addStrokes(fx.strokes, all, 0, 0, startOf(l), over, name, into, by, !hidden));
         for (const p of inside) parts.push({ ...p, opacity: p.opacity * (l.opacity ?? 1) * fill });
         continue;
       }
       if (l.canvas && !hidden && /pit\s*box/i.test(name)) pits.push(l);
-      if (l.adjustment || (!l.canvas && l.vectorFill)) { // it has no pixels of its own
-        if (!hidden && !leftOut(name, hidden, false)) tell(l, l.adjustment ? `${titled(l.adjustment.type || '')} adjustment left out`.trim() : 'colour fill left out');
+      if (l.adjustment || (!l.canvas && l.vectorFill)) { // it has no pixels of its own (a fill layer that could be drawn has them by now, see drawFills)
+        if (!hidden && !leftOut(name, hidden, false)) tell(l, l.adjustment ? `${titled(l.adjustment.type || '')} adjustment left out`.trim() : `${FILLS[l.vectorFill.type] || 'Gradient'} fill left out`);
         continue;
+      }
+      if (l.drawnFill && !hidden) {
+        if (l.vectorFill.type === 'pattern') tell(l, 'Pattern fill drawn at 100% size'); // the reader does not say what size it has
+        if (l.vectorStroke && l.vectorStroke.strokeEnabled) tell(l, 'its outline left out');
       }
       if (!l.canvas || leftOut(name, hidden, false)) continue;
       let c = l.canvas;
       if (l.mask && !l.mask.disabled && l.mask.canvas) c = masked(c, l, l.mask);
       let left = l.left || 0, top = l.top || 0;
       const fx = effects(l, !hidden), cutTo = l.clipping ? base : null, box = { x: left, y: top, w: c.width, h: c.height };
-      c = overlaid(c, { x: left, y: top }, fx.overlays, box, page, startOf(l));
+      // Fill fades the layer but not its effects: with any, it is faded in its picture; with none, it is the same as Opacity
+      const mode = blendFrom(l.blendMode), spot = { x: left, y: top }, holds = !cutTo && !!children[i + 1]?.clipping, whole = c;
+      const fill = holds ? 1 : l.fillOpacity ?? 1, inPicture = fill < 1 && (fx.overlays.length > 0 || fx.strokes.length > 0 || fx.shadows.length > 0 || !!fx.glow);
+      c = overlaid(c, spot, fx.overlays, box, page, startOf(l), inPicture ? fill : 1);
+      const bare = inPicture ? whole : c;
       if (cutTo && cutTo.over) c = overlaid(c, { x: left, y: top }, cutTo.over.overlays, cutTo.over.box, page, cutTo.over.from);
       if (!cutTo) base = { canvas: c, left, top, hidden, over: fx.overlays.length && !l.blendInteriorElements ? { overlays: fx.overlays, box, from: startOf(l) } : null };
-      const mode = blendFrom(l.blendMode), bare = c, spot = { x: left, y: top };
       // a stroke is part of the layer's picture, but not where it has a blend of its own to keep, or where layers are clipped to this one: they are cut to its shape alone
-      const apart = fx.strokes.length && (fx.strokes.some(s => s.blend) || mode || (!cutTo && children[i + 1]?.clipping));
-      if (fx.strokes.length && !apart) { const p = stroked(c, spot, fx.strokes, page, startOf(l)); c = p.canvas; left = p.x; top = p.y; }
+      const apart = fx.strokes.length && (fx.strokes.some(s => s.blend) || mode || holds);
+      if (fx.strokes.length && !apart) {
+        const p = stroked(inPicture ? bare : c, spot, fx.strokes, page, startOf(l), inPicture);
+        if (inPicture) { const g = p.canvas.getContext('2d'); g.globalCompositeOperation = 'destination-over'; g.drawImage(c, left - p.x, top - p.y); }
+        c = p.canvas; left = p.x; top = p.y;
+      }
       for (const o of over) c = overlaid(c, { x: left, y: top }, o.overlays, o.box, page, o.from);
       const live = cutTo && cutTo.made, shown = !hidden && !(cutTo && cutTo.hidden); // clipped to a hidden layer: hidden with it
       const seen = cutTo && cutTo.canvas ? clipped(c, { left, top }, cutTo) : c, cut = group && group.cut;
@@ -463,9 +501,10 @@ function layersOf(psd, patterns = new Map()) {
       if (!shown) lost.hidden++;
       const blend = mode;
       if (blend === undefined && shown) tell(l, l.blendMode === 'other' ? 'its blend mode came in as Normal' : `${titled(l.blendMode)} came in as Normal`);
-      const strength = l.opacity ?? 1;
-      if (shown && (l.fillOpacity ?? 1) < 1) tell(l, `Fill of ${Math.round(l.fillOpacity * 100)}% came in as 100%`);
-      if (!cutTo) addUnder(fx, [{ canvas: bare, ...spot }], name || 'Layer', group, opacity * strength, shown);
+      const strength = (l.opacity ?? 1) * (inPicture ? 1 : fill);
+      if (shown && holds && (l.fillOpacity ?? 1) < 1) tell(l, `Fill of ${Math.round(l.fillOpacity * 100)}% came in as 100%`); // (it would fade what is clipped to it too)
+      if (shown && fill < 1 && ODD_FILL.has(l.blendMode)) tell(l, oddFill(fill, l.blendMode));
+      if (!cutTo) addUnder(fx, [{ canvas: bare, ...spot }], name || 'Layer', group, opacity * strength, shown, opacity * strength * fill < 1);
       else if (shown) { // these would show only inside what the layer is clipped to
         if (fx.glow) tell(l, 'Outer Glow left out');
         if (fx.shadows.length) tell(l, 'Drop Shadow left out');
@@ -480,6 +519,7 @@ function layersOf(psd, patterns = new Map()) {
     if (later) later();
     return parts;
   };
+  drawFills(psd.children);
   walk(psd.children, null, 1, false);
   let spec = null;
   if (specs.length) {
