@@ -5,6 +5,7 @@ import { SHAPES, BAND_ENDS, placed, flatten, contains } from './shapes.js';
 import { cleanBlend, keepsFinish } from './blend.js';
 import { weaveIn, weaveOver, carbonSpec, carbonTone } from './carbon.js';
 import { holoTile } from './holo.js';
+import { lineReach, SHARPEST, OUTLINE_MAX } from './outline.js';
 import { cleanPattern, cleanAlong, fadesAlong, loadPattern, drawPattern, patternKind } from './patterns.js';
 
 export const SIZE = 2048; // iRacing paints are 2048 px square
@@ -962,7 +963,7 @@ function copyReach(layer, W, H) {
   const cs = isRegionLayer(layer) ? null : layerCorners(layer), own = cs ? Math.hypot(cs[0].x - cs[2].x, cs[0].y - cs[2].y) : Math.hypot(layer.rw, layer.rh);
   // ponytail: another outline is set in a square of the item's longer side; 1.5 of it leaves room for bend handles past its corners
   const other = r.shapes && r.shapes.length ? Math.max(W, H) * 1.5 : 0;
-  return Math.max(own, Math.hypot(W, H), other) / 2 * (1 + 0.75 * (r.rSize || 0) / 100) + 3;
+  return (Math.max(own, Math.hypot(W, H), other) / 2 + lineReach(layer.line)) * (1 + 0.75 * (r.rSize || 0) / 100) + 3;
 }
 // → { spots, reach }: each copy's middle on the sheet (carried across a seam,
 // where it lands), in the order of repeatOffsets' list, and how far it reaches
@@ -1036,6 +1037,11 @@ function drawLayerContent(ctx, layer, pre = null) {
       const { style, path } = pre || regionPaint(ctx, layer);
       ctx.fillStyle = style;
       ctx.fill(path);
+      if (layer.line) { // the line round a shape (outline.js): twice as wide as asked, as the shape covers its inner half
+        ctx.strokeStyle = style; ctx.lineWidth = layer.line.w * 2;
+        ctx.lineJoin = layer.line.sharp ? 'miter' : 'round'; ctx.miterLimit = SHARPEST;
+        ctx.stroke(path);
+      }
     }
     ctx.restore();
     return;
@@ -1079,6 +1085,21 @@ function drawHolo(ctx, layer) {
   c.fillStyle = holoFill(c, layer.matParams);
   c.fillRect(x, y, w, h);
   drawLayer(ctx, { type: 'image', img: holoSheet, x: x + w / 2, y: y + h / 2, scale: 1, rotation: 0, opacity: layer.opacity ?? 1, blend: layer.blend, fx: shade, clip: shade && shade.shadow > 0 ? layer.clip : null });
+}
+
+// The line round a see-through shape: the shape itself is cut out of it first
+let lineSheet = null;
+function drawLine(ctx, layer, forSpec) {
+  const { x, y, w, h } = paintBox(layer), { repeat: r } = layer;
+  if (w <= 0 || h <= 0) return;
+  lineSheet ??= document.createElement('canvas');
+  lineSheet.width = w; lineSheet.height = h; // (which clears it)
+  const c = lineSheet.getContext('2d', NEAR);
+  c.translate(-x, -y);
+  drawLayer(c, { ...layer, material: null, opacity: 1, blend: null, line: { ...layer.line, cut: false, cutSpec: false } }, true);
+  drawLayer(c, { ...layer, material: null, opacity: 1, blend: 'destination-out', line: null, // (its trim left off, or half the shape's edge would stay along it)
+    clip: r && r.way === 'scatter' ? layer.clip : null, carry: layer.carry && { ...layer.carry, clip: [], strip: null }, repeat: r && { ...r, fadeOut: false } });
+  drawLayer(ctx, { type: 'image', img: lineSheet, x: x + w / 2, y: y + h / 2, scale: 1, rotation: 0, opacity: layer.opacity ?? 1, blend: layer.blend }, forSpec);
 }
 
 // A layer with its shadow as it lies on the sheet, for its carried pieces to be
@@ -1130,6 +1151,7 @@ export function drawLayer(ctx, layer, forSpec = false) {
   if (layer.clipOn && layer.clipSet) return drawCut(ctx, [layer], forSpec);
   if (!forSpec && layer.copyFinishes && layer.copyFinishes.some(isHolo)) return byCopyFinish(layer).forEach(l => drawLayer(ctx, { ...l, copyFinishes: null }));
   if (!forSpec && isHolo(layer)) return drawHolo(ctx, layer);
+  if (layer.line && (layer.line.cut || (forSpec && layer.line.cutSpec))) return drawLine(ctx, layer, forSpec);
   // a shadow is for text and pictures, and for the paint only: it is not part of the design's own outline
   const { fx } = layer;
   const doShadow = !forSpec && fx && fx.shadow > 0 && layer.img && (layer.type === 'image' || layer.type === 'text');
@@ -1320,9 +1342,9 @@ export function paintBox(layer) {
   if (!(fx && fx.shadow > 0) && !layer.repeat) { // a shadow, or copies, fall outside the layer's own box
     try {
       const cs = layerCorners(layer).map(q => (k ? { x: k.a * q.x + k.c * q.y + k.e, y: k.b * q.x + k.d * q.y + k.f } : q));
-      const xs = cs.map(q => q.x), ys = cs.map(q => q.y);
-      x0 = Math.max(0, Math.floor(Math.min(...xs)) - 3); y0 = Math.max(0, Math.floor(Math.min(...ys)) - 3);
-      x1 = Math.min(SIZE, Math.ceil(Math.max(...xs)) + 3); y1 = Math.min(SIZE, Math.ceil(Math.max(...ys)) + 3);
+      const xs = cs.map(q => q.x), ys = cs.map(q => q.y), pad = 3 + Math.ceil(lineReach(layer.line) * (k ? Math.hypot(k.a, k.b, k.c, k.d) : 1));
+      x0 = Math.max(0, Math.floor(Math.min(...xs)) - pad); y0 = Math.max(0, Math.floor(Math.min(...ys)) - pad);
+      x1 = Math.min(SIZE, Math.ceil(Math.max(...xs)) + pad); y1 = Math.min(SIZE, Math.ceil(Math.max(...ys)) + pad);
     } catch { /* no box to be had: the whole sheet */ }
   } else if (!(fx && fx.shadow > 0)) {
     // copies: round each copy's middle (where it is carried to, across a
@@ -1913,7 +1935,7 @@ export function serializeDoc(doc) {
       src: l.src, // a picture's pixels, or text's as last drawn
       // text
       text: l.text, font: l.font, fontSize: l.fontSize, italic: l.italic, letterSpacing: l.letterSpacing,
-      textColor: l.textColor, outlineColor: l.outlineColor, outlineWidth: l.outlineWidth,
+      textColor: l.textColor, outlineColor: l.outlineColor, outlineWidth: l.outlineWidth, outlineCorner: l.outlineCorner === 'sharp' ? 'sharp' : undefined, // (a shape's too, see outline.js)
       fontWeight: l.fontWeight || undefined, lineSpacing: l.lineSpacing || undefined, align: l.align || undefined,
       curve: l.curve || 0,
       // where it sits: a picture or text's middle, size, turn and flips; a shape's box
@@ -2143,6 +2165,7 @@ export async function deserializeDoc(data) {
           pattern: cleanPattern(l.pattern), along: l.pattern ? cleanAlong(l.along) : undefined,
           car: cleanCar(l.car),
           rx: l.rx ?? 0, ry: l.ry ?? 0, rw: l.rw ?? SIZE, rh: l.rh ?? SIZE,
+          outlineWidth: Math.max(0, Math.min(OUTLINE_MAX, +l.outlineWidth || 0)), outlineColor: hexc(l.outlineColor, '#000000'), outlineCorner: l.outlineCorner === 'sharp' ? 'sharp' : 'round',
           flipH: !!l.flipH, flipV: !!l.flipV, // a ready-made shape separated from its mirror is flipped: it stays so
         });
         const { pattern } = doc.layers[doc.layers.length - 1];
