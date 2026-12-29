@@ -140,7 +140,7 @@ export function effectsOn(fx, patterns, blendOf, light = null) {
     const c = rgbOf(e.color), blend = blendOf(e.blendMode), size = e.size ? e.size.value : 0, far = e.distance ? e.distance.value : 0;
     const t = (e.useGlobalLight && light !== null ? light : e.angle || 0) * Math.PI / 180; // where the light comes from
     if (!c || blend === undefined) { out.left.push(NAMES.dropShadow); continue; }
-    out.shadows.push({ rgb: c, opacity: e.opacity ?? 1, size, spread: (e.choke ? e.choke.value : 0) / 100, range: 1, dx: Math.round(-Math.cos(t) * far) + 0, dy: Math.round(Math.sin(t) * far) + 0, blend });
+    out.shadows.push({ rgb: c, opacity: e.opacity ?? 1, size, spread: (e.choke ? e.choke.value : 0) / 100, range: 1, dx: Math.round(-Math.cos(t) * far) + 0, dy: Math.round(Math.sin(t) * far) + 0, blend, ...(e.layerConceals === false ? { through: true } : {}) }); // through: it shows through a faded layer
     near('dropShadow', e);
   }
   for (const e of on('stroke').reverse()) {
@@ -150,6 +150,26 @@ export function effectsOn(fx, patterns, blendOf, light = null) {
     out.strokes.push({ ...made, size, position: e.position || 'outside', opacity: e.opacity ?? 1, blend });
   }
   return out;
+}
+// what a Solid Colour, Gradient or Pattern fill layer is filled with, as an overlay is, or null: it cannot be drawn
+export function fillOf(v, patterns) {
+  const e = { ...v, enabled: true, blendMode: 'normal' };
+  const fx = v.type === 'color' ? { solidFill: [e] } : v.type === 'pattern' ? { patternOverlay: [{ ...e, pattern: { id: v.id }, align: v.linked }] } : { gradientOverlay: [{ ...e, gradient: v, type: v.style }] };
+  return effectsOn(fx, patterns, () => null).overlays[0] || null;
+}
+// A drawn path (a vector mask) as the steps that draw it, first to last: { op, paths }, each path
+// [[x, y] where it starts, then [out, in, to] for each curve]. Neighbours that are simply added are
+// one step: a hole is told by which way round it goes. all: it starts from the whole page.
+export function pathSteps({ paths = [], fillStartsWithAllPixels = false }) {
+  const steps = [];
+  for (const { operation = 'combine', knots } of paths) {
+    if (knots.length < 2) continue;
+    const at = (k, i) => k.points.slice(i, i + 2), path = [at(knots[0], 2)];
+    knots.forEach((k, i) => { const to = knots[(i + 1) % knots.length]; path.push([at(k, 4), at(to, 0), at(to, 2)]); });
+    const last = steps[steps.length - 1];
+    if (last && operation === 'combine' && last.op === 'combine') last.paths.push(path); else steps.push({ op: operation, paths: [path] });
+  }
+  return { steps, all: fillStartsWithAllPixels || (!!steps.length && steps[0].op === 'subtract') };
 }
 const SHAPES = new Set(['linear', 'radial', 'reflected', 'angle']);
 const css = (c, a = 1) => `rgba(${c.map(v => Math.round(v)).join(',')},${a})`;
@@ -272,10 +292,12 @@ function smear(a, len, rows, step, next, wide) {
 // ---------- drawn ----------
 const blank = (w, h) => Object.assign(document.createElement('canvas'), { width: Math.max(1, w), height: Math.max(1, h) });
 // A picture with overlays laid over it, inside its own outline. at: where its top left
-// is in the file; box: what gradients are lined up with; from: where patterns start; page: the file's size
-export function overlaid(c, at, overlays, box, page, from = { x: 0, y: 0 }) {
-  if (!overlays.length) return c;
+// is in the file; box: what gradients are lined up with; from: where patterns start; page: the file's size;
+// fill: how strong the picture itself is, which leaves the overlays as they are
+export function overlaid(c, at, overlays, box, page, from = { x: 0, y: 0 }, fill = 1) {
+  if (!overlays.length && fill === 1) return c;
   const out = blank(c.width, c.height), g = out.getContext('2d');
+  g.globalAlpha = fill;
   g.drawImage(c, 0, 0);
   for (const o of overlays) {
     const over = blank(c.width, c.height), q = over.getContext('2d');
@@ -283,6 +305,14 @@ export function overlaid(c, at, overlays, box, page, from = { x: 0, y: 0 }) {
     q.fillStyle = styleOf(q, { from, ...o }, o.align === false ? { x: 0, y: 0, ...page } : box);
     q.fillRect(at.x, at.y, c.width, c.height);
     g.globalAlpha = o.opacity;
+    if (fill < 1) { // cut to the picture's outline first: the faded picture is no outline to paint inside
+      q.setTransform(1, 0, 0, 1, 0, 0);
+      q.globalCompositeOperation = 'destination-in';
+      q.drawImage(c, 0, 0);
+      g.globalCompositeOperation = o.blend || 'source-over';
+      g.drawImage(over, 0, 0);
+      continue;
+    }
     g.globalCompositeOperation = o.blend || 'source-atop';
     g.drawImage(over, 0, 0);
     if (!o.blend) continue;
@@ -308,6 +338,30 @@ function styleOf(g, o, box) {
   else if (o.type === 'angle') for (const r of [...o.ramp].reverse()) add(1 - r.at, r); // Photoshop goes round the other way
   else for (const r of o.ramp) add(r.at, r);
   return s;
+}
+// A fill layer's picture. shape: its vector mask, or null; page: the file's size; from: where patterns
+// start → { canvas, left, top }, or null: nothing of it is on the page
+export function filled(o, shape, page, from) {
+  const { steps, all } = shape ? pathSteps(shape) : { steps: [], all: true }, whole = !shape || all || shape.invert;
+  const pts = steps.flatMap(s => s.paths.flat().flatMap(q => (Array.isArray(q[0]) ? q : [q])));
+  if (!whole && !pts.length) return null;
+  const ext = (k, max) => (whole ? [0, max] : [Math.max(0, Math.floor(Math.min(...pts.map(q => q[k])))), Math.min(max, Math.ceil(Math.max(...pts.map(q => q[k]))))]);
+  const [x0, x1] = ext(0, page.w), [y0, y1] = ext(1, page.h), w = x1 - x0, h = y1 - y0;
+  if (w <= 0 || h <= 0) return null;
+  const out = blank(w, h), g = out.getContext('2d');
+  g.translate(-x0, -y0);
+  if (all) g.fillRect(x0, y0, w, h);
+  for (const { op, paths } of steps) {
+    g.globalCompositeOperation = { subtract: 'destination-out', intersect: 'destination-in', exclude: 'xor' }[op] || 'source-over';
+    g.beginPath();
+    for (const [start, ...curves] of paths) { g.moveTo(...start); for (const [a, b, to] of curves) g.bezierCurveTo(...a, ...b, ...to); g.closePath(); }
+    g.fill();
+  }
+  if (shape && shape.invert) { g.globalCompositeOperation = 'xor'; g.fillRect(x0, y0, w, h); }
+  g.globalCompositeOperation = 'source-in';
+  g.fillStyle = styleOf(g, { from, ...o }, o.align === false ? { x: 0, y: 0, ...page } : { x: x0, y: y0, w, h });
+  g.fillRect(x0, y0, w, h);
+  return { canvas: out, left: x0, top: y0 };
 }
 // The glow or the shadow (one with dx, dy) of some pictures together (each { canvas, x, y,
 // opacity } in the file) as one picture to go under them: → { canvas, x, y }, or null when

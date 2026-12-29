@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mendPsd, effectsOn, rampOf, runOf, glowOf, strokeOf, rgbOf } from '../js/psdfx.js';
+import { mendPsd, effectsOn, fillOf, pathSteps, rampOf, runOf, glowOf, strokeOf, rgbOf } from '../js/psdfx.js';
 import { blendFrom } from '../js/blend.js';
 
 createRequire(import.meta.url)('../js/vendor/ag-psd.min.js'); // it leaves itself on globalThis
@@ -138,4 +138,31 @@ test('a stroke is as wide as it says, on the side it says', () => {
     near(across(s.out) - (s.out ? s.out[30 * w + 20] : 0), out, 0.01); near(across(s.into) - (s.into ? s.into.slice(30 * w, 30 * w + 20).reduce((t, v) => t + v, 0) : 0), into, 0.01);
     if (s.out) assert.equal(s.out[30 * w + 30], 0, 'none in the middle');
   }
+});
+
+test('a fill layer\'s colour, gradient or pattern, out of a real file', () => {
+  const write = (vectorFill, more = {}) => read(agPsd.writePsd({ width: 100, height: 50, children: [{ name: 'f', vectorFill, ...more }] }));
+  const plain = write({ type: 'color', color: { r: 10, g: 20, b: 30 } });
+  assert.ok(!plain.imageData && plain.vectorFill, 'it has no pixels of its own');
+  assert.equal(fillOf(plain.vectorFill, new Map()).css, 'rgba(10,20,30,1)');
+  const g = fillOf(write({ ...gradient, style: 'radial', angle: 30, scale: 0.5, reverse: false, align: true }).vectorFill, new Map());
+  assert.deepEqual([g.kind, g.type, g.scale, g.align], ['gradient', 'radial', 0.5, true]);
+  assert.equal(fillOf({ ...gradient, style: 'diamond' }, new Map()), null);
+  const tile = { w: 1, h: 1, rgba: [] };
+  assert.equal(fillOf({ type: 'pattern', id: 'x', linked: true }, new Map([['x', tile]])).tile, tile);
+  assert.equal(fillOf({ type: 'pattern', id: 'gone' }, new Map()), null);
+});
+
+test('a drawn path: added pieces are one step, so a hole stays a hole, and others are done in turn', () => {
+  const box = (operation, x) => ({ open: false, operation, knots: [[x, 0], [x + 10, 0], [x + 10, 10]].map(([a, b]) => ({ linked: true, points: [a - 1, b, a, b, a + 1, b] })) });
+  const { steps, all } = pathSteps({ paths: [box('combine', 0), box('combine', 20), box('subtract', 5), { operation: 'combine', knots: [] }] });
+  assert.deepEqual([steps.map(s => [s.op, s.paths.length]), all], [[['combine', 2], ['subtract', 1]], false]);
+  assert.deepEqual(steps[0].paths[0].slice(0, 2), [[0, 0], [[1, 0], [9, 0], [10, 0]]], 'out of one point, in to the next');
+  assert.deepEqual(steps[0].paths[0].at(-1).at(-1), [0, 0], 'and back to the first');
+  assert.equal(pathSteps({ paths: [box('subtract', 0)] }).all, true, 'taken away first: from the whole page');
+});
+
+test('a shadow set to show through its layer says so', () => {
+  const shadow = (o) => effectsOn({ dropShadow: [{ enabled: true, blendMode: 'normal', color: black, ...o }] }, new Map(), blendFrom).shadows[0].through;
+  assert.deepEqual([shadow({}), shadow({ layerConceals: true }), shadow({ layerConceals: false })], [undefined, undefined, true]);
 });
