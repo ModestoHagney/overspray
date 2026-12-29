@@ -32,7 +32,7 @@ import { loadFlags, findFlags, flagPicture } from './flags.js';
 import { findParts, withoutParts } from '../js/parts.js';
 import { traceImage, paintColours, specAreas, solidOutlines } from '../js/trace.js';
 import { keepsFinish } from '../js/blend.js';
-import { finishSpec, finishList, withFinishes, setRule, clearRule, ruleFor, layerColour, layerColours, isArea, asArea, hasOwnFinish, readFinish, writeFinish, presetOf, FINISHES, SPARKLE, CARBON, liverySparkle, oneSparkle } from '../js/finish.js';
+import { finishSpec, finishList, withFinishes, setRule, clearRule, ruleFor, layerColour, layerColours, isArea, asArea, hasOwnFinish, readFinish, writeFinish, presetOf, FINISHES, SPARKLE, CARBON, HOLO, liverySparkle, oneSparkle } from '../js/finish.js';
 import { initMapCommands } from './mapcommands.js';
 import { initMap, linkId, syncGuide, guideLayer, guideParts, pairList, setGuidePink, GUIDE } from './map.js';
 import { initCarGradient } from './cargrad.js';
@@ -885,7 +885,7 @@ let inPaint = '';
 const finishesInPaint = (d) => JSON.stringify([[d.baseMaterial, d.baseMatParams], ...d.layers.map(l => [l.material, l.matParams, l.id]), ...(d.finishRules || []).map(r => [r.material, r.params, r.color])].map(([m, own, of]) => {
   const { met, rough, clear, ...p } = resolveParams(m, own);
   if (m === 'carbon') delete p.contrast; // that one is only in the spec map
-  return p.show > 0 || p.bright > 0 ? [m, p, of] : 0;
+  return p.show > 0 || p.bright > 0 || m === 'holo' ? [m, p, of] : 0;
 }).filter(Boolean));
 const liveWantPaint = () => {
   const was = inPaint;
@@ -1863,7 +1863,7 @@ const actions = {
     const now = actions.finishNow();
     if (!now || !MATERIALS[key]) return;
     const m = MATERIALS[key], cur = readFinish(now.material, now.params);
-    if (!actions.applyFinish(writeFinish({ met: m.met, rough: m.rough, clear: m.clear, sparkle: cur.sparkle, carbon: cur.carbon }, key))) return;
+    if (!actions.applyFinish(writeFinish({ ...cur, met: m.met, rough: m.rough, clear: m.clear }, key))) return;
     app.finishKind = key;
     change({ now: true });
   },
@@ -1872,7 +1872,7 @@ const actions = {
     const l = actions.finishLayer(), f = l && readFinish(l.material, l.matParams);
     if (!l) return;
     if (!isArea(l)) Object.assign(l, { finishOwn: false, material: 'gloss', matParams: null }); // a part whose paint has its own: it follows its colour again
-    else if (app.mode === 'parts' && !f.carbon && !f.sparkle) textPart(app.doc, swatchAt(app.sel), null); // nothing left to add
+    else if (app.mode === 'parts' && !f.carbon && !f.sparkle && !f.holo) textPart(app.doc, swatchAt(app.sel), null); // nothing left to add
     else l.under = true;
     change({ now: true });
   },
@@ -1881,11 +1881,22 @@ const actions = {
     const now = actions.finishNow();
     if (!now) return;
     const f = readFinish(now.material, now.params);
-    if (part === 'on') { f.carbon = value ? { ...CARBON } : null; f.sparkle = null; } // one or the other
+    if (part === 'on') { f.carbon = value ? { ...CARBON } : null; f.sparkle = f.holo = null; } // one or the other
     else if (f.carbon) f.carbon[part] = value;
     else return;
     if (!actions.applyFinish(writeFinish(f, presetOf(f) || now.material), true)) return;
     change(part === 'on' || part === 'weave' || part === 'across' ? { now: true } : { panels: false });
+  },
+  // Holographic's switch and settings, of this finish alone. part: on | style | level
+  setHolo(part, value) {
+    const now = actions.finishNow();
+    if (!now) return;
+    const f = readFinish(now.material, now.params);
+    if (part === 'on') { f.holo = value ? { ...HOLO } : null; f.sparkle = f.carbon = null; }
+    else if (f.holo) f.holo[part] = value;
+    else return;
+    if (!actions.applyFinish(writeFinish(f, presetOf(f) || now.material), true)) return;
+    change(part === 'level' ? { panels: false } : { now: true });
   },
   // a slider or the Sparkle switch. part: met | rough | clear | sparkle | amount | size | strength
   tweakFinish(part, value) {
@@ -1893,7 +1904,7 @@ const actions = {
     if (!now) return;
     const f = readFinish(now.material, now.params);
     const all = part === 'amount' || part === 'size' || part === 'strength' || part === 'bright';
-    if (part === 'sparkle') { f.sparkle = value ? { ...(liverySparkle(app.doc) || SPARKLE) } : null; f.carbon = null; } // switched on: the livery's sparkle
+    if (part === 'sparkle') { f.sparkle = value ? { ...(liverySparkle(app.doc) || SPARKLE) } : null; f.carbon = f.holo = null; } // switched on: the livery's sparkle
     else if (all) { if (!f.sparkle) return; f.sparkle[part] = value; }
     else f[part] = value;
     // it keeps the name of the finish it started from while its numbers are moved
@@ -1913,8 +1924,8 @@ const actions = {
   resetFinish() {
     const now = actions.finishNow();
     if (!now) return;
-    const key = FINISHES.includes(now.material) ? now.material : 'gloss', m = MATERIALS[key], { sparkle, carbon } = readFinish(now.material, now.params);
-    if (actions.applyFinish(writeFinish({ met: m.met, rough: m.rough, clear: m.clear, sparkle, carbon }, key))) change({ now: true });
+    const key = FINISHES.includes(now.material) ? now.material : 'gloss', m = MATERIALS[key];
+    if (actions.applyFinish(writeFinish({ ...readFinish(now.material, now.params), met: m.met, rough: m.rough, clear: m.clear }, key))) change({ now: true });
   },
   // "all of this colour" or "just this layer", for a target that came from a shape or text
   finishScope(scope) {
@@ -2158,14 +2169,14 @@ const actions = {
     pruneGroups();
     change({ now: true });
   },
-  // a part's Carbon and Sparkle: over whatever paint and finish it has. kind: carbon | sparkle
+  // a part's Carbon, Sparkle and Holographic: over whatever paint and finish it has. kind: carbon | sparkle | holo
   partTexture(kind, on) {
     const p = swatchAt(app.sel);
     if (!p || !p.ids) return;
     const l = p.texture, has = l && l.under !== true; // a finish of its own, which stays
-    if (!on && has) Object.assign(l, (({ material, params }) => ({ material, matParams: params }))(writeFinish({ ...readFinish(l.material, l.matParams), sparkle: null, carbon: null })), { finishOwn: true });
+    if (!on && has) Object.assign(l, (({ material, params }) => ({ material, matParams: params }))(writeFinish({ ...readFinish(l.material, l.matParams), sparkle: null, carbon: null, holo: null })), { finishOwn: true });
     else {
-      const w = on && writeFinish({ ...(l && l.under === 'own' ? readFinish(l.material, l.matParams) : readFinish('gloss')), sparkle: kind === 'sparkle' ? liverySparkle(app.doc) || SPARKLE : null, carbon: kind === 'carbon' ? { ...CARBON, show: 40 } : null });
+      const w = on && writeFinish({ ...(l && l.under === 'own' ? readFinish(l.material, l.matParams) : readFinish('gloss')), sparkle: kind === 'sparkle' ? liverySparkle(app.doc) || SPARKLE : null, carbon: kind === 'carbon' ? { ...CARBON, show: 40 } : null, holo: kind === 'holo' ? { ...HOLO } : null });
       textPart(app.doc, p, w ? { material: w.material, matParams: w.params } : null);
     }
     change({ now: true });

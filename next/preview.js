@@ -16,6 +16,7 @@
 
 import { SIZE, MATERIALS, paintSparkle, sparkleLights, resolveParams } from '../js/engine.js';
 import { weaveIn, carbonTone } from '../js/carbon.js';
+import { holoTile } from '../js/holo.js';
 import { hexToRgb } from './picker.js';
 
 const EW = 256, EH = 128, LV = 8;
@@ -118,6 +119,7 @@ export function renderTile(canvas, material, params, colour) {
   // Sparkle with Brightness: each fleck lightens the paint under it by this much (0 to 1), per pixel
   // (carbon with Show in paint: lightened or darkened, by its weave)
   const weave = MATERIALS[key].tex === 'carbon' && p.show > 0 ? weaveIn(p, 0, 0, W, Ht) : null;
+  const foil = key === 'holo' ? holoTile(p) : null; // its own colours, whatever the paint is
   let lit = null;
   if (!weave && MATERIALS[key].tex && p.bright > 0) lit = sparkleLights(MATERIALS[key].tex, p); // by the pixel on the sheet: the canvas is its top left corner
   const out = ctx.createImageData(W, Ht), d = out.data;
@@ -128,7 +130,8 @@ export function renderTile(canvas, material, params, colour) {
       if (edge < -0.5) continue; // outside the ball: left see-through
       const nz = Math.sqrt(Math.max(0, 1 - rr)), n = [nx, ny, nz];
       const metallic = spec[i] / 255, roughness = spec[i + 1] / 255, coat = 1 - spec[i + 2] / 255;
-      const base = cols[x], lift = lit ? lit[y * SIZE + x] / 255 * p.bright / 100 : weave ? carbonTone(weave.v[y * W + x], weave.e[y * W + x], p.show / 100) : 0;
+      const hq = foil ? (y % foil.N * foil.N + x % foil.N) * 4 : 0;
+      const base = foil ? [foil.rgba[hq] / 255, foil.rgba[hq + 1] / 255, foil.rgba[hq + 2] / 255] : cols[x], lift = lit ? lit[y * SIZE + x] / 255 * p.bright / 100 : weave ? carbonTone(weave.v[y * W + x], weave.e[y * W + x], p.show / 100) : 0;
       const alb = lift ? base.map(a => (lift > 0 ? a + (1 - a) * lift : a * (1 + lift))) : base;
       // the light falling on it, and what it mirrors: straight back towards the viewer from the ball's middle
       const irr = envAt(n, 1), env = envAt([2 * nz * nx, 2 * nz * ny, 2 * nz * nz - 1], roughness);
