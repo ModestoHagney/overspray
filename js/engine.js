@@ -4,6 +4,7 @@ import { parseRegionMap } from './regions.js';
 import { SHAPES, BAND_ENDS, placed, flatten, contains } from './shapes.js';
 import { cleanBlend, keepsFinish } from './blend.js';
 import { weaveIn, weaveOver, carbonSpec, carbonTone } from './carbon.js';
+import { holoTile } from './holo.js';
 import { cleanPattern, cleanAlong, fadesAlong, loadPattern, drawPattern, patternKind } from './patterns.js';
 
 export const SIZE = 2048; // iRacing paints are 2048 px square
@@ -29,8 +30,10 @@ export const MATERIALS = {
   glitter:  { label: 'Glitter',  met: 170, rough: 60,  clear: 0, tex: 'glitter', density: 30, scale: 4, contrast: 100 },
   // a weave over the finish (see carbon.js): weave 0 twill, 1 forged; scale how wide a strand is; show how much of it is in the paint too; across 1: twill runs on from panel to panel
   carbon:   { label: 'Carbon',   met: 0,   rough: 0,   clear: 0, tex: 'carbon', weave: 0, scale: 2, contrast: 45, show: 0, across: 0 },
+  // its own colours and shine in place of the layer's (see holo.js); the three numbers wait for it to be turned off
+  holo:     { label: 'Holographic', met: 0, rough: 0, clear: 0, tex: 'holo', style: 1, level: 7 },
 };
-const SPARKLE_KNOBS = ['density', 'scale', 'contrast', 'weave', 'show', 'across'];
+const SPARKLE_KNOBS = ['density', 'scale', 'contrast', 'weave', 'show', 'across', 'style', 'level'];
 
 // a finish's numbers, as a new object a layer can change
 export function defaultParams(key) {
@@ -121,6 +124,12 @@ export function paintSparkle(ctx, kind, p, x, y, w, h, map = null) {
   x = Math.max(0, Math.floor(x)); y = Math.max(0, Math.floor(y));
   w = Math.min(SIZE, Math.ceil(x + w), ctx.canvas.width) - x; h = Math.min(SIZE, Math.ceil(y + h), ctx.canvas.height) - y;
   if (w <= 0 || h <= 0) return;
+  if (kind === 'holo') {
+    const img = ctx.getImageData(x, y, w, h), d = img.data, { N, rough } = holoTile(p);
+    for (let j = 0, o = 0; j < h; j++) for (let i = 0; i < w; i++, o += 4) if (d[o + 3]) { d[o] = 255; d[o + 1] = rough[(y + j) % N * N + (x + i) % N]; d[o + 2] = 0; }
+    ctx.putImageData(img, x, y);
+    return;
+  }
   if (kind === 'carbon') {
     const img = ctx.getImageData(x, y, w, h), d = img.data, spec = carbonSpec(p);
     const { v, e } = map ? weaveOver(p, map) : weaveIn(p, x, y, w, h);
@@ -1043,6 +1052,35 @@ function drawLayerContent(ctx, layer, pre = null) {
 // A layer's trim as a list of windows, each a list of { x, y }
 export const clipPolys = (layer) => (Array.isArray(layer.clip) ? layer.clip.filter(p => Array.isArray(p) && p.length >= 3) : []);
 
+// A Holographic layer: its outline filled with the holographic colours, then laid
+// down as a picture, so its opacity, blend and shadow work as any other's.
+// ponytail: one continued over a linked edge has no shadow
+const isHolo = (l) => l.material === 'holo';
+let holoSheet = null;
+const holoPics = new WeakMap(); // tile → it as a canvas, to fill with
+function holoFill(ctx, params) {
+  const tile = holoTile(resolveParams('holo', params));
+  if (!holoPics.has(tile)) {
+    const c = Object.assign(document.createElement('canvas'), { width: tile.N, height: tile.N });
+    c.getContext('2d').putImageData(new ImageData(tile.rgba, tile.N, tile.N), 0, 0);
+    holoPics.set(tile, c);
+  }
+  return ctx.createPattern(holoPics.get(tile), 'repeat');
+}
+function drawHolo(ctx, layer) {
+  const { x, y, w, h } = paintBox({ ...layer, fx: null });
+  if (w <= 0 || h <= 0) return;
+  holoSheet ??= document.createElement('canvas');
+  holoSheet.width = w; holoSheet.height = h; // (which clears it)
+  const c = holoSheet.getContext('2d', NEAR), shade = layer.carry || !layer.img ? null : layer.fx;
+  c.translate(-x, -y);
+  drawLayer(c, { ...layer, material: null, opacity: 1, blend: null, fx: null });
+  c.globalCompositeOperation = 'source-in';
+  c.fillStyle = holoFill(c, layer.matParams);
+  c.fillRect(x, y, w, h);
+  drawLayer(ctx, { type: 'image', img: holoSheet, x: x + w / 2, y: y + h / 2, scale: 1, rotation: 0, opacity: layer.opacity ?? 1, blend: layer.blend, fx: shade, clip: shade && shade.shadow > 0 ? layer.clip : null });
+}
+
 // A layer with its shadow as it lies on the sheet, for its carried pieces to be
 // cut from: made once for all the pieces that share a carry.of (a shadow for
 // each piece took seconds, and fell in the wrong place on a turned panel).
@@ -1090,6 +1128,8 @@ function drawCut(ctx, cut, forSpec) {
 // its shadow. forSpec: for the spec map, where only its outline matters.
 export function drawLayer(ctx, layer, forSpec = false) {
   if (layer.clipOn && layer.clipSet) return drawCut(ctx, [layer], forSpec);
+  if (!forSpec && layer.copyFinishes && layer.copyFinishes.some(isHolo)) return byCopyFinish(layer).forEach(l => drawLayer(ctx, { ...l, copyFinishes: null }));
+  if (!forSpec && isHolo(layer)) return drawHolo(ctx, layer);
   // a shadow is for text and pictures, and for the paint only: it is not part of the design's own outline
   const { fx } = layer;
   const doShadow = !forSpec && fx && fx.shadow > 0 && layer.img && (layer.type === 'image' || layer.type === 'text');
@@ -1152,8 +1192,8 @@ export function drawLayer(ctx, layer, forSpec = false) {
 
 // shown in the paint: visible, and not an area that is only in the spec map. One on
 // a part (under: true when it keeps the finish that is there, 'own' when it has its own)
-// shades the paint too: its weave or flecks, and no colour
-const inPaintMap = (layer) => layer.visible && (!layer.specOnly || !!layer.under);
+// shades the paint too: its weave or flecks, and no colour. Holographic is colour, on any of them
+const inPaintMap = (layer) => layer.visible && (!layer.specOnly || !!layer.under || isHolo(layer));
 
 // the extra colours' squares go over everything, so iRacing reads the colours
 // set for them; the pitboard's colour goes under the layers, as its background
@@ -1182,7 +1222,7 @@ export function seeThroughMask(doc) {
   ctx.globalCompositeOperation = 'source-over';
   ctx.clearRect(0, 0, SIZE, SIZE);
   paintStack(ctx, doc.layers.filter((l) => {
-    if (!inPaintMap(l) || l.car || l.under) return false;
+    if (!inPaintMap(l) || l.car || l.specOnly) return false;
     const box = paintBox(l); // most layers are nowhere near a plate, and this runs for every frame of a drag
     return plates.some(p => box.x < p.x + p.w && box.x + box.w > p.x && box.y < p.y + p.h && box.y + box.h > p.y);
   }));
@@ -1213,7 +1253,7 @@ export function seeThroughView(doc) {
 }
 
 function paintBase(ctx, doc) {
-  ctx.fillStyle = doc.baseColor;
+  ctx.fillStyle = doc.baseMaterial === 'holo' ? holoFill(ctx, doc.baseMatParams) : doc.baseColor;
   ctx.fillRect(0, 0, SIZE, SIZE);
   const light = sparkleLight(doc.baseMaterial, doc.baseMatParams);
   if (light) lightenFlecks(ctx, light, { x: 0, y: 0, w: SIZE, h: SIZE }, null);
@@ -1369,7 +1409,7 @@ const adds = (layer) => layer.blend === 'lighter';
 
 // a layer onto the sheet, with its sparkle's lighter flecks over it
 function paintLayerInto(ctx, layer) {
-  if (!layer.under) paintLayerPaint(ctx, layer);
+  if (!layer.under || isHolo(layer)) paintLayerPaint(ctx, layer);
   const light = sparkleLight(layer.material, layer.matParams);
   if (!light) return;
   // the flecks, only where the layer is: its own pixels, drawn alone on the
@@ -1761,7 +1801,7 @@ function stampFinishes(ctx, doc, layers, before = () => {}) {
       sctx.drawImage(groupSheet, bx.x, bx.y, bx.w, bx.h, bx.x, bx.y, bx.w, bx.h);
       sctx.restore();
     }
-    if (layer.under === true) {
+    if (layer.under === true && !isHolo(layer)) {
       if (mat.tex) textureOver(ctx, sctx, mat.tex, p, x0, y0, w, h, doc.regionMap);
       sctx.clearRect(x0, y0, w, h);
       continue;
@@ -1897,7 +1937,7 @@ export function cleanFinishRules(rules) {
       const out = { color: r.color.toLowerCase(), material: r.material };
       // the finish's own numbers, when it has been tweaked or carries sparkle
       const p = {};
-      for (const k of ['met', 'rough', 'clear', 'density', 'scale', 'contrast', 'bright', 'weave', 'show', 'across']) if (r.params && Number.isFinite(r.params[k])) p[k] = r.params[k];
+      for (const k of ['met', 'rough', 'clear', 'density', 'scale', 'contrast', 'bright', 'weave', 'show', 'across', 'style', 'level']) if (r.params && Number.isFinite(r.params[k])) p[k] = r.params[k];
       if (Object.keys(p).length) out.params = p;
       return out;
     })

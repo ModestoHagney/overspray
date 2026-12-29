@@ -13,6 +13,7 @@
 
 import { CARBON_SIZE, MATERIALS, resolveParams } from './engine.js';
 import { keepsFinish } from './blend.js';
+import { HOLO_LEVEL } from './holo.js';
 
 // The finishes offered, in the order shown. Each is a starting point: three
 // numbers (metallic, roughness, clearcoat — the spec map's three channels)
@@ -26,6 +27,8 @@ export const finishName = (key) => (MATERIALS[key] || MATERIALS.gloss).label;
 // carbon.js), so a finish has one or the other. Unlike Sparkle each finish
 // keeps its own settings: twill on the bonnet, forged on the mirrors.
 export const CARBON = { weave: 0, size: 2, contrast: 45, show: 0, across: 0 }; // what ticking Carbon starts with
+// Holographic is colours and shine of its own (holo.js), so it is also instead of those two.
+export const HOLO = { style: 1, level: 7 }; // what ticking Holographic starts with
 export const SPARKLE = { amount: 18, size: 1, strength: 100, bright: 50 }; // what ticking Sparkle starts with
 
 // A finish as the panel shows it, read from a material and its params:
@@ -35,7 +38,7 @@ export function readFinish(material, params) {
   const sparkle = key === 'flake' ? { amount: p.density ?? 18, size: 1, strength: p.contrast ?? 100, bright: p.bright ?? 0 }
     : key === 'glitter' ? { amount: p.density ?? 30, size: Math.max(2, p.scale ?? 4), strength: p.contrast ?? 100, bright: p.bright ?? 0 }
     : null;
-  return { met: p.met, rough: p.rough, clear: p.clear, sparkle, ...(key === 'carbon' ? { carbon: { weave: p.weave === 1 ? 1 : 0, size: p.scale, contrast: p.contrast, show: p.show, across: p.across === 1 ? 1 : 0 } } : {}) };
+  return { met: p.met, rough: p.rough, clear: p.clear, sparkle, ...(key === 'carbon' ? { carbon: { weave: p.weave === 1 ? 1 : 0, size: p.scale, contrast: p.contrast, show: p.show, across: p.across === 1 ? 1 : 0 } } : {}), ...(key === 'holo' ? { holo: { style: p.style, level: p.level } } : {}) };
 }
 // the preset whose three numbers these are, if any
 export function presetOf(f) {
@@ -52,6 +55,7 @@ export function writeFinish(f, hint = 'gloss') {
       : { material: 'glitter', params: { ...base, density: amount, scale: size, contrast, bright } };
   }
   if (f.carbon) return { material: 'carbon', params: { ...base, weave: f.carbon.weave === 1 ? 1 : 0, scale: n(f.carbon.size * 2, CARBON_SIZE[0] * 2, CARBON_SIZE[1] * 2) / 2, contrast: n(f.carbon.contrast, 0, 100), show: n(f.carbon.show, 0, 100), across: f.carbon.across ? 1 : 0 } };
+  if (f.holo) return { material: 'holo', params: { ...base, style: n(f.holo.style, 0, 3), level: n(f.holo.level, ...HOLO_LEVEL) } };
   const key = presetOf(base) || (FINISHES.includes(hint) ? hint : 'gloss');
   return { material: key, params: presetOf(base) ? null : base };
 }
@@ -79,6 +83,7 @@ export function oneSparkle(doc, sparkle = liverySparkle(doc)) {
 // under: only a texture, over the finish that is there
 export function finishLabel(material, params, under = false) {
   const f = readFinish(material, params), key = presetOf(f);
+  if (f.holo) return 'Holographic';
   const name = under ? 'Same as the paint' : key ? finishName(key) : 'Custom';
   return f.sparkle ? `${name} + sparkle` : f.carbon ? `${name} + ${f.carbon.weave ? 'forged' : 'twill'} carbon` : name;
 }

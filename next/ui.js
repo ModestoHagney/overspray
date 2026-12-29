@@ -9,6 +9,8 @@ import { PARTS, isBoard, onCar, theBoard, boardOf } from '../js/pieces.js';
 import { CARBON_SIZE, TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops, strayExtras, mostBend, isTape } from '../js/engine.js';
 import { BLENDS, keepsFinish } from '../js/blend.js';
 import { FINISHES, finishName, finishLabel, finishList, layerColour, isArea, readFinish, presetOf } from '../js/finish.js';
+import { HOLO_STYLES, HOLO_LEVEL } from '../js/holo.js';
+import { COPY } from '../js/persist.js';
 import { MIRROR_NAMES, mapUntouched, hasOtherSide, groupNames, inGroup, panelLabel } from '../js/regions.js';
 import { mapSource } from './maplib.js';
 import { renderTile } from './preview.js';
@@ -718,8 +720,8 @@ export function initUI(app, actions, version) {
     if (p.ids) {
       const now = actions.finishNow(), f = readFinish(now ? now.material : 'gloss', now && now.params), l = actions.finishLayer(), under = !now || (!!l && l.under === true), preset = !under && presetOf(f);
       return partColour(p, p.own ? paintOverHtml(p.layer) : '', `<div class="acts"><button class="btn" data-act="matchCar" title="${p.placed ? 'It shows what is painted at its spot on the car again' : 'It shows the base coat again'}"${p.own ? '' : ' disabled'}>Clear colour</button></div>`) +
-        fold('f-finish', 'Finish', finishTiles(preset) + `<div class="acts"><button class="btn full" data-under aria-pressed="${under}" title="Uses the finish of the paint under it">Same as the paint under it</button></div>` +
-          (under ? '' : finishSliders(f, preset)), under ? 'Same as the paint' : preset ? finishName(preset) : 'Custom') +
+        fold('f-finish', 'Finish', f.holo ? HOLO_NOTE : finishTiles(preset) + `<div class="acts"><button class="btn full" data-under aria-pressed="${under}" title="Uses the finish of the paint under it">Same as the paint under it</button></div>` +
+          (under ? '' : finishSliders(f, preset)), f.holo ? 'Holographic' : under ? 'Same as the paint' : preset ? finishName(preset) : 'Custom') +
         shineCards(f, false, false);
     }
     const plate = isBoard(p) && onCar(p);
@@ -864,7 +866,7 @@ export function initUI(app, actions, version) {
       const sw = f.kind === 'colour' ? `background:${esc(f.colour)}` : f.kind === 'area' ? 'background:var(--accent-soft);border-style:dashed' : swatch(layer);
       // one that only adds carbon or sparkle to the paint under it says just that
       const only = f.under === true && readFinish(f.material, f.params), full = finishLabel(f.material, f.params, f.under === true);
-      const what = only && only.carbon ? carbonName(only.carbon) + ' carbon' : only && only.sparkle ? 'Sparkle' : full;
+      const what = only && only.carbon ? carbonName(only.carbon) + ' carbon' : only && only.sparkle ? 'Sparkle' : full; // (Holographic's full name is that already)
       // already the default: nothing to put back (a layer set to plain gloss still has its own, in the way of its colour's)
       const plain = f.material === 'gloss' && !f.params;
       const follows = f.kind === 'layer' && !layer.car; // it goes back to its colour's finish, not to plain gloss
@@ -928,9 +930,16 @@ export function initUI(app, actions, version) {
       (!f.carbon ? '' : `<div class="seg"><button data-weave="0" aria-pressed="${!f.carbon.weave}" title="Woven strands, stepping diagonally">Twill</button><button data-weave="1" aria-pressed="${!!f.carbon.weave}" title="Short chips pressed together, lying every way">Forged</button></div>` +
         slider('fn-c-size', ...CARBON_SIZE, f.carbon.size, 'Size', 'How wide a strand is, in pixels of the sheet', 0.5) + slider('fn-c-contrast', 0, 100, f.carbon.contrast, 'Contrast', 'How differently the strands shine') + slider('fn-c-show', 0, 100, f.carbon.show, 'Show in paint', why || 'Shades the weave into the paint, so it shows in the shade. For bare carbon, use a little on near-black', 1, !!why) +
         (f.carbon.weave ? '' : `<label class="switch" title="On: the weave continues over linked edges. Off: each panel picks a separate direction for the weave">Weave across panels<input id="fn-c-across" type="checkbox"${f.carbon.across ? ' checked' : ''}></label>`));
+  // ponytail: only on the test copy until it goes out with stickers. A livery that has it can still turn it off anywhere
+  const holoShown = (f) => !!COPY || !!f.holo;
+  const holoHtml = (f) => `<label class="switch" title="Silver chrome covered in small chips of colour, in place of the layer's own colour and finish">Holographic<input id="fn-holo" type="checkbox"${f.holo ? ' checked' : ''}></label>` +
+      (!f.holo ? '' : field('Style', `<select id="fn-h-style">${HOLO_STYLES.map((s, i) => opt(i, s, i === f.holo.style)).join('')}</select>`) +
+        (f.holo.style === 3 ? '' : slider('fn-h-level', ...HOLO_LEVEL, f.holo.level, 'Density', 'How much of the silver the chips cover: 1 is half, 10 is nearly all')));
+  const HOLO_NOTE = '<div class="note">Holographic is on, with a finish of its own. Turn it off to set one here</div>';
   const carbonName = (c) => (c.weave ? 'Forged' : 'Twill');
   // the two cards under Finish, on this tab and on Parts. The words: why one of their sliders does nothing here, or false
-  const shineCards = (f, noBright, noShow) => fold('f-sparkle', 'Sparkle', sparkleHtml(f, noBright), f.sparkle ? 'On' : 'Off') + fold('f-carbon', 'Carbon', carbonHtml(f, noShow), f.carbon ? carbonName(f.carbon) : 'Off');
+  const shineCards = (f, noBright, noShow) => fold('f-sparkle', 'Sparkle', sparkleHtml(f, noBright), f.sparkle ? 'On' : 'Off') + fold('f-carbon', 'Carbon', carbonHtml(f, noShow), f.carbon ? carbonName(f.carbon) : 'Off') +
+    (holoShown(f) ? fold('f-holo', 'Holographic', holoHtml(f), f.holo ? HOLO_STYLES[f.holo.style] : 'Off') : '');
   function finishHtml() {
     const t = app.ftarget, d = app.doc;
     if (!t) return '<div class="note">Click a colour or a layer on the sheet</div>';
@@ -958,10 +967,10 @@ export function initUI(app, actions, version) {
     return (words ? fold('f-textc', 'Text', textHtml(layer) + slider('f-outlineWidth', 0, 30, layer.outlineWidth || 0, 'Outline', 'Thickens the letters'), esc(layer.font || '')) : '') +
       (!pattern ? '' : fold('f-patc', 'Pattern', choosePanels(pattern) + patternKinds(pattern) + shineFade(pattern) + patternSliders(pattern), esc(patternKind(pattern.pattern.id).name))) +
       fold('f-finish', 'Finish', `<div class="ftarget"><span id="f-target">${label}</span><b id="f-label"></b></div>` + scope +
-      finishTiles(!under && preset) +
-      (onPart || blended ? `<div class="acts"><button class="btn full" data-under aria-pressed="${under}" title="The finish that is under it stays${blended ? '' : '. Only the carbon or sparkle below is added'}">Same as the paint</button></div>` : '') +
+      (f.holo ? HOLO_NOTE : finishTiles(!under && preset)) +
+      (!f.holo && (onPart || blended) ? `<div class="acts"><button class="btn full" data-under aria-pressed="${under}" title="The finish that is under it stays${blended ? '' : '. Only the carbon or sparkle below is added'}">Same as the paint</button></div>` : '') +
       same +
-      (under ? '' : finishSliders(f, preset)), under ? 'Same as the paint' : preset ? finishName(preset) : 'Custom') + shineCards(f, noBright && NOT_PAINT, areas && !onPart && NOT_PAINT) +
+      (under || f.holo ? '' : finishSliders(f, preset)), f.holo ? 'Holographic' : under ? 'Same as the paint' : preset ? finishName(preset) : 'Custom') + shineCards(f, noBright && NOT_PAINT, areas && !onPart && NOT_PAINT) +
       // where it shows on the car, at the bottom so the finishes stay put
       (areas && layer && held.length === many ? fold('f-place', 'Place', (onPanels ? panelEdge(held.find((x) => trimCount(x)) || layer) : onCarHtml(held, layer, lone && layer.type === 'image' ? partsBtn() : '')), held.some((x) => x.mirrored) ? 'Mirrored' : '') : '');
   }
@@ -1174,7 +1183,7 @@ export function initUI(app, actions, version) {
       if (!same && own.length && !own.some((c) => c.open)) openCard(own[0]);
       else if (!same && !own.length && $('m-file') && noMapYet(app.doc.regionMap)) openCard($('m-file'));
     } else if (inFinish) { // its finish shows, whatever of the other tabs' cards is open
-      if (!same && $('f-finish') && !['f-finish', 'f-sparkle', 'f-carbon'].some((id) => $(id).open)) openCard($('f-finish'));
+      if (!same && $('f-finish') && !['f-finish', 'f-sparkle', 'f-carbon', 'f-holo'].some((id) => $(id) && $(id).open)) openCard($('f-finish'));
     } else if (!same && cards.length && !cards.some((c) => c.open)) openCard(cards[0]);
     if (!same) props.scrollTop = 0;
     const bar = panels.props.querySelector('.savedbar');
@@ -1342,6 +1351,7 @@ export function initUI(app, actions, version) {
     // Finish mode's sliders: the finish's numbers; the preview follows in place
     const weave = /^fn-c-(size|contrast|show)$/.exec(t.id || '');
     if (weave) { actions.setCarbon(weave[1], +t.value); sayFinish(); return; }
+    if (t.id === 'fn-h-level') { actions.setHolo('level', +t.value); return; }
     const fn = /^fn-(met|rough|clear|amount|size|strength|bright)$/.exec(t.id || '');
     if (fn) { actions.tweakFinish(fn[1], +t.value); sayFinish(); return; }
     if (t.id === 'f-fade-to' || t.dataset.fstop !== undefined) {
@@ -1542,9 +1552,11 @@ export function initUI(app, actions, version) {
   }, true);
   panels.props.addEventListener('change', (e) => {
     const id = e.target.id;
-    if (app.mode === 'parts' && (id === 'fn-carbon' || id === 'fn-sparkle')) return actions.partTexture(id.slice(3), e.target.checked);
+    if (app.mode === 'parts' && (id === 'fn-carbon' || id === 'fn-sparkle' || id === 'fn-holo')) return actions.partTexture(id.slice(3), e.target.checked);
     if (id === 'f-paintover') return actions.setPaintOver(e.target.checked);
     if (id === 'fn-carbon') return actions.setCarbon('on', e.target.checked);
+    if (id === 'fn-holo') return actions.setHolo('on', e.target.checked);
+    if (id === 'fn-h-style') return actions.setHolo('style', +e.target.value);
     if (id === 'fn-c-across') return actions.setCarbon('across', e.target.checked ? 1 : 0);
     if (id === 'fn-sparkle') return actions.tweakFinish('sparkle', e.target.checked);
     if (id === 'fn-same') { if (e.target.value) actions.copyFinish(e.target.value); return; }
