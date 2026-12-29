@@ -303,8 +303,9 @@ function clipped(c, l, base) {
 
 // → { layers: [{ name, canvas, x, y, scale, scaleY, opacity, blend, group, clip, seen }]
 //     bottom first, x/y the centre in 2048-sheet space, visible as in the PSD; group: the PSD group
-//     it was in (not the kit's "Paintable Area"), or null; clip: the one of these it is clipped to;
-//     seen: only what shows of a clipped one,
+//     it was in (not the kit's "Paintable Area"), one object for all in it, or null: { name, and its
+//     look (see group.js): blend, opacity, mask (a canvas the sheet's size) or null };
+//     clip: the one of these it is clipped to; seen: only what shows of a clipped or a group-masked one,
 //     lost: { list: [{ name, why: [] }]: the shown layers and groups that look different here, and how;
 //     text, hidden: how many came in as a picture of their text, or turned off;
 //     patterns: a stock pattern that was showing was left out },
@@ -355,6 +356,14 @@ function layersOf(psd, patterns = new Map()) {
     if (shown) { for (const n of fx.left) tell(l, `${n} left out`); for (const n of fx.near) tell(l, `${n} drawn without its Contour`); }
     return fx;
   };
+  // a group's mask over the whole sheet, its grey as see-through
+  const maskSheet = (l) => {
+    const all = blank(psd.width, psd.height), out = blank(SIZE, SIZE), a = all.getContext('2d'), g = out.getContext('2d');
+    a.fillRect(0, 0, all.width, all.height);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(masked(all, {}, l.mask), 0, 0, SIZE, SIZE);
+    return out;
+  };
   // a picture at left, top in the file, as a layer; at: where in the list
   const add = (c, left, top, rest, at = layers.length) => {
     const x = (left + c.width / 2) * kx, y = (top + c.height / 2) * ky;
@@ -400,23 +409,33 @@ function layersOf(psd, patterns = new Map()) {
       if (l.children) {
         base = 'off';
         if (leftOut(name, hidden, true)) continue;
-        const seen = !hidden && shownIn(l.children), fx = effects(l, seen), at = layers.length, own = /paintable/i.test(name) ? group : name;
-        const inside = walk(l.children, own, opacity * (l.opacity ?? 1), hidden, fx.overlays.length ? [{ overlays: fx.overlays, box: boxOf(l.children), from: startOf(l) }, ...over] : over);
+        const seen = !hidden && shownIn(l.children), fx = effects(l, seen), at = layers.length, paintable = /paintable/i.test(name);
+        const mode = l.blendMode || 'pass through', mixed = mode === 'pass through' ? null : mode === 'normal' ? 'normal' : blendFrom(mode), blend = mixed === undefined ? 'normal' : mixed;
+        const strong = opacity * (l.opacity ?? 1), mask = l.mask && !l.mask.disabled && l.mask.canvas ? l.mask : null;
+        // Fill fades what is in the group, not its effects. An overlay is part of its layers' pictures here, so it would fade with them
+        let fill = l.fillOpacity ?? 1;
+        if (fill < 1 && fx.overlays.length) { if (seen) tell(l, `Fill of ${Math.round(fill * 100)}% came in as 100%`); fill = 1; }
+        // A group here holds only layers, so one with groups inside it cannot have a look of its own: its opacity goes to what is in it
+        const flat = !l.children.some(x => x.children), plain = !mask && strong * fill === 1 && (!blend || (blend === 'normal' && !l.children.some(x => blendFrom(x.blendMode) !== null)));
+        const own = flat && !(paintable && plain) ? { name, blend: flat && !plain ? blend : null, opacity: strong * fill, mask: mask && maskSheet(l), cut: mask } : paintable ? group : { name, blend: null, opacity: 1, mask: null };
+        const looks = own && flat && !plain;
+        let inside = walk(l.children, own, looks ? 1 : strong * fill, hidden, fx.overlays.length ? [{ overlays: fx.overlays, box: boxOf(l.children), from: startOf(l) }, ...over] : over);
         if (seen) {
-          const mode = l.blendMode || 'pass through';
-          if (mode !== 'pass through' && mode !== 'normal') tell(l, mode === 'other' ? 'its blend mode left out' : `its ${titled(mode)} blend left out`);
-          else if (mode === 'normal' && layers.slice(at).some(x => x.visible && x.blend)) tell(l, 'blends inside it now reach the layers below the group');
-          if (l.groupMask || (l.mask && !l.mask.disabled && l.mask.canvas)) tell(l, 'its mask left out');
+          if (mixed === undefined) tell(l, mode === 'other' ? 'its blend mode came in as Normal' : `its ${titled(mode)} blend came in as Normal`);
+          else if (!flat && blend && blend !== 'normal') tell(l, `its ${titled(mode)} blend left out, as it has groups in it`);
+          else if (!flat && blend && layers.slice(at).some(x => x.visible && (x.blend || (x.group && x.group.blend && x.group.blend !== 'normal')))) tell(l, 'blends inside it now reach the layers below the group');
+          if (!flat && mask) tell(l, 'its mask left out, as it has groups in it');
+          if (flat && mask) inside = inside.map(p => ({ ...p, canvas: masked(p.canvas, { left: p.x, top: p.y }, mask) }));
         }
         // a layer here cannot be clipped to a group, so one that was is cut to what the group shows, for good
         const all = inside.length ? blank(psd.width, psd.height) : null;
         if (all) for (const p of inside) all.getContext('2d').drawImage(p.canvas, p.x, p.y);
         base = { canvas: all, left: 0, top: 0, hidden: !all };
-        // (in the group with its layers, so it moves with them; not when there are groups inside it, as a group here holds only layers)
-        const strong = opacity * (l.opacity ?? 1), into = l.children.some(x => x.children) ? null : own;
-        addUnder(fx, inside, name, into, strong, !hidden, at);
-        if (all && fx.strokes.length) inside.push(...addStrokes(fx.strokes, all, 0, 0, startOf(l), over, name, into, strong, !hidden));
-        for (const p of inside) parts.push({ ...p, opacity: p.opacity * (l.opacity ?? 1) });
+        // In the group with its layers, so they move with them; not when there are groups inside it, nor when its blend, mask or Fill is not for them
+        const into = flat && !(looks && (mask || fill < 1 || (blend && blend !== 'normal'))) ? own : null, by = looks && into ? 1 : strong;
+        addUnder(fx, inside, name, into, by, !hidden, at);
+        if (all && fx.strokes.length) inside.push(...addStrokes(fx.strokes, all, 0, 0, startOf(l), over, name, into, by, !hidden));
+        for (const p of inside) parts.push({ ...p, opacity: p.opacity * (l.opacity ?? 1) * fill });
         continue;
       }
       if (l.canvas && !hidden && /pit\s*box/i.test(name)) pits.push(l);
@@ -438,7 +457,7 @@ function layersOf(psd, patterns = new Map()) {
       if (fx.strokes.length && !apart) { const p = stroked(c, spot, fx.strokes, page, startOf(l)); c = p.canvas; left = p.x; top = p.y; }
       for (const o of over) c = overlaid(c, { x: left, y: top }, o.overlays, o.box, page, o.from);
       const live = cutTo && cutTo.made, shown = !hidden && !(cutTo && cutTo.hidden); // clipped to a hidden layer: hidden with it
-      const seen = cutTo && cutTo.canvas ? clipped(c, { left, top }, cutTo) : c;
+      const seen = cutTo && cutTo.canvas ? clipped(c, { left, top }, cutTo) : c, cut = group && group.cut;
       if (cutTo && !live) c = seen;
       if (l.text) lost.text++;
       if (!shown) lost.hidden++;
@@ -453,7 +472,7 @@ function layersOf(psd, patterns = new Map()) {
         if (apart) tell(l, 'Stroke left out');
       }
       // (clipped, it fades with the layer it is clipped to, so its group's fade is not put on twice)
-      const made = add(c, left, top, { name: name || 'Layer', opacity: live ? strength : opacity * strength, blend: blend || null, group, visible: live ? !hidden : shown, ...(live ? { clip: live, seen } : {}) });
+      const made = add(c, left, top, { name: name || 'Layer', opacity: live ? strength : opacity * strength, blend: blend || null, group, visible: live ? !hidden : shown, ...(live ? { clip: live } : {}), ...(live || cut ? { seen: cut ? masked(seen, { left, top }, cut) : seen } : {}) });
       if (!cutTo) base.made = made;
       if (shown) parts.push({ canvas: seen, x: left, y: top, opacity: strength });
       if (apart && !cutTo) later = () => { const got = addStrokes(fx.strokes, bare, spot.x, spot.y, startOf(l), over, name || 'Layer', group, opacity * strength, shown); if (shown) parts.push(...got.map(p => ({ ...p, opacity: strength }))); };

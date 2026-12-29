@@ -58,3 +58,70 @@ test('a group without a name is called "Group"; a bad group record is skipped', 
   data.groups = [null, { name: 'no id' }, { id: 'front', name: '' }];
   assert.deepEqual((await deserializeDoc(data)).groups, [{ id: 'front', name: 'Group', collapsed: false }]);
 });
+
+// ---------- a group's own look (js/group.js) ----------
+globalThis.DOMMatrix ??= class { // as much of one as layerMatrix uses
+  constructor() { [this.a, this.b, this.c, this.d, this.e, this.f] = [1, 0, 0, 1, 0, 0]; }
+  by(m) { const [a, b, c, d, e, f] = times([this.a, this.b, this.c, this.d, this.e, this.f], m); return Object.assign(new DOMMatrix(), { a, b, c, d, e, f }); }
+  translate(x, y) { return this.by([1, 0, 0, 1, x, y]); }
+  rotate(t) { const r = t * Math.PI / 180; return this.by([Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0]); }
+  scale(x, y = x) { return this.by([x, 0, 0, y, 0, 0]); }
+};
+const { hasLook, startGroups, endGroups, maskFollows, movedBy, times, copyLook } = await import('../js/group.js');
+const pic = (id, more = {}) => ({ id, type: 'image', img: { width: 10, height: 10 }, groupId: 'g', visible: true, x: 100, y: 100, scale: 1, rotation: 0, ...more });
+const still = [1, 0, 0, 1, 0, 0];
+const close = (a, b) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-6, `${a} is not ${b}`));
+
+test('a group\'s blend and opacity are saved, and what is not one is left out', async () => {
+  const d = grouped();
+  Object.assign(d.groups[0], { blend: 'multiply', opacity: 0.5 });
+  const [g] = (await deserializeDoc(JSON.parse(JSON.stringify(serializeDoc(d))))).groups;
+  assert.deepEqual([g.blend, g.opacity], ['multiply', 0.5]);
+  Object.assign(d.groups[0], { blend: 'nonsense', opacity: 1 });
+  const [h] = (await deserializeDoc(JSON.parse(JSON.stringify(serializeDoc(d))))).groups;
+  assert.deepEqual([h.blend, h.opacity], [undefined, undefined]);
+});
+
+test('only a group whose look changes something is painted as one picture', () => {
+  const set = (g, ...ls) => startGroups({ groups: [{ id: 'g', ...g }], layers: ls }).layers[0].groupSet;
+  assert.equal(set({}, pic('a')), undefined);
+  assert.equal(set({ blend: 'normal' }, pic('a')), undefined, 'nothing in it blends');
+  assert.equal(set({ blend: 'normal' }, pic('a', { blend: 'multiply' })).through, false);
+  assert.equal(set({ opacity: 0.5 }, pic('a', { blend: 'multiply' })).through, true, 'Pass through: they reach what is under it');
+  assert.equal(set({ blend: 'screen' }, pic('a')).blend, 'screen');
+  assert.equal(set({ mask: { img: {}, src: 'x', m: still, off: true } }, pic('a')), undefined, 'a mask turned off');
+  assert.ok(hasLook({ id: 'g', opacity: 0.5 }) && !hasLook({ id: 'g' }) && !hasLook({ id: 'parts', opacity: 0.5 }));
+});
+
+test('a mask goes with its group, however that is moved, and not with one layer', () => {
+  const a = pic('a'), b = pic('b', { x: 200 }), g = { id: 'g', mask: { img: {}, src: 'x', m: still } }, d = { groups: [g], layers: [a, b] };
+  maskFollows(d);
+  a.x += 30; b.x += 30;
+  maskFollows(d);
+  close(g.mask.m, [1, 0, 0, 1, 30, 0]);
+  a.y += 50;
+  maskFollows(d);
+  close(g.mask.m, [1, 0, 0, 1, 30, 0]);
+  // a quarter turn of both about 0,0
+  for (const l of [a, b]) { [l.x, l.y] = [-l.y, l.x]; l.rotation += 90; }
+  maskFollows(d);
+  close(g.mask.m, [0, 1, -1, 0, 0, 30]);
+  close(copyLook(g, [1, 0, 0, 1, 5, 6]).mask.m, [0, 1, -1, 0, 5, 36]);
+});
+
+test('a mirrored layer in a masked group is cut on its own side', () => {
+  const start = startGroups({ groups: [{ id: 'g', mask: { img: {}, src: 'x', m: still } }], layers: [pic('a'), pic('b'), pic('c', { groupId: null })] });
+  const [a, b, c] = start.layers, over = (l) => ({ ...l, id: l.id + '~m', groupId: null, y: 900 });
+  const end = endGroups({ ...start, layers: [a, over(a), b, over(b), c] }).layers;
+  assert.deepEqual(end.map(l => l.id), ['a', 'b', 'a~m', 'b~m', 'c']);
+  assert.equal(end[2].groupSet, end[3].groupSet, 'and that side is one picture too');
+  close(end[2].groupSet.mask.m, [1, 0, 0, 1, 0, 800]);
+  close(end[0].groupSet.mask.m, still);
+  assert.doesNotThrow(() => JSON.stringify(end));
+});
+
+test('one move after another, and the move between two places', () => {
+  const was = [2, 0, 0, 3, 5, 6], now = [0, 1, -1, 0, 50, 60];
+  close(times(movedBy(was, now), was), now);
+  assert.equal(movedBy([0, 0, 0, 0, 1, 1], now), null);
+});

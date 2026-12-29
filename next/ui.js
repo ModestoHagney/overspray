@@ -567,8 +567,17 @@ export function initUI(app, actions, version) {
   }
   // what every kind of layer has: how strong it is, and how it is laid over what is under it
   const pct = (l) => Math.round((l.opacity ?? 1) * 100) + '%';
+  const blendOpts = (now) => BLENDS.map((set) => '<hr>' + set.map(([v, n]) => opt(v, n, now === v)).join('')).join('');
   const lookTail = (l) => slider('f-opacity', 0, 100, (l.opacity ?? 1) * 100, 'Opacity') +
-    field('Blend', `<select id="f-blend" title="How it mixes with the paint under it. Multiply darkens, Screen lightens, Overlay does both">${opt('', 'Normal', !l.blend)}${BLENDS.map((set) => '<hr>' + set.map(([v, n]) => opt(v, n, l.blend === v)).join('')).join('')}</select>`) + clipHtml();
+    field('Blend', `<select id="f-blend" title="How it mixes with the paint under it. Multiply darkens, Screen lightens, Overlay does both">${opt('', 'Normal', !l.blend)}${blendOpts(l.blend)}</select>`) + clipHtml();
+  // a group's own blend, opacity and mask (js/group.js), when the whole of it is picked; clip: with Clip to layer below, where no Look card has it
+  const groupCard = (g, clip) => {
+    const o = Math.round((g.opacity ?? 1) * 100), name = g.blend && g.blend !== 'normal' ? BLENDS.flat().find(([v]) => v === g.blend)[1] : '';
+    return fold('f-glook', 'Group', slider('f-gopacity', 0, 100, o, 'Opacity', 'Fades the group as one picture') +
+      field('Blend', `<select id="f-gblend" title="How the group mixes with the paint under it. Pass through: each layer mixes with it by its own blend. Normal: they mix only with one another">${opt('', 'Pass through', !g.blend)}${opt('normal', 'Normal', g.blend === 'normal')}${blendOpts(g.blend)}</select>`) +
+      (g.mask ? `<div class="lrow"><label class="switch grow" title="Hides part of the group. It came in with the file, and moves with the group">Mask<input id="f-gmask" type="checkbox"${g.mask.off ? '' : ' checked'}></label><button class="btn" data-act="dropMask" title="Take the mask off for good. The whole group shows">Remove</button></div>` : '') +
+      (clip ? clipHtml() : ''), [name, o + '%'].filter(Boolean).join(' · '));
+  };
   const clipHtml = () => {
     const on = actions.selectedLayers().map(actions.clipOf).find(Boolean), to = on || actions.clipBelow();
     return !to ? '' : `<label class="switch" title="${on ? 'Clipped to' : 'Shows only where this layer is painted:'} ${esc(to.name)} (Ctrl+Alt+G)">Clip to layer below<input id="f-clip" type="checkbox"${on ? ' checked' : ''}></label>`;
@@ -628,8 +637,8 @@ export function initUI(app, actions, version) {
   // The Colour card: the colour itself, its fade when it has one, then the colours the
   // livery uses and the ones saved with it, to pick from. What is set to a saved colour
   // follows it when it is changed. l: the layer it is about, null for the next shape's
-  function colourCard(l) {
-    return fold('f-colour', 'Colour', colourPick(l), colourState());
+  function colourCard(l, group = null) { // group: picked whole, so the strength is the group's
+    return fold('f-colour', 'Colour', colourPick(l, group), colourState());
   }
   // what the current colour is called, for the card while it is closed
   function colourState() {
@@ -641,13 +650,13 @@ export function initUI(app, actions, version) {
     return { linked, cur: hexOf(actions.currentColour()) || '#000000', named: d.palette.find((c) => c.id === linked) };
   }
   // l: the layer, for its opacity and fade (none for a part or the next shape)
-  function colourPick(l = null) {
+  function colourPick(l = null, group = null) {
     const d = app.doc, { linked, cur, named } = colourNow();
     const many = actions.selectedLayers(), kept = many.length > 0 && many.every((x) => x.keepColour);
     const square = (c, attr, title, on) => `<button type="button" ${attr} class="${on ? 'on' : ''}" style="--c:${esc(c)}" title="${esc(title)}" aria-label="${esc(title)}"></button>`;
     const saved = d.palette.map((c) => String(c.color).toLowerCase()), used = usedColours().filter((c) => !saved.includes(c));
     return colourRow('c-pick', cur, `data-colour="pick" title="${kept ? 'This logo keeps its own colours' : named ? esc(named.name) : 'Choose a colour'}"${kept ? ' disabled' : ''}`, 'Colour',
-        l ? `<label class="pct" title="How strong it is: 0 is see-through"><input class="nbox" data-for="f-opacity" type="number" min="0" max="100" value="${Math.round((l.opacity ?? 1) * 100)}" aria-label="Opacity"></label>` : '') +
+        l ? `<label class="pct" title="How strong it is: 0 is see-through"><input class="nbox" data-for="${group ? 'f-gopacity' : 'f-opacity'}" type="number" min="0" max="100" value="${Math.round(((group || l).opacity ?? 1) * 100)}" aria-label="Opacity"></label>` : '') +
       (l && l.type === 'fill' ? fadeHtml(l) : '') +
       (used.length ? `<div class="field"><span>Colours in use</span><div class="sws">${used.map((c) => square(c, `data-col="${c}"`, c.toUpperCase(), c === cur)).join('')}</div></div>` : '') +
       (pane.saved === 'always' ? '' : `<div class="field"><span>Saved colours</span>${savedHtml(linked)}</div>`);
@@ -735,23 +744,27 @@ export function initUI(app, actions, version) {
   const bandCard = () => { const b = actions.bandNow(); return b ? fold('f-bandc', 'Band', bandHtml('f-ban', b.width, b)) : ''; };
   const toolCard = () => { const html = toolOpts(); return html && fold('f-tool', app.tool === 'shape' ? 'Shape to draw' : app.tool === 'band' ? 'Band to draw' : TIPS[app.tool][0], html); };
   function propsHtml() {
+    const g = actions.selectedLayers().length === 1 && actions.wholeGroup();
+    return layerHtml() + (g ? groupCard(g) : ''); // a group of one layer: both
+  }
+  function layerHtml() {
     if (app.sel === 'base') return colourCard(null);
     if (actions.swatchAt(app.sel)) return partCards(actions.swatchAt(app.sel));
     if (app.mode === 'parts' && !hasLayer()) return '<div class="note">Click a part in the list, or on the sheet, to change it.</div>';
     const many = actions.selectedLayers();
     if (many.length > 1) { // several: what can be done to them together
-      const grouped = many.some((x) => x.groupId);
+      const grouped = many.some((x) => x.groupId), whole = actions.wholeGroup(); // a whole group: its own look, in place of each layer's
       const fills = many.filter((x) => x.type === 'fill' && !x.specOnly);
       const l0 = many.find((x) => x.id === app.sel) || many[0], turn = actions.manyTurn(); // null: nothing among them can turn
       return `<div class="acts"><button class="btn" data-act="group" title="Select and move them together (Ctrl+G)"${grouped ? ' disabled' : ''}>Group</button>` +
         `<button class="btn" data-act="ungroup" title="Back to separate layers (Ctrl+Shift+G)"${grouped ? '' : ' disabled'}>Ungroup</button>` +
         `<button class="btn" data-act="merge" title="Join them into one (Ctrl+E)">Merge</button>` +
         `<button class="btn" data-act="wrap" title="One shape stretched round them all, like a rubber band"${shapeCan().wrap ? '' : ' disabled'}>Wrap</button></div>` +
-        colourCard(fills.length ? { ...(fills.find((x) => x.fillType === 'linear' || x.fillType === 'radial') || fills[0]), opacity: l0.opacity } : l0) +
+        colourCard(fills.length ? { ...(fills.find((x) => x.fillType === 'linear' || x.fillType === 'radial') || fills[0]), opacity: l0.opacity } : l0, whole) +
         fold('f-place', 'Place', posBoxes() + (turn === null ? '' : slider('f-turn', -180, 180, turn, 'Rotate', app.inPlace ? 'Rotates each around its own middle' : 'Rotates them together, around their middle') +
             `<label class="switch" title="On: each layer rotates around its own middle. Off: they rotate together.">In place<input id="f-inplace" type="checkbox"${app.inPlace ? ' checked' : ''}></label>`) +
           onCarHtml(many, l0), many.some((x) => x.mirrored) ? 'Mirrored' : '') +
-        fold('f-look', 'Look', lookTail(l0), pct(l0)) +
+        (whole ? groupCard(whole, true) : fold('f-look', 'Look', lookTail(l0), pct(l0))) +
         (app.mode === 'parts' ? '' : repeatHtml(many.find((x) => x.repeat) || many[0]));
     }
     const l = app.doc.layers.find((x) => x.id === app.sel);
@@ -1359,6 +1372,7 @@ export function initUI(app, actions, version) {
       for (const x of actions.selectedLayers()) x.opacity = t.value / 100;
       actions.change({ panels: false });
     }
+    if (t.id === 'f-gopacity') actions.setGroupLook({ opacity: t.value / 100 }, true);
   });
   document.addEventListener('input', (e) => { // the armed tool's own choices, in the pane or beside the strip
     if (e.target.id === 'f-stamp-size') actions.setStamp({ size: +e.target.value });
@@ -1556,6 +1570,8 @@ export function initUI(app, actions, version) {
     if (id === 'f-italic') { actions.setProp('italic', e.target.checked); return; }
     if (id === 'f-mirrorFlip') { actions.setProp('mirrorFlip', e.target.checked); return; }
     if (id === 'f-clip') return actions.clip();
+    if (id === 'f-gblend') return actions.setGroupLook({ blend: e.target.value });
+    if (id === 'f-gmask') return actions.setGroupLook({ mask: e.target.checked });
     if (id === 'f-blend') { actions.setProp('blend', e.target.value || null); return; }
     if (id === 'm-name') return actions.mapRename(e.target.value.trim());
     if (id === 'm-pair') return actions.mapPair(e.target.value);
