@@ -26,7 +26,7 @@ const list = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'objec
 // made: { [picture id]: { thumb, sum } }, worked out beforehand (it needs a canvas).
 // → { index, bodies: { [id]: full copy } } — the bodies to write, all before the index
 export function moveIn(old, have, made = {}) {
-  const ids = new Set([...list(have.logos), ...list(have.sets), ...list(have.shapes)].map((x) => x.id));
+  const ids = new Set([...list(have.logos), ...list(have.sets), ...list(have.shapes), ...list(have.stickers)].map((x) => x.id));
   const fresh = (kind) => list(old[kind]).filter((x) => x.id && !ids.has(x.id));
   const bodies = {};
   const sums = new Set(list(have.logos).map((x) => x.sum)); // the same picture under another id is kept once
@@ -41,12 +41,17 @@ export function moveIn(old, have, made = {}) {
     bodies[rest.id] = { layers };
     return rest;
   });
+  const stickers = fresh('stickers').filter((x) => x.doc && typeof x.doc === 'object').map(({ doc, ...rest }) => {
+    bodies[rest.id] = { doc };
+    return rest;
+  });
   const names = new Set(list(have.palettes).map((p) => p.name));
   return {
     index: {
       logos: [...list(have.logos), ...logos],
       shapes: [...list(have.shapes), ...fresh('shapes')],
       sets: [...list(have.sets), ...sets],
+      stickers: [...list(have.stickers), ...stickers],
       palettes: [...list(have.palettes), ...list(old.palettes).filter((p) => !names.has(p.name))],
     },
     bodies,
@@ -72,11 +77,11 @@ export const sameItems = (a, b) => {
 };
 
 // ---------- the library as a file ----------
-// One JSON file holding every picture, shape, set and palette, to keep or to
+// One JSON file holding every picture, shape, set, sticker and palette, to keep or to
 // move to another browser. It is laid out as the old one-record library was,
 // so moveIn brings it in and skips what is already there.
 
-// list → the file's contents; bodies: { [id]: { src } | { layers } }. An item
+// list → the file's contents; bodies: { [id]: { src } | { layers } | { doc } }. An item
 // whose data is gone (null) is left out.
 export function libraryFile(lib, bodies) {
   const strip = ({ thumb, sum, ...rest }) => rest; // made again on import
@@ -85,6 +90,7 @@ export function libraryFile(lib, bodies) {
     logos: list(lib.logos).filter((x) => bodies[x.id]?.src).map((x) => ({ ...strip(x), src: bodies[x.id].src })),
     shapes: list(lib.shapes),
     sets: list(lib.sets).filter((x) => Array.isArray(bodies[x.id]?.layers)).map((x) => ({ ...x, layers: bodies[x.id].layers })),
+    stickers: list(lib.stickers).filter((x) => bodies[x.id]?.doc).map((x) => ({ ...x, doc: bodies[x.id].doc })),
     palettes: list(lib.palettes),
   };
 }
@@ -93,8 +99,9 @@ export function libraryFile(lib, bodies) {
 // and only what the app itself would have saved is kept (pictures stored in
 // the file, never fetched from an address; ids that cannot name another key).
 // Palettes and credits are cleaned by the caller (readPalettes, cleanCredits).
-// → { logos, shapes, sets, palettes } as moveIn reads it, or null if it is not a library file
-const okId = (v) => typeof v === 'string' && /^[gst][\w-]{1,60}$/.test(v);
+// A sticker's layers are checked as a livery's are, when it is opened (deserializeDoc).
+// → { logos, shapes, sets, stickers, palettes } as moveIn reads it, or null if it is not a library file
+const okId = (v) => typeof v === 'string' && /^[gstk][\w-]{1,60}$/.test(v);
 const name = (v, or) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 60) : or);
 const num = (v) => Number.isFinite(v);
 const picture = (v) => typeof v === 'string' && /^data:image\//i.test(v);
@@ -115,5 +122,7 @@ export function readLibraryFile(data, shapeKinds = {}) {
   });
   const sets = list(data.sets).filter((x) => okId(x.id) && Array.isArray(x.layers) && [x.x, x.y, x.w, x.h].every(num))
     .map((x) => ({ id: x.id, name: name(x.name, 'Set'), x: x.x, y: x.y, w: x.w, h: x.h, thumb: picture(x.thumb) ? x.thumb : '', layers: x.layers }));
-  return { logos, shapes, sets, palettes: list(data.palettes) };
+  const stickers = list(data.stickers).filter((x) => okId(x.id) && x.doc && x.doc.format === 'overspray/1' && Array.isArray(x.doc.layers) && num(x.w) && num(x.h) && x.w > 0 && x.h > 0)
+    .map((x) => ({ id: x.id, name: name(x.name, 'Sticker'), by: name(x.by, ''), w: x.w, h: x.h, thumb: picture(x.thumb) ? x.thumb : '', updatedAt: num(x.updatedAt) ? x.updatedAt : 0, doc: x.doc }));
+  return { logos, shapes, sets, stickers, palettes: list(data.palettes) };
 }

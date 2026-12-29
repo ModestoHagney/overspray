@@ -172,7 +172,7 @@ export function clearRule(doc, colour) {
 export function finishList(doc) {
   const used = new Map(); // colour → count, base coat first, then back to front
   const count = (c) => { if (c) used.set(c, (used.get(c) || 0) + 1); };
-  count(hex(doc.baseColor));
+  if (!doc.clear) count(hex(doc.baseColor)); // (a sticker has no base coat)
   for (const l of doc.layers) if (l.visible !== false && !isArea(l) && !hasOwnFinish(l) && !keepsFinish(l)) layerColours(l).forEach(count);
   for (const l of doc.layers) if (l.visible !== false && !keepsFinish(l)) count(outlineColour(l)); // the line round a shape follows its own colour, whatever the shape does
   const out = [];

@@ -109,3 +109,19 @@ test('a listed item with nothing behind it counts as missing, and putting it bac
   assert.deepEqual(back.index.sets.map((x) => x.id), ['t1']);
   assert.deepEqual(back.bodies, { t1: { layers: OLD.sets[0].layers } });
 });
+
+test('stickers go out in the library file and come in elsewhere; one without its layers is left out', () => {
+  const doc = { format: 'overspray/1', layers: [{ type: 'fill' }] };
+  const lib = { ...EMPTY, stickers: [{ id: 'k1', name: 'First', by: 'Sam', w: 20, h: 10, thumb: 'data:image/png;base64,AA', updatedAt: 5 }, { id: 'k2', name: 'Lost', w: 1, h: 1 }] };
+  const file = JSON.parse(JSON.stringify(libraryFile(lib, { k1: { doc }, k2: null })));
+  assert.deepEqual(file.stickers.map((x) => x.id), ['k1']);
+  const { index, bodies } = moveIn(readLibraryFile(file), EMPTY);
+  assert.deepEqual(index.stickers, [lib.stickers[0]]);
+  assert.deepEqual(bodies, { k1: { doc } });
+  assert.equal(moveIn(readLibraryFile(file), index).index.stickers.length, 1); // not twice
+  assert.deepEqual(readLibraryFile({ ...file, stickers: [{ ...file.stickers[0], doc: { layers: [] } }, { ...file.stickers[0], id: 'x' }] }).stickers, []);
+});
+
+test('moving older items in keeps the stickers already there', () => {
+  assert.deepEqual(moveIn(OLD, { ...EMPTY, stickers: [{ id: 'k1' }] }).index.stickers, [{ id: 'k1' }]);
+});
