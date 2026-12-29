@@ -137,6 +137,9 @@ const PANEL_CONTROLS = '[data-act="separate"], [data-act="trim"], [data-act="tri
 const MAP_TOOLS = [['', ['mpick', 'hand']], ['Match', ['mpair', 'mcentre', 'mlink']], ['Parts', ['mplace', 'mgroup']]];
 // drawing a shape: text is a picture and there are no panels to fill, so those are put away
 const SHAPE_TOOLS = [['', ['select']], ['Draw', ['shape', 'pen', 'band', 'stamp']], ['Add', ['image']]];
+// the sticker maker: no car, so no panels to fill
+const STICKER_TOOLS = [['', ['select', 'hand']], ['Draw', ['shape', 'pen', 'band']], ['Add', ['text', 'image']]];
+const STICKER_FINISH_TOOLS = FINISH_TOOLS.slice(0, 3);
 const PANELS = ['layers', 'props'];
 const FINISH_TIPS = { gloss: 'Shiny, like new paint', satin: 'A soft sheen, between Gloss and Matte', matte: 'Dull, with a little shine', flat: 'No shine at all', metallic: 'Shiny, with a metal glint', pearl: 'Metallic with a softer glow', candy: 'Deep and glossy, half metal', chrome: 'A mirror: it reflects everything', velvet: 'Metal with a soft, dusty sheen' };
 const WEIGHT_NAMES = { 100: 'Thin', 200: 'Extra light', 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'Semi bold', 700: 'Bold', 800: 'Extra bold', 900: 'Black' };
@@ -302,15 +305,15 @@ export function initUI(app, actions, version) {
     ['Export PNG', '', 'exportLayerPng', { off: !hasLayer() }],
     ...(app.zonesAsk ? [['Make exclusion zone', '', 'makeZone', { off: !hasLayer(), tip: 'Everything this layer covers becomes the exclusion zone for this car' }]] : []),
     ...shapeItems(), 0,
-    ['Mirrored', 'Ctrl+M', 'mirror', { off: !hasLayer() || app.mode === 'parts', needs: 1, tick: !!(actions.selected() || {}).mirrored }],
+    app.stickerPage ? 0 : ['Mirrored', 'Ctrl+M', 'mirror', { off: !hasLayer() || app.mode === 'parts', needs: 1, tick: !!(actions.selected() || {}).mirrored }],
     ['Clip to layer below', 'Ctrl+Alt+G', 'clip', { off: !hasLayer() || (!actions.clipped() && !actions.clipBelow()), tick: !!actions.clipped() }],
-    ['Flip', '', '', { sub: [['Left/Right', '', 'flipH', { off: !hasLayer() }], ['Top/Bottom', '', 'flipV', { off: !hasLayer() }]] }], ['Trim', '', 'trim', { off: !hasLayer() || app.mode === 'parts', needs: 1 }], 0,
+    ['Flip', '', '', { sub: [['Left/Right', '', 'flipH', { off: !hasLayer() }], ['Top/Bottom', '', 'flipV', { off: !hasLayer() }]] }], ...(app.stickerPage ? [] : [['Trim', '', 'trim', { off: !hasLayer() || app.mode === 'parts', needs: 1 }]]), 0,
     ['Delete', 'Del', 'remove', { off: !hasLayer() }],
   ];
   // the right-click menu: what is wanted most, the rest under More
   const ctxItems = (...more) => {
     const all = layerItems().filter(Boolean), named = (n) => all.find((it) => it[0] === n), arrange = named('Arrange')[3].sub, top = ['Copy', 'Paste', 'Duplicate', 'Arrange', 'Mirrored', 'Clip to layer below', 'Delete', 'Shape'];
-    return [named('Copy'), named('Paste'), named('Duplicate'), 0, arrange[1], arrange[2], named('Mirrored'), named('Clip to layer below'), 0,
+    return [named('Copy'), named('Paste'), named('Duplicate'), 0, arrange[1], arrange[2], ...(named('Mirrored') ? [named('Mirrored')] : []), named('Clip to layer below'), 0,
       ['More', '', '', { sub: [arrange[0], arrange[3], 0, ...all.filter((it) => !top.includes(it[0])), 0, ...named('Shape')[3].sub, ...more] }], 0, named('Delete')];
   };
   const layerItem = (n) => layerItems().find((it) => it && it[0] === n);
@@ -322,6 +325,13 @@ export function initUI(app, actions, version) {
       ['Choose maps folder…', '', 'pickMaps', { tip: 'Where the maps made here are saved' }],
       ['Save map', 'Ctrl+S', 'save', { tip: 'Every change is saved by itself. This saves it right now', needs: 1 }], 0,
       ['Car setup…', '', 'carSetup', { tip: 'Which car the map is for, so Live can put it on the car' }], 0,
+      PREFS,
+    ] : app.stickerPage ? [
+      ['New', '', 'newSticker', { tip: 'Start an empty sticker' }],
+      ['Open…', '', 'pickSticker', { tip: 'A sticker saved in your library' }],
+      ['Save', 'Ctrl+S', 'save', { tip: 'Keep it in Library › Stickers' }],
+      ['Save a copy…', '', 'copySticker', { tip: 'Keep it as another sticker, and carry on with that one' }], 0,
+      ['Import colour palette…', '', 'pickPalette', { tip: "A palette file: its colours join this sticker's saved colours" }], 0,
       PREFS,
     ] : [
       ['New', '', 'newLivery', { tip: 'Start an empty livery. The one open now stays in Open › From this browser…' }],
@@ -343,7 +353,7 @@ export function initUI(app, actions, version) {
         ['TGA', '', 'exportTga', { tip: 'Download the paint as a TGA file, to copy into iRacing yourself' }],
         ['PNG', '', 'exportPng', { tip: 'Download the paint as a picture' }],
         ['Overspray livery', '', 'exportLivery', { tip: 'Download this livery as one .overspray file, every layer and spec area in it, to keep or open elsewhere' }],
-        ['Overspray library', '', 'exportLibrary', { tip: 'Download every picture, shape, set and palette in your library as one file, to keep or to bring into another browser' }],
+        ['Overspray library', '', 'exportLibrary', { tip: 'Download everything in your library as one file, to keep or to bring into another browser' }],
       ] }], 0,
       ['Save to iRacing', '', 'saveIracing', { tip: 'Writes the paint and spec map into the linked folder; iRacing shows it on the car' }],
       ['Send to Trading Paints', '', 'sendTp', { tip: 'Upload it to Trading Paints so other drivers see it' }], 0,
@@ -356,13 +366,13 @@ export function initUI(app, actions, version) {
       ['Group', 'Ctrl+G', 'group', { off: actions.selectedLayers().length < 2 }],
       ['Ungroup', 'Ctrl+Shift+G', 'ungroup', { off: !actions.selectedLayers().some((l) => l.groupId) }],
       ...(app.mapperPage ? [] : [0,
-        ['Livery colours…', '', 'liveryColours', { tip: 'Every colour in this livery, to change them in one go' }],
+        [app.stickerPage ? 'Sticker colours…' : 'Livery colours…', '', 'liveryColours', { tip: `Every colour in this ${app.stickerPage ? 'sticker' : 'livery'}, to change them in one go` }],
         ['Palettes…', '', 'openPalettes', { tip: 'Named colour sets you can keep and use again' }]]),
     ],
     View: [
       ['Layers and Properties', 'Tab', 'show:pane', { tick: app.show.pane }],
       ['Fit to screen', 'F', 'fit'], 0,
-      ['Panel outlines', '', 'show:outlines', { tick: app.show.outlines, needs: 1 }], ['Template lines', '', 'show:lines', { tick: app.show.lines, needs: 1 }], ['Mesh', '', 'show:mesh', { tick: app.show.mesh, needs: 1 }], 0,
+      ...(app.stickerPage ? [] : [['Panel outlines', '', 'show:outlines', { tick: app.show.outlines, needs: 1 }], ['Template lines', '', 'show:lines', { tick: app.show.lines, needs: 1 }], ['Mesh', '', 'show:mesh', { tick: app.show.mesh, needs: 1 }], 0,
       ['Exclusion zone', '', '', { sub: [
         ['Show', '', 'toggleZone', { tick: actions.zoneOn(), needs: 1, tip: 'Shows where a league\'s broadcast decals go, so you can keep your paint clear of them' }],
         ['League…', '', 'pickZoneLeague', { needs: 1, tip: 'Pick which league\'s exclusion zone to show' }],
@@ -378,11 +388,11 @@ export function initUI(app, actions, version) {
         ['Exclusion zone', '', 'toggleZoneOnCar', { tick: actions.zoneOnCar(), needs: 1, tip: 'Paints the exclusion zone onto the car, so you can see it in the sim. ' + SIM_TIP }],
         ['Kit decals', '', 'toggleKitOnCar', { tick: actions.kitOnCar('decals'), needs: 1, off: !actions.kitSets(), tip: `Paints the kit decals on show onto the car, so you can see them in the sim. ${SIM_TIP}` }],
         ['Number and sponsor boxes', '', 'toggleBoxesOnCar', { tick: actions.kitOnCar('boxes'), needs: 1, off: !actions.hasBoxes(), tip: `Paints the number and sponsor boxes onto the car, so you can see them in the sim. ${SIM_TIP}` }],
-      ] }], 0,
+      ] }], 0]),
       ['Theme', '', '', { sub: [['Light', '', 'theme:light', { tick: app.theme === 'light' }], ['Dark', '', 'theme:dark', { tick: app.theme === 'dark' }], ['Match system', '', 'theme:system', { tick: app.theme === 'system' }]] }],
       ['Accent colour', '', '', { sub: ACCENTS.map(([k, name]) => [name, '', 'accent:' + k, { tick: app.accent === k }]) }],
     ],
-    Help: [...(app.mapperPage ? [] : [['Tutorials', '', '', { sub: [['Getting set up', '', 'tour', { tip: 'The screen dims and walks you through the tabs, a template, Live and your first painted panel' }], ['Painting', '', 'tour:painting', { tip: 'The tools on the left, picking a colour, and the spec map' }], ['Maps', '', 'tour:maps', { tip: 'Finding a map for your car, or making one: pairs, centrelines and links' }], ['Gradients', '', 'tour:gradients', { tip: 'The car gradient: one fade along the whole car, and which panels sit where' }], ['Library', '', 'tour:library', { tip: 'Your pictures and shapes, and searching for icons' }], ['Drawing shapes', '', 'tour:shapes', { tip: 'Drawing a shape of your own and keeping it in the library' }]] }], 0]), ['Keyboard shortcuts…', 'F1', 'shortcuts'], ["What's new…", '', 'whatsnew', { tip: 'What changed in each version' }], ['About…', '', 'about']],
+    Help: [...(app.mapperPage || app.stickerPage ? [] : [['Tutorials', '', '', { sub: [['Getting set up', '', 'tour', { tip: 'The screen dims and walks you through the tabs, a template, Live and your first painted panel' }], ['Painting', '', 'tour:painting', { tip: 'The tools on the left, picking a colour, and the spec map' }], ['Maps', '', 'tour:maps', { tip: 'Finding a map for your car, or making one: pairs, centrelines and links' }], ['Gradients', '', 'tour:gradients', { tip: 'The car gradient: one fade along the whole car, and which panels sit where' }], ['Library', '', 'tour:library', { tip: 'Your pictures and shapes, and searching for icons' }], ['Drawing shapes', '', 'tour:shapes', { tip: 'Drawing a shape of your own and keeping it in the library' }]] }], 0]), ['Keyboard shortcuts…', 'F1', 'shortcuts'], ["What's new…", '', 'whatsnew', { tip: 'What changed in each version' }], ['About…', '', 'about']],
   });
   const itemHtml = (it) => {
     if (!it) return '<hr>';
@@ -419,12 +429,18 @@ export function initUI(app, actions, version) {
     const why = $('m-carnote'); // Live came on, went off or paused: only this line of the Map panel follows
     if (why) { why.textContent = carNote(); why.hidden = !why.textContent; }
     const nm = $('doc-name');
-    nm.hidden = !app.projectId;
+    nm.hidden = !app.projectId && !app.stickerPage;
     if (document.activeElement !== nm) nm.value = app.doc.name || '';
+    if (app.stickerPage) {
+      nm.setAttribute('aria-label', 'Sticker name');
+      const by = $('doc-by');
+      by.hidden = $('btn-back').hidden = false;
+      if (document.activeElement !== by) by.value = app.doc.by || '';
+    }
     const bare = !app.doc.template;
-    $('modes').innerHTML = [['map', 'Map', bare ? NEEDS : 'Which panel is which, their twins and where they meet'], ['paint', 'Paint', 'Shapes, text and logos'], ['parts', 'Parts', bare ? NEEDS : app.doc.target === 'car' ? 'Mirrors, door handles, name plate, pit box and pitboard' : 'The small parts with a colour of their own'], ['finish', 'Spec', 'Finishes: gloss, satin, matte, metallic, chrome and more']].filter(([id]) => (id !== 'finish' || app.doc.target === 'car')).map(([id, name, tip]) =>
+    $('modes').innerHTML = [['map', 'Map', bare ? NEEDS : 'Which panel is which, their twins and where they meet'], ['paint', 'Paint', 'Shapes, text and logos'], ['parts', 'Parts', bare ? NEEDS : app.doc.target === 'car' ? 'Mirrors, door handles, name plate, pit box and pitboard' : 'The small parts with a colour of their own'], ['finish', 'Spec', 'Finishes: gloss, satin, matte, metallic, chrome and more']].filter(([id]) => (id !== 'finish' || app.doc.target === 'car') && (!app.stickerPage || id === 'paint' || id === 'finish')).map(([id, name, tip]) =>
       `<button data-mode="${id}"${tip ? ` title="${tip}"` : ''}${bare && (id === 'map' || id === 'parts') ? ' disabled' : ''} aria-pressed="${app.mode === id}">${name}</button>`).join('');
-    const strip = app.workshop ? SHAPE_TOOLS : app.mode === 'map' ? MAP_TOOLS : app.mode === 'finish' ? FINISH_TOOLS : app.mode === 'parts' ? (app.board ? BOARD_TOOLS : PART_TOOLS) : TOOLS;
+    const strip = app.workshop ? SHAPE_TOOLS : app.stickerPage ? (app.mode === 'finish' ? STICKER_FINISH_TOOLS : STICKER_TOOLS) : app.mode === 'map' ? MAP_TOOLS : app.mode === 'finish' ? FINISH_TOOLS : app.mode === 'parts' ? (app.board ? BOARD_TOOLS : PART_TOOLS) : TOOLS;
     const attrs = (id) => `data-tool="${id}" aria-label="${TIPS[id][0]}"${bare && PANEL_TOOLS.includes(id) ? ' aria-disabled="true"' : ''} aria-pressed="${id === (actions.groupEditing() && app.tool === 'mpick' ? 'mgroup' : app.tool)}"`;
     $('tools').innerHTML = strip.map(([name, ids]) => `<div class="tgrp"${name ? ` role="group" aria-label="${name}"` : ''}><div class="tpair">${ids.map((id) => `<button class="tool" ${attrs(id)}>${svg(id)}</button>`).join('')}</div>${name ? `<div class="gname" aria-hidden="true">${name}</div>` : ''}</div>`).join('<hr>');
     // The tool's own choices are the first card in the pane. Without Properties (hidden, or while
@@ -487,7 +503,7 @@ export function initUI(app, actions, version) {
       if (g && !headed.has(g.id)) { headed.add(g.id); rows.push(head(g, shown.filter((x) => x.groupId === g.id))); }
       if (!g || (!g.collapsed && !(g.id === PARTS && d.target === 'car'))) rows.push(layerRow(l));
     }
-    rows.push(`<div class="row${app.sel === 'base' ? ' sel' : ''}" data-layer="base"><span class="sw" style="background:${esc(d.baseColor)}"></span><span class="name">Base coat</span></div>`);
+    if (!d.clear) rows.push(`<div class="row${app.sel === 'base' ? ' sel' : ''}" data-layer="base"><span class="sw" style="background:${esc(d.baseColor)}"></span><span class="name">Base coat</span></div>`);
     return gutted(rows.join(''));
   }
   const field = (label, html) => `<label class="field"><span>${label}</span>${html}</label>`;
@@ -682,7 +698,7 @@ export function initUI(app, actions, version) {
   // Where layers show on the car, the same in Properties and the Finish panel: what stays on or
   // off is a switch, what does something is a button. more: that panel's own buttons, after these
   function onCarHtml(ls, l, more = '') {
-    if (app.mode === 'parts') return flipBtns(); // what is on a board stays on it
+    if (app.mode === 'parts' || app.stickerPage) return app.mode === 'finish' ? '' : flipBtns(); // what is on a board stays on it
     const on = (k) => (ls.some((x) => x[k]) ? ' checked' : ''), pics = ls.filter((x) => x.type === 'text' || x.type === 'image');
     return `<label class="switch" title="Mirror to paired panel or across centreline${app.mode === 'paint' ? ' (Ctrl+M)' : ''}">Mirrored<input id="f-mirrored" type="checkbox"${on('mirrored')}></label>` +
       (pics.length ? `<label class="switch" title="Off: it reads the right way round on both sides. On: a true mirror image.">Reverse the other side<input id="f-mirrorFlip" type="checkbox"${pics.some((x) => x.mirrorFlip) ? ' checked' : ''}${pics.some((x) => x.mirrored) ? '' : ' disabled'}></label>` : '') +
@@ -772,7 +788,7 @@ export function initUI(app, actions, version) {
     }
     const l = app.doc.layers.find((x) => x.id === app.sel);
     if (l && l.pattern) return patternHtml(l);
-    if (!l) return PAINTERS.includes(app.tool) ? colourCard(null) : '<div class="note">Click a layer, or something on the car, to change it.</div>';
+    if (!l) return PAINTERS.includes(app.tool) ? colourCard(null) : `<div class="note">Click a layer${app.stickerPage ? '' : ', or something on the car,'} to change it.</div>`;
     if (l.car) { // one fade over the whole car: its colours and car lines are set in its own window
       // Every car gradient on the car shares its groups of panels: which one paints which only matters with
       // two or more. It is a trim like any other, but named for what it does here.
@@ -843,7 +859,7 @@ export function initUI(app, actions, version) {
     for (const list of [google, uploaded, used, rest]) list.sort((a, b) => a.localeCompare(b)); // A to Z within each heading
     const row = (f) => `<button type="button" data-font="${esc(f)}" aria-pressed="${f === l.font}" style="font-family:${esc(`"list ${f.replace(/["\\]/g, '')}", "${f.replace(/["\\]/g, '')}", var(--ui)`)}">${esc(f)}</button>`;
     const part = (list, label) => (!list.length ? '' : `<div class="sub">${label}</div>` + list.map(row).join(''));
-    const fonts = mine.length ? part(google, 'Google fonts added') + part(uploaded, 'Uploaded fonts') + part(used, 'Used in this livery') + part(rest, 'All fonts') : rest.map(row).join('');
+    const fonts = mine.length ? part(google, 'Google fonts added') + part(uploaded, 'Uploaded fonts') + part(used, app.stickerPage ? 'Used in this sticker' : 'Used in this livery') + part(rest, 'All fonts') : rest.map(row).join('');
     const weights = actions.fontWeights(l.font);
     const weight = weights.length < 2 ? '' : field('Weight', `<select id="f-fontWeight" title="How thick the letters are">${weights.map((w) => opt(w, WEIGHT_NAMES[w], w === (l.fontWeight || 400))).join('')}</select>`);
     return field('Text', `<textarea id="f-text" rows="2" spellcheck="false" title="Enter starts a new line">${esc(l.text)}</textarea>`) +
@@ -1146,7 +1162,7 @@ export function initUI(app, actions, version) {
   function usedColours(max = 14) {
     const n = new Map();
     const add = (c) => { const h = hexOf(c || ''); if (h) n.set(h, (n.get(h) || 0) + 1); };
-    add(app.doc.baseColor);
+    if (!app.doc.clear) add(app.doc.baseColor);
     for (const l of app.doc.layers) if (l.visible && !isArea(l)) { add(layerColour(l)); add(outlineColour(l)); } // an area paints nothing
     // in the order they sit in the livery (base coat, then back to front), so
     // a swatch does not jump about when a colour is used more or less
@@ -1838,6 +1854,17 @@ export function initUI(app, actions, version) {
   }
   const pickProject = (list) => pickList({ title: 'Open from this browser', empty: 'No liveries kept in this browser yet.',
     items: list.map((p) => ({ id: p.id, thumb: p.thumb, name: p.name || 'untitled', note: p.updatedAt ? ago(p.updatedAt) : '' })) });
+  const pickSticker = (list) => pickList({ title: 'Open a sticker', empty: 'No stickers saved yet.',
+    items: list.map((p) => ({ id: p.id, thumb: p.thumb, name: p.name, note: [p.by && 'by ' + p.by, p.updatedAt && ago(p.updatedAt)].filter(Boolean).join(' · ') })) });
+  // the sticker on the page has changes: → 'save', 'drop', or null to stay with it
+  async function saveFirst(name) {
+    const p = ask({ title: 'Save your changes first?', body: `${esc(name)} has changes that are not saved.`, ok: 'Save' });
+    acts.innerHTML = '<button type="button" class="btn bad">Don\'t save</button>';
+    acts.onclick = (e) => { if (e.target.closest('button')) dlg.close('drop'); };
+    const ok = await p, drop = dlg.returnValue === 'drop';
+    acts.innerHTML = ''; acts.onclick = null;
+    return ok ? 'save' : drop ? 'drop' : null;
+  }
   const NUM_TIP = 'Your paint has its own numbers, so iRacing does not stamp its own over them';
   // a folder on this computer in a window: its name with Change…, or Choose… while there is none.
   // more: other buttons, [id, label, tip]
@@ -1938,9 +1965,9 @@ export function initUI(app, actions, version) {
   // An imported palette's colours join as more rows, and nothing is kept until Apply.
   async function liveryColours(rows, save) {
     const row = (r, k) => `<div class="lcrow"><input id="lc-pick-${k}" type="color" value="${esc(r.color)}" title="Choose a colour" aria-label="Colour"><input id="lc-hex-${k}" class="mono" type="text" maxlength="7" spellcheck="false" value="${esc(r.color)}" aria-label="Hex">` +
-      `<input id="lc-n-${k}" type="text" maxlength="40" value="${esc(r.name)}" aria-label="Name"${k ? '' : ' disabled title="The Base coat colour keeps this name, so it goes on the Base coat wherever a palette of these is used"'}></div>`;
+      `<input id="lc-n-${k}" type="text" maxlength="40" value="${esc(r.name)}" aria-label="Name"${k || app.doc.clear ? '' : ' disabled title="The Base coat colour keeps this name, so it goes on the Base coat wherever a palette of these is used"'}></div>`;
     const p = ask({
-      title: save ? 'Save as a palette' : 'Livery colours', ok: save ? 'Save' : 'Apply',
+      title: save ? 'Save as a palette' : app.stickerPage ? 'Sticker colours' : 'Livery colours', ok: save ? 'Save' : 'Apply',
       body: (save ? `<label><span>Palette name</span><input id="lc-name" type="text" maxlength="40" value="${esc(app.doc.name || 'My palette')}"></label>` : '<div class="note" id="lc-note" role="status">Change a colour here and everything in it changes too.</div>') +
         rows.map(row).join(''),
     });
@@ -2004,8 +2031,13 @@ export function initUI(app, actions, version) {
   // shapesOnly: pictures are left out (a shape is being drawn, and only shapes can join it)
   // specOnly: opened on the Spec tab, where only a thing's outline counts: no colours to set
   // kits: logo kits (js/logos.js), all under Logos; kitFont(kit) puts a kit's font on the page for its preview
-  async function library(lib, { remove, search, fetchIcon, flags, patternPicture, shapesOnly = false, specOnly = false, kits = [], kitFont = () => {} }) {
+  // stickers: with the Stickers tab, whose tiles and Make a sticker open the maker (openMaker(id));
+  // noCar: opened in the maker itself, where there are no panels to put a pattern on
+  let relist = null; // the open window, listed again: see libraryChanged
+  const libraryChanged = (lib) => { if (relist) relist(lib); };
+  async function library(lib, { stickers = false, openMaker, noCar = false, remove, search, fetchIcon, flags, patternPicture, shapesOnly = false, specOnly = false, kits = [], kitFont = () => {} }) {
     let tab = shapesOnly ? (lib.shapes.length ? 'shapes' : 'search') : lib.logos.length ? 'logos' : lib.shapes.length ? 'shapes' : 'search', picked = null;
+    let dropping = null; // the sticker about to be deleted, once that is confirmed
     let query = '', hits = null, found = null, shown = 0, state = ''; // hits: what the last search matched; found: those drawn so far; state: '' | 'busy' | a message
     let only = '', ticket = 0; // only: the one set shown, or '' for all of them; ticket: which search or page is the latest
     const PAGE = 64; // drawn at a time: each find's drawing has to be fetched
@@ -2041,7 +2073,7 @@ export function initUI(app, actions, version) {
         `<div class="kitside"><button type="button" class="btn" data-kitopen="" title="All the logos" style="align-self:flex-start">← Back</button>${!k.variants ? '' : `<div class="kitforms" role="group" aria-label="What to add">${k.variants.map((v, i) => `<button type="button" class="btn" data-kitform="${i}" aria-pressed="${i === st.variant}">${esc(v.name)}</button>`).join('')}</div>`}${k.words.map((t, i) => `<label class="kitfield"><input type="text" data-kitword="${i}" value="${esc(st.texts[i])}" spellcheck="false" autocomplete="off" aria-label="${t.service ? 'Service' : 'Name'}"></label>`).join('')}` +
         (specOnly ? '<div class="note">Only its outline is used here: it changes the shine, not the paint.</div>' : k.locked ? '<div class="note">This logo keeps its own colours.</div>' : k.colours.filter((c) => k.parts.some((p) => p.colour === c.key) || k.words.some((t) => t.colour === c.key)).map((c) => `<div class="kitcol"><span>${esc(c.name)}</span><span class="kitpick"><button type="button" class="eye" data-kitundo="${esc(c.key)}" title="Back to ${c.hex}" aria-label="Reset ${esc(c.name)} colour">${svg('reset')}</button><input type="color" id="kit-c-${esc(c.key)}" data-kitcol="${esc(c.key)}" value="${st.colours[c.key]}" aria-label="${esc(c.name)} colour"></span></div>`).join('') +
         '<button type="button" class="btn" data-kitreset style="align-self:flex-start">Reset colours</button>') +
-        '<button type="button" class="btn main" data-kitadd style="margin-top:auto">Add to livery</button></div></div>';
+        '<button type="button" class="btn main" data-kitadd style="margin-top:auto">' + (noCar ? 'Add to sticker' : 'Add to livery') + '</button></div></div>';
     };
     // the Flags tab: every flag, narrowed as you type
     let flagQ = '', flagAll = null, flagState = '';
@@ -2071,13 +2103,16 @@ export function initUI(app, actions, version) {
     const show = () => { if (tab === 'search' && $('lib-found')) { $('lib-only').innerHTML = filters(); $('lib-found').innerHTML = results(); } };
     const draw = () => {
       const sets = shapesOnly ? [] : lib.sets || []; // several layers saved as one: not something a shape can be drawn from
-      const tabs = [['logos', `Your pictures${lib.logos.length ? ' · ' + lib.logos.length : ''}`], ['shapes', `Your shapes${lib.shapes.length + sets.length ? ' · ' + (lib.shapes.length + sets.length) : ''}`], ...(shapesOnly ? [] : [['patterns', 'Patterns']]), ['search', 'Search icons'], ...(shapesOnly ? [] : [['flags', 'Flags']]), ...(shapesOnly || !kits.length ? [] : [['kits', 'Logos']])].filter(([k]) => !shapesOnly || k !== 'logos');
+      const tabs = [['logos', `Your pictures${lib.logos.length ? ' · ' + lib.logos.length : ''}`], ['shapes', `Your shapes${lib.shapes.length + sets.length ? ' · ' + (lib.shapes.length + sets.length) : ''}`], ...(!stickers || shapesOnly ? [] : [['stickers', `Stickers${lib.stickers.length ? ' · ' + lib.stickers.length : ''}`]]), ...(shapesOnly || noCar ? [] : [['patterns', 'Patterns']]), ['search', 'Search icons'], ...(shapesOnly ? [] : [['flags', 'Flags']]), ...(shapesOnly || !kits.length ? [] : [['kits', 'Logos']])].filter(([k]) => !shapesOnly || k !== 'logos');
       const side = tab === 'logos' ? '<button type="button" class="btn" data-lib="file:">Picture from a file…</button>'
         : tab === 'shapes' ? (shapesOnly ? '' : '<button type="button" class="btn main" data-lib="draw:" title="A blank page and the drawing tools: what you draw is saved here as one shape">Draw a shape</button>') +
-          `<button type="button" class="btn" data-lib="shapefile:" title="What the file fills becomes a shape: it takes a colour and works as a stamp or a repeat's shape">Shape from an SVG file…</button>` : '';
+          `<button type="button" class="btn" data-lib="shapefile:" title="What the file fills becomes a shape: it takes a colour and works as a stamp or a repeat's shape">Shape from an SVG file…</button>`
+        : tab === 'stickers' ? (dropping ? '<button type="button" class="btn bad" data-dropsticker="yes">Delete</button><button type="button" class="btn" data-dropsticker="">Cancel</button>'
+          : '<button type="button" class="btn main" data-sticker="" title="Opens the sticker maker in a new tab. What you save there shows here">Make a sticker</button>') : '';
       const grid = tab === 'logos' ? lib.logos.map((it) => tile('logos', it, `<img alt="" src="${esc(it.thumb || it.src || '')}">`, true)).join('')
+        : tab === 'stickers' ? lib.stickers.map((it) => `<span class="tilewrap"><button type="button" class="tile" data-sticker="${esc(it.id)}" title="${esc(it.name)}${it.by ? ' by ' + esc(it.by) : ''}. Click to open it in the sticker maker"><img alt="" src="${esc(it.thumb)}"><span>${esc(it.name)}</span></button><button type="button" class="tilee" data-sticker="${esc(it.id)}" title="Edit in the sticker maker" aria-label="Edit ${esc(it.name)}">${svg('edit')}</button><button type="button" class="tilex" data-libx="stickers:${esc(it.id)}" title="Delete" aria-label="Delete ${esc(it.name)}">${svg('close')}</button></span>`).join('')
         : sets.map((it) => tile('sets', it, `<img alt="" src="${esc(it.thumb)}">`, true)).join('') + lib.shapes.map((it) => tile('shapes', it, shapeSvg(it), true)).join('');
-      const empty = tab === 'logos' ? 'Pictures you bring in are kept here.' : 'Shapes you save, search for or bring in from a file are kept here. Select several layers, right-click one and choose More › Save to library to keep them as one.';
+      const empty = tab === 'logos' ? 'Pictures you bring in are kept here.' : tab === 'stickers' ? 'Stickers you make are kept here. A sticker has its own colours and finishes.' : 'Shapes you save, search for or bring in from a file are kept here. Select several layers, right-click one and choose More › Save to library to keep them as one.';
       $('dlg-body').innerHTML = `<div class="tabs">${tabs.map(([k, name]) => `<button type="button" data-libtab="${k}" aria-pressed="${k === tab}">${name}</button>`).join('')}</div>` +
         (kitOf() ? kitBody(kitOf())
           : tab === 'kits' ? `<div class="tiles">${kits.map(kitTile).join('')}</div>`
@@ -2116,6 +2151,7 @@ export function initUI(app, actions, version) {
       catch { if (t === ticket) { state = offline; show(); } return; }
       await page();
     };
+    relist = (now) => { lib = now; if (dropping && !lib.stickers.some((x) => x.id === dropping.id)) dropping = null; if (['logos', 'shapes', 'stickers'].includes(tab)) draw(); }; // another tab saved something
     const p = ask({ title: 'Library', ok: null, cancel: 'Close', lightClose: true });
     dlg.classList.add('wide', 'lib');
     draw();
@@ -2131,7 +2167,9 @@ export function initUI(app, actions, version) {
     $('dlg-body').onclick = acts.onclick = async (e) => {
       const t = e.target.closest('button');
       if (!t) return;
-      if (t.dataset.libtab) { tab = t.dataset.libtab; kitId = null; draw(); return; }
+      if (t.dataset.libtab) { tab = t.dataset.libtab; kitId = dropping = null; draw(); return; }
+      if (t.dataset.sticker !== undefined) { openMaker(t.dataset.sticker); return; } // this window stays, and lists it once it is saved
+      if (t.dataset.dropsticker !== undefined) { if (t.dataset.dropsticker) { remove('stickers', dropping.id); lib.stickers = lib.stickers.filter((x) => x.id !== dropping.id); } dropping = null; draw(); return; }
       if (t.dataset.kitopen !== undefined) { kitId = t.dataset.kitopen || null; draw(); return; }
       if (t.dataset.kitform) { kitNow(kitOf()).variant = +t.dataset.kitform; draw(); return; }
       if (t.dataset.kitundo) { const k = kitOf(); kitNow(k).colours[t.dataset.kitundo] = kitColours(k)[t.dataset.kitundo]; draw(); return; }
@@ -2155,12 +2193,14 @@ export function initUI(app, actions, version) {
         return;
       }
       const [kind, id] = (t.dataset.libx || t.dataset.lib || '').split(':');
+      if (t.dataset.libx && kind === 'stickers') { dropping = lib.stickers.find((x) => x.id === id); draw(); return; } // hours of work can go: asked first
       if (t.dataset.libx) { remove(kind, id); lib[kind] = lib[kind].filter((x) => x.id !== id); draw(); return; }
       if (!kind) return;
       picked = kind === 'file' || kind === 'shapefile' || kind === 'draw' ? { kind } : { kind, item: lib[kind].find((x) => x.id === id) };
       dlg.close('ok');
     };
     await p;
+    relist = null;
     $('dlg-body').onclick = $('dlg-body').onkeydown = $('dlg-body').oninput = acts.onclick = null;
     acts.innerHTML = '';
     dlg.classList.remove('wide', 'lib');
@@ -2445,5 +2485,5 @@ export function initUI(app, actions, version) {
 
   // put the cursor in a Properties box, ready to type over what is there
   const focusField = (id) => { const el = $(id); if (el) { el.focus(); if (el.select) el.select(); } };
-  return { pickStop, refresh, refreshChrome, slid, say, tip, note, fixed, showCard, offer, closeOffer, ask, importDiffs, askText, zoneSubmit, pictureParts, pickList, oldItems, pickProject, carSetup, preferences, shortcuts, whatsNew, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
+  return { pickSticker, saveFirst, libraryChanged, pickStop, refresh, refreshChrome, slid, say, tip, note, fixed, showCard, offer, closeOffer, ask, importDiffs, askText, zoneSubmit, pictureParts, pickList, oldItems, pickProject, carSetup, preferences, shortcuts, whatsNew, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
 }

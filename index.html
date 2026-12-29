@@ -39,10 +39,12 @@ setTimeout(() => {
     <span class="brand"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h.01"/><path d="M7 5h.01"/><path d="M11 7h.01"/><path d="M3 7h.01"/><path d="M7 9h.01"/><path d="M3 11h.01"/><rect width="4" height="4" x="15" y="5"/><path d="m19 9 2 2v10c0 .6-.4 1-1 1h-6c-.6 0-1-.4-1-1V11l2-2"/><path d="m13 14 8-2"/><path d="m13 19 8-2"/></svg>Overspray<span class="beta">beta</span></span>
     <nav class="menus" id="menus" aria-label="Menus"></nav>
     <input class="docname" id="doc-name" type="text" maxlength="60" spellcheck="false" aria-label="Livery name" title="Click to rename" hidden>
+    <input class="docname" id="doc-by" type="text" maxlength="60" spellcheck="false" placeholder="Made by" aria-label="Made by" title="Who made it (optional). It is kept with the sticker" hidden>
     <div class="modes" id="modes" role="group" aria-label="Mode"></div>
     <div class="right">
       <button class="btn news" id="btn-news" hidden title="Overspray has been updated. See what changed">What's new</button>
       <button class="btn news" id="btn-update" hidden title="A new version of Overspray is out. Click to switch to it; your work is saved first">Update now</button>
+      <a class="btn" id="btn-back" href="./" title="To the livery painter" hidden>Back to Overspray</a>
       <button class="icon" id="btn-undo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg class="tb" viewBox="0 0 24 24"><path d="M9 14l-4 -4l4 -4"/><path d="M5 10h11a4 4 0 1 1 0 8h-1"/></svg></button>
       <button class="icon" id="btn-redo" title="Redo (Ctrl+Y or Ctrl+Shift+Z)" aria-label="Redo" disabled><svg class="tb" viewBox="0 0 24 24"><path d="M15 14l4 -4l-4 -4"/><path d="M19 10h-11a4 4 0 1 0 0 8h1"/></svg></button>
       <button class="icon" id="btn-theme" title="Light/Dark mode" aria-label="Switch between light and dark"><svg class="tb" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M12 3v18"/><path d="M12 14l7 -7"/><path d="M12 19l8.5 -8.5"/><path d="M12 9l4.5 -4.5"/></svg></button>
@@ -57,6 +59,7 @@ setTimeout(() => {
       <div class="acts"><button class="btn main" id="btn-empty-template">Open blank template…</button><button class="btn" id="btn-empty-paint">Start from a paint…</button><button class="btn" id="btn-empty-livery">Open a livery file…</button></div>
       <button class="btn tour" id="btn-tour" title="A short walk through setting up: the tabs, a template, Live and your first painted panel">Start tutorial</button>
       <p class="small">No template yet? <a href="https://www.tradingpaints.com/cartemplates" target="_blank" rel="noopener">Download one from Trading Paints</a></p>
+      <p class="small" id="empty-stickers" hidden>No car needed: <a href="?stickers" target="_blank" rel="noopener">Make stickers</a></p>
     </div>
     <div class="shapebox" id="shapebox" hidden><header><b>Draw a shape</b><span>Everything drawn here becomes one shape</span><span class="gap"></span><button class="btn" id="sb-wrap" data-act="wrap" title="One shape stretched round them all, like a rubber band" disabled>Wrap</button><button class="btn" id="sb-split" data-act="split" title="Undo a merge" disabled>Split</button><button class="btn" id="sb-fillIn" data-act="fillIn" title="Make it solid: its holes are filled" disabled>Fill in</button><i class="sep"></i><button class="btn" data-act="cancelShape" title="Throw this drawing away and go back to the livery">Cancel</button><button class="btn main" data-act="saveDrawnShape" title="Join everything drawn into one shape and keep it in Your shapes (Ctrl+S)">Save to library</button></header></div>
     <div class="toasts" id="toasts" role="status"></div>

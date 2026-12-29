@@ -160,6 +160,11 @@ body.reviewpage :is(#modes, #doc-name, #btn-news, [data-menu="File"], [data-menu
 /* the mapping page (?mapper): only the map is kept, so there is no Paint or Spec to go to */
 body.mapperpage :is(#modes, #doc-name, #btn-news) { display: none !important; }
 body.mapperpage.reviewlist #menus { display: flex !important; }
+/* the sticker maker (?stickers): there is no car, so nothing to send to one */
+body.stickerpage :is(#btn-live, #btn-news) { display: none !important; }
+body.stickerpage .bar .brand::after { content: " · stickers"; font: 400 14px var(--ui); color: var(--muted); }
+body.stickerpage #doc-by { width: 14ch; }
+body.stickerpage .bar .docname:not(:focus) { border-color: var(--line); }
 .reviews { pointer-events: auto; display: grid; gap: 12px; width: min(460px, calc(100vw - 40px)); max-height: 80vh; overflow: auto; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--fg); }
 .reviews h3 { margin: 0; }
 .rfolder { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -428,6 +433,9 @@ input[type="color"]:disabled { opacity: .45; cursor: default; }
 .mtile svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: calc(1.6px * var(--box, 1)); stroke-linecap: round; stroke-linejoin: round; }
 .mtile svg path[fill="currentColor"] { stroke: none; }
 .mx, .tilex { position: absolute; right: -7px; top: -7px; width: 17px; height: 17px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--outline); background: var(--panel); color: var(--text); }
+.tilee { position: absolute; left: 5px; top: 5px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; border: 1px solid var(--outline); background: var(--panel); color: var(--text); }
+.tilee svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.tilee:hover { background: var(--hover); }
 .mx svg, .tilex svg { width: 9px; height: 9px; fill: none; stroke: currentColor; stroke-width: calc(2.6px * var(--box, 1)); stroke-linecap: round; }
 .mx:hover, .tilex:hover { background: var(--text); color: var(--panel); }
 
@@ -481,6 +489,7 @@ button.link:focus-visible { outline: 2px solid var(--text); outline-offset: 1px;
 .maptable .switch { min-height: 30px; }
 .btn { min-height: var(--h); padding: 0 12px; border: 1px solid var(--grey); background: var(--grey); color: var(--on-fill); font-weight: 600; }
 .btn:hover:not(:disabled) { background: var(--grey-hover); border-color: var(--grey-hover); }
+a.btn { display: inline-flex; align-items: center; border-radius: var(--r); text-decoration: none; }
 .btn.main, .btn[aria-pressed="true"] { background: var(--main); border-color: var(--main); }
 .btn.main:hover:not(:disabled), .btn[aria-pressed="true"]:hover:not(:disabled) { background: var(--main-hover); border-color: var(--main-hover); }
 .btn.bad { background: var(--delete); border-color: var(--delete); }

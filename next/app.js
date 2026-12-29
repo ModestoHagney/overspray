@@ -8,7 +8,7 @@
 // finishes by colour, by layer, or by a drawn area.
 
 import {
-  SIZE, NEAR, GOOGLE_FONTS, createDoc, renderPaint, renderSpec, seeThroughMask, seeThroughView, buildDragCache, renderPaintWithDrag,
+  SIZE, NEAR, GOOGLE_FONTS, createDoc, renderPaint, renderSpec, seeThroughMask, seeThroughView, checkers, paintedBox, buildDragCache, renderPaintWithDrag,
   serializeDoc, deserializeDoc, regenerateText, bendPicture, textFont, TEXT_FONTS, layerCorners, layerMatrix, newId,
   createTextLayer, createImageLayer, createFillLayer, loadImage, registerCustomFont, paintLayers,
   MATERIALS, resolveParams, fadeStyleOf, cleanCredits, cleanRepeat, readPalettes,
@@ -113,6 +113,13 @@ export const app = {
   // opened with ?mapper: the ordinary screen for making maps only, with the map commands on the page
   // (see mapcommands.js). No livery is kept there; the map saves itself to the maps folder chosen there
   mapperPage: /[?&]mapper\b/.test(location.search) && !/[?&](review|admin)\b/.test(location.search),
+  // stickers are being built on the test copy only
+  // ponytail: this and holoShown (ui.js) go when they are released, all at once
+  stickersOn: !!persist.COPY,
+  // opened with ?stickers (or ?stickers=<id>, one from the library): the painter on a clear page with no
+  // car. No livery is open there; what is made is kept in the library (see the sticker maker, below)
+  stickerPage: !!persist.COPY && /[?&]stickers\b/.test(location.search) && !/[?&](review|admin|mapper)\b/.test(location.search),
+  sticker: { id: null, saved: '' },   // the one open there: its id in the library (null: not saved yet), and what it held when it was last saved
   mapping: null,                      // the car being mapped there: { car, file (its name once saved), saved (the map as last saved), warned }
   mapsDir: null,                      // the maps folder: { name, ok (it can be written to now) }
   mapMark: null,                      // panels whose corner and edge numbers show on the sheet: ids
@@ -344,6 +351,7 @@ const baseSig = (doc) => `${doc.baseColor}|${doc.baseMaterial || ''}|${JSON.stri
 let seen = null; // { sigs, base } of the last picture made in full
 let kept = null; // { cache, sigs, base }: the parts kept round what is moving
 let clearView = null; // the checkerboard over see-through name plates, made with `composite`
+let clearFill = null; // a fainter checkerboard, under a sticker: thin lettering has to read against it
 let accurate = false; // whether `composite` was made the accurate way
 let sansGuide = false; // whether `composite` was made without the guide layer
 // on the Map tab the sheet draws the map itself, so the guide (a picture of it, for the car) stays off the sheet
@@ -402,7 +410,7 @@ function draw() {
   ctx.shadowColor = 'rgba(10, 16, 28, .3)';
   ctx.shadowBlur = 28 * dpr;
   ctx.shadowOffsetY = 6 * dpr;
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = doc.clear ? (clearFill ??= checkers(ctx, '#e6e8ec')) : '#ffffff';
   ctx.fillRect(0, 0, SIZE, SIZE);
   ctx.restore();
   ctx.imageSmoothingQuality = 'high';
@@ -477,7 +485,7 @@ function draw() {
   if (tools) tools.drawOverlay(ctx, accent);
   if (carGrad) { carGrad.drawOverlay(ctx, accent); carGrad.sync(); }
   $('zoom-readout').textContent = Math.round(app.view.zoom * 100) + '%';
-  $('empty').hidden = !!(doc.template || doc.layers.length);
+  $('empty').hidden = !!(doc.template || doc.layers.length || doc.clear);
   showPos();
 }
 // the selection's top-left corner on the sheet, for the position boxes
@@ -589,7 +597,7 @@ async function applySnap(snap) {
   relight(); // the step can have changed a group
   leaveTab();
   if (app.mode === 'parts') atParts();
-  else if (!fixedSel() && !app.doc.layers.some(l => l.id === app.sel)) app.sel = 'base';
+  else if (!fixedSel() && !app.doc.layers.some(l => l.id === app.sel)) app.sel = app.doc.clear ? null : 'base';
   syncUndo();
   change();
   skipCapture = true; // after change(), which clears it for real edits
@@ -765,6 +773,7 @@ async function runSave() {
   const data = serializeDoc(app.mapperPage ? { ...app.doc, car: null, customNumber: false, layers: app.doc.layers.filter(l => l !== guideLayer(app.doc)) } : pairGuide === null ? app.doc : { ...app.doc, layers: app.doc.layers.flatMap(l => (l !== guideLayer(app.doc) ? l : pairGuide || [])) });
   if (app.workshop || app.reviewPage) { capture(data); if (app.reviewPage) liveSoon(); return; } // a shape being drawn: it has undo steps, but it is never saved as the livery nor sent to the car
   if (app.mapperPage) { capture(data); liveSoon(); await saveMapFile(); return; } // only the map is kept, in its folder
+  if (app.stickerPage) { capture(data); await keepDraft(data); return; } // the library keeps it once it is saved
   const json = JSON.stringify(data); // stringify before capture, which is free to intern
   capture(data);
   if (!app.projectId && (app.doc.layers.length || app.doc.template)) { // something in it: kept from now on
@@ -791,6 +800,114 @@ async function runSave() {
   }
   liveSoon();
 }
+
+// ---- ?stickers: the sticker maker ----
+// A sticker is a livery with no base coat and no car (doc.clear), kept in the library once it is
+// saved. Until then what is on the page is kept as it changes, so a closed tab loses nothing. Each
+// tab has its own place for that, held by a lock (as a livery is, see claim), so two never share one.
+const NO_NAME = 'Untitled sticker', PLACE_KEY = 'overspray-sticker';
+let place = null, placeHas = false; // the tab's place, and whether anything is kept in it
+const draftKey = (n) => 'sticker-draft-' + n;
+function newStickerDoc() {
+  const doc = newDoc();
+  doc.clear = true;
+  doc.name = NO_NAME;
+  return doc;
+}
+// what a sticker holds, to tell if it has changed. Text's picture is left out: it is drawn again when its font arrives
+const stickerSum = (data) => JSON.stringify(data, function (k, v) { return k === 'src' && this.type === 'text' ? undefined : v; });
+const stickerUnsaved = (data = serializeDoc(app.doc)) => app.stickerPage && !!(data.layers.length || app.sticker.id) && stickerSum(data) !== app.sticker.saved;
+async function keepDraft(data) {
+  const keep = stickerUnsaved(data);
+  if (!place || (!keep && !placeHas)) return;
+  try {
+    await persist.saveSetting(draftKey(place), keep ? { id: app.sticker.id, doc: JSON.stringify(data) } : null);
+    placeHas = keep;
+    saveWarned = false;
+  } catch { if (!saveWarned) { saveWarned = true; ui.say("Could not keep this sticker as you go: the browser's storage may be full. Save it before you close the page", true, 'save'); } }
+}
+// place n, if no other tab has it → a function that lets it go again, or null
+const holdPlace = (n) => (!navigator.locks ? Promise.resolve(() => {}) : new Promise((res) => navigator.locks.request(`${persist.DB_NAME}:sticker:${n}`, { ifAvailable: true }, (lock) => (lock ? new Promise((letGo) => res(letGo)) : res(null))).catch(() => res(() => {}))));
+// The place this tab takes: the one it had before a reload, else one with an unfinished sticker in it
+// (want: only that sticker's), else an empty one. → what was kept there, or null
+async function takePlace(want) {
+  let had = 0;
+  try { had = +sessionStorage.getItem(PLACE_KEY) || 0; } catch { /* storage blocked */ }
+  const all = [...new Set([had, 1, 2, 3, 4, 5, 6, 7, 8, 9])].filter(Boolean), ok = (d) => !!d && (!want || d.id === want);
+  for (const wanted of [ok, (d) => !d]) for (const n of all) {
+    const letGo = await holdPlace(n);
+    if (!letGo) continue;
+    const d = await persist.loadSetting(draftKey(n)).catch(() => null) || null;
+    if (!wanted(d)) { letGo(); continue; }
+    place = n; placeHas = !!d;
+    try { sessionStorage.setItem(PLACE_KEY, n); } catch { /* it takes the first one after a reload */ }
+    return d;
+  }
+  return null; // ponytail: nine unfinished ones at once: a tenth is not kept until it is saved
+}
+// the page as it opens → what to say about it, or ''
+async function startStickers() {
+  const id = (/[?&]stickers=([\w-]+)/.exec(location.search) || [])[1] || null;
+  document.body.classList.add('stickerpage');
+  document.title = 'Stickers · Overspray';
+  app.sel = null;
+  app.doc = newStickerDoc();
+  const draft = await takePlace(id).catch(() => null);
+  let say = '';
+  try {
+    if (draft) {
+      app.doc = await deserializeDoc(JSON.parse(draft.doc));
+      app.sticker = { id: draft.id, saved: '' };
+      say = 'Your unfinished sticker is back. New starts an empty one';
+    } else if (id) {
+      const body = await persist.loadLibraryItem(id);
+      if (!body || !body.doc) throw new Error('gone');
+      app.doc = await deserializeDoc(body.doc);
+      app.sticker = { id, saved: stickerSum(serializeDoc(app.doc)) };
+    }
+  } catch { app.doc = newStickerDoc(); say = 'That sticker could not be opened, so this is an empty one'; }
+  app.doc.clear = true;
+  stickerAddress();
+  return say;
+}
+// a reload opens the same one again
+const stickerAddress = () => { try { history.replaceState(null, '', '?stickers' + (app.sticker.id ? '=' + app.sticker.id : '')); } catch { /* the address stays as it was */ } };
+async function openSticker(doc, id) {
+  await setDoc(doc, null);
+  app.sticker = { id, saved: stickerSum(serializeDoc(doc)) };
+  stickerAddress();
+  ui.refresh();
+}
+// before another takes the page → false when it should stay
+async function letStickerGo() {
+  if (!stickerUnsaved()) return true;
+  const what = await ui.saveFirst(app.doc.name);
+  return what === 'drop' || (what === 'save' && await saveSticker());
+}
+// copy: kept as another one, and that is then the one open → whether it was saved
+async function saveSticker(copy = false) {
+  if (libStuck) { ui.say('The library cannot be saved to this visit. Reload to try again', true); return false; }
+  const d = app.doc, sheet = paintLayers(shown().layers, { linearEdges: true });
+  const box = paintedBox(sheet.getContext('2d').getImageData(0, 0, SIZE, SIZE).data, SIZE, SIZE);
+  if (!box) { ui.tip('Nothing is painted yet'); return false; }
+  if (copy || d.name === NO_NAME) {
+    const name = await ui.askText({ title: copy ? 'Save a copy' : 'Save the sticker', label: 'Name', value: copy ? d.name + ' 2' : 'Sticker ' + (library.stickers.length + 1), ok: 'Save' });
+    if (!name) return false;
+    d.name = name.slice(0, 60);
+  }
+  const id = (!copy && app.sticker.id) || 'k' + newId(), data = serializeDoc(d), k = Math.min(1, 160 / Math.max(box.w, box.h)), t = document.createElement('canvas');
+  t.width = Math.max(1, Math.round(box.w * k)); t.height = Math.max(1, Math.round(box.h * k));
+  const g = t.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(sheet, box.x, box.y, box.w, box.h, 0, 0, t.width, t.height);
+  try { await persist.saveLibraryItem(id, { doc: data }); } catch { libFull(); return false; }
+  library.stickers = [{ id, name: d.name, by: d.by, w: box.w, h: box.h, thumb: t.toDataURL('image/webp', 0.85), updatedAt: Date.now() }, ...library.stickers.filter(x => x.id !== id)];
+  if (!await saveLibrary()) return false;
+  app.sticker = { id, saved: stickerSum(data) };
+  stickerAddress();
+  change({ now: true }); // the name can be new; and what was kept as unfinished goes
+  ui.say(`${d.name} is saved in Library › Stickers`);
+  return true;
+}
+addEventListener('beforeunload', (e) => { if (app.stickerPage && stickerUnsaved()) { flush(); e.preventDefault(); } });
 
 // ---- ?mapper: the map saves itself to the maps folder ----
 // One new file for each car opened, by the car and the time; more saves go to that
@@ -1129,7 +1246,7 @@ async function setDoc(doc, projectId) {
   await flush();
   if (projectId && !await claim(projectId)) return false;
   if (!projectId) { if (letGo) letGo(); letGo = heldId = null; }
-  remember(projectId);
+  if (!app.stickerPage) remember(projectId);
   mapAsk++; if (ui) ui.closeOffer(); // about the livery before
   app.hidLinks.clear();
   if (tools) tools.cancel();
@@ -1144,7 +1261,7 @@ async function setDoc(doc, projectId) {
   leaveTab();
   oneSparkle(doc); // an older livery could have a different sparkle on each layer: they all take the first one's
   app.projectId = projectId;
-  app.sel = 'base';
+  app.sel = doc.clear ? null : 'base'; app.sels = [];
   lastJson = null;
   ensureDocFonts();
   fit();
@@ -1331,15 +1448,16 @@ const handCursor = () => cv.classList.toggle('pan', (spaceHeld || app.tool === '
 // The library's list: pictures and sets as { id, name, thumb, … } without
 // their data, which is read from storage only when one is used (libBody);
 // shapes and palettes, which are small, in full. See js/library.js.
-let library = { logos: [], shapes: [], sets: [], palettes: [] }; // sets: several layers kept as one thing (a badge in three colours, a logo with its lettering)
+let library = { logos: [], shapes: [], sets: [], stickers: [], palettes: [] }; // sets: several layers kept as one thing (a badge in three colours, a logo with its lettering)
 // The library is shared by every tab: a tab that saves it tells the others, which read it again,
 // so one tab never writes back an old copy over what another just added.
 const libTalk = 'BroadcastChannel' in self ? new BroadcastChannel(persist.DB_NAME + ':library') : null;
-const readLibrary = (lib) => ({ logos: Array.isArray(lib?.logos) ? lib.logos : [], shapes: Array.isArray(lib?.shapes) ? lib.shapes : [], sets: Array.isArray(lib?.sets) ? lib.sets : [], palettes: readPalettes(lib?.palettes) });
+const readLibrary = (lib) => ({ logos: Array.isArray(lib?.logos) ? lib.logos : [], shapes: Array.isArray(lib?.shapes) ? lib.shapes : [], sets: Array.isArray(lib?.sets) ? lib.sets : [], stickers: Array.isArray(lib?.stickers) ? lib.stickers : [], palettes: readPalettes(lib?.palettes) });
 let libStuck = false; // the old library could not be moved: nothing is saved this visit, so the move can be tried again
 const libFull = () => ui.say("Could not save to the library: the browser's storage may be full", true);
-const saveLibrary = () => (libStuck ? Promise.resolve() : persist.saveLibraryIndex(library).then(() => libTalk && libTalk.postMessage('saved')).catch(libFull));
-if (libTalk) libTalk.onmessage = async () => { try { library = readLibrary(await persist.loadLibraryIndex()); if (ui) ui.refresh(); } catch { /* keeps the copy it has */ } };
+// → whether it was saved
+const saveLibrary = () => (libStuck ? Promise.resolve(false) : persist.saveLibraryIndex(library).then(() => { if (libTalk) libTalk.postMessage('saved'); return true; }).catch(() => { libFull(); return false; }));
+if (libTalk) libTalk.onmessage = async () => { try { library = readLibrary(await persist.loadLibraryIndex()); if (ui) { ui.refresh(); ui.libraryChanged(library); } } catch { /* keeps the copy it has */ } };
 // a picture or set into the library: its data first, then the list that names it
 async function keepInLibrary(kind, entry, body) {
   if (libStuck) return;
@@ -1347,8 +1465,8 @@ async function keepInLibrary(kind, entry, body) {
   library[kind].unshift(entry);
   await saveLibrary();
 }
-// a listed picture's or set's data: { src } or { layers }, or null if it is gone
-const libBody = (item) => (item.src || item.layers ? Promise.resolve(item) : persist.loadLibraryItem(item.id).catch(() => null));
+// a listed picture's, set's or sticker's data: { src }, { layers } or { doc }, or null if it is gone
+const libBody = (item) => (item.src || item.layers || item.doc ? Promise.resolve(item) : persist.loadLibraryItem(item.id).catch(() => null));
 // a small picture of a library picture, for the Library window
 async function thumbOf(src) {
   try {
@@ -1446,7 +1564,7 @@ const newSeed = () => (Math.random() * 0x7fffffff) | 0;
 // do not have yet, else a plain one
 function nextMix(colors) {
   const has = new Set(colors.map(c => String(c || '').toLowerCase()));
-  const livery = [app.doc.baseColor, ...app.doc.layers.map(layerColour)].filter(Boolean).map(c => c.toLowerCase());
+  const livery = [app.doc.clear ? null : app.doc.baseColor, ...app.doc.layers.map(layerColour)].filter(Boolean).map(c => c.toLowerCase());
   return [...livery, '#ffffff', '#101114', '#808080'].find(c => !has.has(c)) || '#808080';
 }
 // What a repeat's copies take, or a stamp places, from its key: a ready-made
@@ -1557,6 +1675,19 @@ const actions = {
   zoomBy: (f) => setZoom(app.view.zoom * f),
   change,
 
+  // ---- stickers ----
+  // the sticker maker in a tab of its own, so the livery stays open; id: with that sticker from the library
+  openMaker(id = '') { const tab = window.open('?stickers' + (id ? '=' + id : ''), '_blank'); if (tab) tab.opener = null; else ui.say('Allow pop-ups for this site to open the sticker maker', true); },
+  async newSticker() { if (await letStickerGo()) await openSticker(newStickerDoc(), null); },
+  async pickSticker() {
+    const id = await ui.pickSticker(library.stickers);
+    if (!id || id === app.sticker.id || !await letStickerGo()) return;
+    try { await openSticker(Object.assign(await deserializeDoc((await persist.loadLibraryItem(id)).doc), { clear: true }), id); }
+    catch { ui.say('Could not open that sticker', true); }
+  },
+  copySticker: () => saveSticker(true),
+  madeBy(v) { app.doc.by = v.trim().slice(0, 60); change({ now: true }); },
+
   async newLivery() {
     const had = app.projectId && app.doc.name;
     await setDoc(newDoc(), null);
@@ -1582,6 +1713,7 @@ const actions = {
 
   // every change is saved by itself: this just does it now, and says so
   async save() {
+    if (app.stickerPage) return saveSticker();
     if (app.mapperPage) { const res = await saveMapFile(true); ui.say(res.error || `Saved ${res.saved}`, !!res.error); return; }
     if (await runSave() === false) ui.say(SAVE_FAILED, true, 'save');
     else if (app.projectId) ui.say(`Saved ${app.doc.name}`);
@@ -1592,6 +1724,7 @@ const actions = {
   async rename(name) {
     name = (name || '').trim().slice(0, 60);
     if (!name || name === app.doc.name) return ui.refreshChrome();
+    if (app.stickerPage) { app.doc.name = name; change({ now: true }); return; }
     const free = await freeName(name);
     app.doc.name = free;
     change({ now: true });
@@ -2669,7 +2802,7 @@ const actions = {
   // centreline) as well, and both sides follow every edit
   mirror() {
     const l = actions.selected(), ls = selectedLayers();
-    if (!l || app.mode === 'parts' || !canChange() || needTemplate()) return; // what is on a board stays on it
+    if (!l || app.stickerPage || app.mode === 'parts' || !canChange() || needTemplate()) return; // what is on a board stays on it
     // any of them mirrored: the switch is on, and this takes it off them all
     if (ls.some(x => x.mirrored)) { for (const x of ls) x.mirrored = false; change({ now: true }); return; }
     // every selected layer that has somewhere to mirror onto
@@ -2900,6 +3033,7 @@ const actions = {
   },
 
   setTool(id) {
+    if (app.stickerPage && !app.workshop && ['piece', 'stamp'].includes(id)) return; // no panels; and a stamp is for liveries
     if (id === 'piece' && needTemplate()) return;
     if (app.mode === 'parts' && !['select', 'hand', ...(app.board ? ['shape', 'pen', 'text'] : [])].includes(id)) return; // only a board is drawn on there
     // The Hand is taken up and put down again (H a second time, its button, or
@@ -3510,16 +3644,16 @@ const actions = {
     $('btn-news').hidden = true;
     try { localStorage.setItem(NOTES_KEY, self.VERSION); } catch { /* asked again next visit */ }
   },
-  // The whole library as one file: every picture, shape, set and palette, to
+  // The whole library as one file: every picture, shape, set, sticker and palette, to
   // keep somewhere safe or bring into another browser (File › Import › Overspray library)
   async exportLibrary() {
     const bodies = {};
-    for (const it of [...library.logos, ...library.sets]) bodies[it.id] = await libBody(it);
+    for (const it of [...library.logos, ...library.sets, ...library.stickers]) bodies[it.id] = await libBody(it);
     const file = libraryFile(library, bodies), d = new Date();
     const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     download(new Blob([JSON.stringify(file)], { type: 'application/json' }), `overspray-library-${day}.json`);
-    const lost = library.logos.length + library.sets.length - file.logos.length - file.sets.length;
-    ui.say(`Downloaded overspray-library-${day}.json` + (lost ? `. ${lost === 1 ? 'One item was' : lost + ' items were'} left out: ${lost === 1 ? 'its' : 'their'} picture could not be read` : ''), !!lost);
+    const lost = library.logos.length + library.sets.length + library.stickers.length - file.logos.length - file.sets.length - file.stickers.length;
+    ui.say(`Downloaded overspray-library-${day}.json` + (lost ? `. ${lost === 1 ? 'One item was' : lost + ' items were'} left out: ${lost === 1 ? 'its' : 'their'} data could not be read` : ''), !!lost);
   },
   pickLibraryFile: () => $('file-library').click(),
   // A library file into this browser's library: only what is not here yet is added
@@ -3532,13 +3666,13 @@ const actions = {
     for (const sh of got.shapes) if (sh.credits) sh.credits = cleanCredits(sh.credits);
     const made = {};
     for (const p of got.logos) made[p.id] = { thumb: await thumbOf(p.src), sum: textSum(p.src) };
-    const was = { logos: library.logos.length, shapes: library.shapes.length + library.sets.length, palettes: library.palettes.length };
+    const was = { logos: library.logos.length, shapes: library.shapes.length + library.sets.length, stickers: library.stickers.length, palettes: library.palettes.length };
     try { await persist.addToLibrary((now) => moveIn(got, readLibrary(now), made)); } catch { libFull(); return; }
     library = readLibrary(await persist.loadLibraryIndex());
     if (libTalk) libTalk.postMessage('saved');
     ui.refresh();
     const n = (k, one, many) => (k ? [`${k} ${k === 1 ? one : many}`] : []);
-    const added = [...n(library.logos.length - was.logos, 'picture', 'pictures'), ...n(library.shapes.length + library.sets.length - was.shapes, 'shape', 'shapes'), ...n(library.palettes.length - was.palettes, 'palette', 'palettes')];
+    const added = [...n(library.logos.length - was.logos, 'picture', 'pictures'), ...n(library.shapes.length + library.sets.length - was.shapes, 'shape', 'shapes'), ...n(library.stickers.length - was.stickers, 'sticker', 'stickers'), ...n(library.palettes.length - was.palettes, 'palette', 'palettes')];
     (added.length ? ui.say : ui.tip)(added.length ? `Added ${added.length > 1 ? added.slice(0, -1).join(', ') + ' and ' + added.at(-1) : added[0]} to the library` : 'Everything in that file is already in the library');
   },
   async openLiveryFile(file) {
@@ -3720,6 +3854,7 @@ const actions = {
       flags: { list: loadFlags, find: findFlags, picture: flagPicture },
       patternPicture: (id) => patternPicture(id, app.colour),
       specOnly: app.mode === 'finish', // what is picked only changes the shine
+      stickers: app.stickersOn && !app.stickerPage, openMaker: actions.openMaker, noCar: app.stickerPage,
       shapesOnly: !!app.workshop, // drawing a shape: only shapes can become part of it
     });
     if (!pick) return;
@@ -4005,7 +4140,7 @@ const actions = {
     const d = app.doc, rows = [];
     const add = (name, color, id) => { if (color && !rows.some(r => r.color === color)) rows.push({ name, color, id }); };
     const base = String(d.baseColor || '').toLowerCase();
-    add(BASE_COAT, base, d.baseRef);
+    if (!d.clear) add(BASE_COAT, base, d.baseRef);
     for (const c of d.palette) add(c.name, c.color, c.id);
     for (const color of ui.usedColours(Infinity)) add('Colour ' + (rows.length + 1), color);
     const res = await ui.liveryColours(rows, save);
@@ -4029,7 +4164,7 @@ const actions = {
       if (l.repeat && Array.isArray(l.repeat.colors)) l.repeat.colors = l.repeat.colors.map(now);
     }
     const b = saved.get(base);
-    if (b) { d.baseColor = b.color; d.baseRef = b.id; }
+    if (b && !d.clear) { d.baseColor = b.color; d.baseRef = b.id; }
     for (const r of d.finishRules || []) r.color = now(r.color);
     if (res.palettes.length) { actions.keepPalettes(res.palettes); for (const p of res.palettes) await paletteFonts(p); }
     change({ now: true });
@@ -4049,7 +4184,7 @@ const actions = {
     for (const c of p.colors) {
       let saved = d.palette.find(x => x.color === c.color);
       if (!saved) { saved = { id: 'c' + newId(), name: c.name, color: c.color, from: p.name }; d.palette.push(saved); added++; } // from: so deleting the palette takes it out again
-      if (c.name.trim().toLowerCase() === BASE_COAT.toLowerCase()) base = saved;
+      if (!d.clear && c.name.trim().toLowerCase() === BASE_COAT.toLowerCase()) base = saved;
     }
     if (base) { d.baseColor = base.color; d.baseRef = base.id; }
     const fonts = await paletteFonts(p);
@@ -4217,6 +4352,7 @@ window.addEventListener('keydown', (e) => {
   if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && k === 'y') { e.preventDefault(); redo(); return; }
   if (mod && k === 's') { e.preventDefault(); app.workshop ? endShape(true) : actions.save(); return; }
+  if (!mod && !app.workshop && app.stickerPage && ['c', '1', '2', '3'].includes(k)) return; // no car
   if (!mod && k === 'c' && !app.workshop) { actions.toggleGuide(); return; } // in every mode: the map on the car
   if (!mod && !app.workshop && ['1', '2', '3'].includes(k)) { actions.toggleCarPart(['carColours', 'carLinks', 'carCentres'][k - 1]); return; } // the Map tab's Sim switches
   if (app.workshop && !mod && (k === 'f' || k === '+' || k === '=' || k === '-' || k === 'g' || k === 't' || k === 'h')) return; // its view is held still, and it has no panels or text
@@ -4273,6 +4409,7 @@ $('stage').addEventListener('drop', (e) => {
   const f = e.dataTransfer.files[0];
   if (!f || app.reviewPage) return;
   if (app.mapperPage && !/\.(psd|xcf)$/i.test(f.name)) { ui.tip('Only a blank template opens here: PSD or XCF'); return; }
+  if (app.stickerPage && !(/^image\//.test(f.type) && !/\.(psd|xcf|tga)$/i.test(f.name))) { ui.tip('Only a picture can be dropped here'); return; }
   // a kit's PSD or GIMP file is a template; any other picture dropped on the sheet is a logo
   if (/\.overspray$/i.test(f.name)) actions.openLiveryFile(f);
   else if (/\.(psd|xcf)$/i.test(f.name)) actions.loadTemplateFile(f);
@@ -4315,6 +4452,11 @@ $('doc-name').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') e.target.blur();
   if (e.key === 'Escape') { e.target.value = app.doc.name || ''; e.target.blur(); }
 });
+$('doc-by').addEventListener('change', (e) => actions.madeBy(e.target.value));
+$('doc-by').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') e.target.blur();
+  if (e.key === 'Escape') { e.target.value = app.doc.by || ''; e.target.blur(); }
+});
 $('btn-live').addEventListener('click', actions.toggleLive);
 $('btn-zoom-in').addEventListener('click', () => actions.zoomBy(1.25));
 $('btn-zoom-out').addEventListener('click', () => actions.zoomBy(0.8));
@@ -4347,7 +4489,7 @@ function offerNotes(newHere) {
   else $('btn-news').hidden = !$('btn-update').hidden; // one or the other: Update now leads to the notes too
 }
 function saveView() {
-  if (!ui || app.reviewPage || app.mapperPage) return;
+  if (!ui || app.reviewPage || app.mapperPage || app.stickerPage) return;
   const view = aside ? aside.view : app.view; // drawing a shape: the livery's view, not the shape window's
   try { localStorage.setItem(VIEW_KEY, JSON.stringify({ show: app.show, mapShow: app.mapShow, view })); } catch { /* not kept this time */ }
 }
@@ -4390,7 +4532,7 @@ async function boot() {
     document.body.classList.add('mapperpage');
     const { dir, ok } = await within(persist.getMapsFolder()).catch(() => ({}));
     app.mapsDir = dir ? { name: dir.name, ok } : null;
-  } else app.live = !!(await within(persist.loadSetting('liveSync')).catch(() => false)) && persist.fsSupported();
+  } else if (!app.stickerPage) app.live = !!(await within(persist.loadSetting('liveSync')).catch(() => false)) && persist.fsSupported();
   if (app.live) {
     // After a reload the browser wants a click before it lets the page write
     // to the folder again. Say so on the button, instead of looking live and
@@ -4402,9 +4544,11 @@ async function boot() {
     } catch { /* treated as not granted */ }
     app.liveBad = !granted;
   }
+  let stickerSays = '';
+  if (app.stickerPage) { splashSay('Loading your sticker…'); stickerSays = await within(startStickers()).catch(() => ''); }
   let busy = false; // the last livery is open in another tab: this one starts a new livery
-  splashSay('Loading your livery…');
-  if (!app.reviewPage && !app.mapperPage) try {
+  if (!app.reviewPage && !app.mapperPage && !app.stickerPage) try {
+    splashSay('Loading your livery…');
     let id = null;
     try { id = sessionStorage.getItem(TAB_KEY); } catch { /* blocked: the last one saved */ }
     const fresh = id === NEW_LIVERY; // (a reload after New stays on it; another tab opens the last one saved)
@@ -4488,7 +4632,7 @@ async function boot() {
       let t = null;
       if (!hit) {
         const inSheet = p.x >= 0 && p.y >= 0 && p.x <= SIZE && p.y <= SIZE;
-        t = inSheet ? { kind: 'colour', colour: app.doc.baseColor.toLowerCase() } : null;
+        t = inSheet && !app.doc.clear ? { kind: 'colour', colour: app.doc.baseColor.toLowerCase() } : null;
       } else {
         const c = colour || layerColour(hit);
         t = line ? { kind: 'colour', colour: outlineColour(hit) } // the line round it, which only its colour gives a finish
@@ -4557,7 +4701,7 @@ async function boot() {
   const v = saved.view || {};
   // the last view comes back with a livery open (F fits it again); the empty start screen is always
   // centred, as its words are: a view kept from another window size put the sheet off to one side
-  const empty = !app.doc.template && !app.doc.layers.length;
+  const empty = !app.doc.template && !app.doc.layers.length || app.stickerPage;
   if (!empty && Number.isFinite(v.x) && Number.isFinite(v.y) && v.zoom >= 0.05 && v.zoom <= 8) Object.assign(app.view, { x: v.x, y: v.y, zoom: v.zoom });
   resetHistory();
   ui.refresh();
@@ -4589,6 +4733,12 @@ async function boot() {
     if (app.reviewPage) await actions.loadReviews(); else ui.refresh();
     return;
   }
+  if (app.stickerPage) {
+    $('splash').remove();
+    if (stickerSays) ui.note(stickerSays);
+    return;
+  }
+  $('empty-stickers').hidden = !app.stickersOn;
   const left = await checkOldCopy().catch(() => null); // not readable now: tried again next time
   $('splash').remove();
   if (left) await settleOldCopy(left);

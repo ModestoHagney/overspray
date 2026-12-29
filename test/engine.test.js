@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => null }) };
 globalThis.Image = class { set src(s) { queueMicrotask(() => (s.includes('gone') ? this.onerror?.() : this.onload?.())); } };
 
-const { createDoc, createFillLayer, serializeDoc, deserializeDoc, fadeStops, carStops, resolveParams, defaultParams, readPalettes, MATERIALS, strayExtras } = await import('../js/engine.js');
+const { createDoc, createFillLayer, serializeDoc, deserializeDoc, fadeStops, carStops, resolveParams, defaultParams, readPalettes, MATERIALS, strayExtras, paintedBox } = await import('../js/engine.js');
 
 // a text layer made by hand (createTextLayer needs a real canvas to draw on)
 const handText = (extra = {}) => ({
@@ -243,4 +243,18 @@ test('a livery remembers its shared map, the version turned down, and the map fr
   assert.deepEqual(file.mapFrom, { file: 'mine.json', sum: 'x:1' });
   const bad = await deserializeDoc({ regionMap, mapFrom: { name: 'a.json' }, mapNo: 7, mapBefore: { map: 5 } });
   assert.deepEqual([bad.mapFrom, bad.mapNo, bad.mapBefore], [null, null, undefined]);
+});
+
+test('a sticker stays see-through, with who made it, through save and load; a livery says neither', async () => {
+  const back = await saveAndLoad({ ...createDoc(), clear: true, by: 'Sam' });
+  assert.deepEqual([back.clear, back.by], [true, 'Sam']);
+  const plain = JSON.parse(JSON.stringify(serializeDoc(createDoc())));
+  assert.ok(!('clear' in plain) && !('by' in plain));
+});
+
+test('paintedBox is the box round every painted pixel, however faint; null for an empty sheet', () => {
+  const d = new Uint8ClampedArray(8 * 6 * 4), dot = (x, y, a) => { d[(y * 8 + x) * 4 + 3] = a; };
+  assert.equal(paintedBox(d, 8, 6), null);
+  dot(2, 1, 255); dot(5, 4, 1);
+  assert.deepEqual(paintedBox(d, 8, 6), { x: 2, y: 1, w: 4, h: 4 });
 });

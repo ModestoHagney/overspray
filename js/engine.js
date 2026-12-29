@@ -185,6 +185,8 @@ export function createDoc() {
     baseColor: '#1a6cff',       // the base coat, and its finish
     baseMaterial: 'gloss',
     baseMatParams: null,
+    clear: false,               // a sticker's page (?stickers): no base coat, so what is not painted is see-through
+    by: '',                     // who made it, for a sticker
     layers: [],                 // bottom → top: shapes (fills), text and pictures
     groups: [],                 // flat layer groups: { id, name, collapsed, turn, and its look: blend, opacity, mask (group.js) }; members carry layer.groupId; turn: the angle its box stands at, in degrees
     template: null,             // { img, src }: the car's template, shown on screen, never painted
@@ -696,6 +698,15 @@ function inkBox(img) {
   const box = x1 < 0 ? { x0: 0, y0: 0, x1: 1, y1: 1 } : { x0: x0 / w, y0: y0 / h, x1: (x1 + 1) / w, y1: (y1 + 1) / h };
   inks.set(img, box);
   return box;
+}
+// The box round everything painted in a sheet's pixels (RGBA), however faint → { x, y, w, h }, or null for an empty one
+export function paintedBox(d, w, h) {
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0, i = 3; y < h; y++) for (let x = 0; x < w; x++, i += 4) {
+    if (!d[i]) continue;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y;
+  }
+  return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }
 // → { cx, cy, W, H, list }: the layer's middle and size, and where each copy
 // goes as { x, y } offsets on the sheet; the first is the layer itself.
@@ -1256,6 +1267,13 @@ export function seeThroughMask(doc) {
   ctx.fill('evenodd');
   return c;
 }
+// a grey checkerboard, as a fill: what stands for see-through on the screen
+export function checkers(ctx, grey = '#c4c8cf') {
+  const tile = Object.assign(document.createElement('canvas'), { width: 32, height: 32 }), t = tile.getContext('2d');
+  t.fillStyle = '#ffffff'; t.fillRect(0, 0, 32, 32);
+  t.fillStyle = grey; t.fillRect(0, 0, 16, 16); t.fillRect(16, 16, 16, 16);
+  return ctx.createPattern(tile, 'repeat');
+}
 // The same for the screen: a grey checkerboard where the paint file is clear,
 // to lay over the paint. null: nothing is.
 export function seeThroughView(doc) {
@@ -1264,10 +1282,7 @@ export function seeThroughView(doc) {
   const c = (viewSheet ??= sheet()), ctx = c.getContext('2d');
   ctx.globalCompositeOperation = 'source-over';
   ctx.clearRect(0, 0, SIZE, SIZE);
-  const tile = Object.assign(document.createElement('canvas'), { width: 32, height: 32 }), t = tile.getContext('2d');
-  t.fillStyle = '#ffffff'; t.fillRect(0, 0, 32, 32);
-  t.fillStyle = '#c4c8cf'; t.fillRect(0, 0, 16, 16); t.fillRect(16, 16, 16, 16);
-  ctx.fillStyle = ctx.createPattern(tile, 'repeat');
+  ctx.fillStyle = checkers(ctx);
   for (const p of doc.swatches) if (p.hole && p.points) ctx.fillRect(p.x, p.y, p.w, p.h);
   ctx.globalCompositeOperation = 'destination-out';
   ctx.drawImage(mask, 0, 0);
@@ -1275,6 +1290,7 @@ export function seeThroughView(doc) {
 }
 
 function paintBase(ctx, doc) {
+  if (doc.clear) return;
   ctx.fillStyle = doc.baseMaterial === 'holo' ? holoFill(ctx, doc.baseMatParams) : doc.baseColor;
   ctx.fillRect(0, 0, SIZE, SIZE);
   const light = sparkleLight(doc.baseMaterial, doc.baseMatParams);
@@ -1872,6 +1888,7 @@ export function serializeDoc(doc) {
   return {
     format: 'overspray/1',
     name: doc.name, target: doc.target, customNumber: !!doc.customNumber, car: doc.car || null,
+    clear: doc.clear ? true : undefined, by: doc.by || undefined, // a sticker's, see createDoc
     baseColor: doc.baseColor, baseMaterial: doc.baseMaterial, baseMatParams: doc.baseMatParams || null,
     template: doc.template ? doc.template.src : null,
     kit: doc.kit || null,
@@ -2092,6 +2109,7 @@ export async function deserializeDoc(data) {
     target: ['car', 'helmet', 'suit'].includes(data.target) ? data.target : 'car',
     customNumber: !!data.customNumber,
     car: typeof data.car === 'string' && data.car ? data.car : null,
+    clear: !!data.clear, by: typeof data.by === 'string' ? data.by.slice(0, 60) : '',
     baseColor: hexc(data.baseColor, doc.baseColor),
     baseMaterial: data.baseMaterial || doc.baseMaterial,
     baseMatParams: data.baseMatParams || null,
