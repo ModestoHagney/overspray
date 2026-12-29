@@ -39,6 +39,7 @@ import { initCarGradient } from './cargrad.js';
 import { startTour } from './tour.js';
 import { cleanPattern, cleanAlong, layBars, nextBar, linesFor, withPanels, patternOutline, patternKind, loadPattern, patternPicture } from '../js/patterns.js';
 import { clipBase, clipBelow, reclip, startClips, endClips } from '../js/clip.js';
+import { hasLook, cleanGroupBlend, startGroups, endGroups, maskFollows, copyLook, placeOfPic, movedBy } from '../js/group.js';
 import { withPieces, partSets, partLayer, paintPart, unpaintPart, refillPart, partTexture, textPart, PARTS, isBoard, onCar, boardOf, dropPlace, placeOf } from '../js/pieces.js';
 import { mirrorLayer, mirrorImage, withMirrors, withSeams, seamsOf, seamBase } from '../js/mirror.js';
 import { pieceAt } from '../js/mirror.js';
@@ -286,9 +287,10 @@ const withTints = (doc) => (doc.layers.some(l => l.type === 'image' && l.color &
 // rough: for a drag. What is being dragged goes without its shadow until it is
 // let go: blurring one afresh takes longer than all the rest of a frame.
 // With the map on the car, the loose pieces show their own part of it, not what is at their spot.
+const starts = (doc, all) => startGroups(startClips(doc, all)), ends = (doc) => endClips(endGroups(doc)); // what layers painted together need, before and after the rest
 const shown = (rough = false) => {
-  const d = withMirrors(withTints(withFinishes(startClips(rough ? sansShadows(app.doc) : app.doc))));
-  return endClips(withSeams(guideLayer(app.doc) ? d : withPieces(d), rough));
+  const d = withMirrors(withTints(withFinishes(starts(rough ? sansShadows(app.doc) : app.doc))));
+  return ends(withSeams(guideLayer(app.doc) ? d : withPieces(d), rough));
 };
 function sansShadows(doc) {
   const ids = tools ? tools.dragged() : new Set();
@@ -301,10 +303,10 @@ function sansShadows(doc) {
 const carOnly = (l) => l.type === 'image' && (l.name === GUIDE || (l.locked && CAR_ONLY.includes(l.name)));
 const realShown = () => {
   const d = app.doc;
-  return endClips(withSeams(withPieces(withMirrors(withTints(withFinishes(startClips(d.layers.some(carOnly) ? { ...d, layers: d.layers.filter(l => !carOnly(l)) } : d)))))));
+  return ends(withSeams(withPieces(withMirrors(withTints(withFinishes(starts(d.layers.some(carOnly) ? { ...d, layers: d.layers.filter(l => !carOnly(l)) } : d)))))));
 };
-// some of the livery's layers by themselves on a clear sheet, as they are painted
-const paintOnly = (ls) => paintLayers(endClips(withSeams(withMirrors(withTints(startClips({ ...app.doc, layers: ls }, app.doc.layers))))).layers, { linearEdges: true });
+// some of the livery's layers by themselves on a clear sheet, as they are painted. groups: those whose look is put on them
+const paintOnly = (ls, groups = app.doc.groups) => paintLayers(ends(withSeams(withMirrors(withTints(starts({ ...app.doc, layers: ls, groups }, app.doc.layers))))).layers, { linearEdges: true });
 const realPaint = () => renderPaint(realShown(), { linearEdges: true });
 // What Live makes the spec map from: the livery's own finishes, without the "on
 // car" layers. On the Map tab it is Flat all over instead, or a chrome or matte
@@ -352,6 +354,7 @@ function sumUp(doc) {
   return { ids: own.map(l => l.id), sigs: own.map(layerSig), base: baseSig(doc) + (map ? JSON.stringify([map.regions, map.links]) : '') };
 }
 function picture(wantAccurate) {
+  maskFollows(app.doc);
   let doc = shown(!wantAccurate);
   sansGuide = wantSansGuide();
   if (sansGuide) { const g = guideLayer(doc); doc = { ...doc, layers: doc.layers.filter(l => l !== g) }; }
@@ -651,6 +654,7 @@ function onBoard() {
 }
 function change({ panels = true, now = false } = {}) {
   skipCapture = false; // a real edit after an undo is recorded
+  maskFollows(app.doc);
   oneSparkle(app.doc); // a layer pasted or brought in with another sparkle takes the livery's
   clearTimeout(quickTimer);
   quick = !panels && !now; // a drag, a slider, a nudge: more of the same is coming
@@ -1202,6 +1206,8 @@ function groupOf(id, whole = false) {
   const l = app.doc.layers.find(x => x.id === id);
   return l && l.groupId && (whole || l.groupId !== PARTS) ? app.doc.layers.filter(x => x.groupId === l.groupId).map(x => x.id) : [id];
 }
+// the groups these layers are in, as they are now, for copies: how many layers each has, and where its first picture among these stands
+const groupsIn = (ls) => (app.doc.groups || []).filter(g => ls.some(l => l.groupId === g.id)).map(g => ({ ...g, size: app.doc.layers.filter(l => l.groupId === g.id).length, at: ls.filter(l => l.groupId === g.id).map(placeOfPic).find(Boolean) }));
 // after a move: a layer put between two of a group's layers joins that group;
 // one moved away from the rest of its own leaves it
 function settleGroups(ids) {
@@ -1211,16 +1217,18 @@ function settleGroups(ids) {
     if (i === -1) continue;
     const g = L[i].groupId, a = (L[i - 1] || {}).groupId, b = (L[i + 1] || {}).groupId;
     if (a && a === b && a !== PARTS) L[i].groupId = a; // (the car's parts are the Parts tab's: nothing else joins them)
-    else if (g && a !== g && b !== g) L[i].groupId = null;
+    else if (g && a !== g && b !== g && L.some(l => l.groupId === g && l !== L[i])) L[i].groupId = null;
   }
   pruneGroups();
 }
-// a group needs two members to mean anything (but one part is still in Parts)
+// a group needs two members to mean anything (but one part is still in Parts, and one
+// layer may have a blend, an opacity or a mask from its group)
 function pruneGroups() {
   const d = app.doc, n = new Map();
   for (const l of d.layers) if (l.groupId) n.set(l.groupId, (n.get(l.groupId) || 0) + 1);
-  for (const l of d.layers) if (l.groupId && l.groupId !== PARTS && n.get(l.groupId) < 2) l.groupId = null;
-  d.groups = (d.groups || []).filter(g => n.get(g.id) >= (g.id === PARTS ? 1 : 2));
+  d.groups = (d.groups || []).filter(g => n.get(g.id) >= (g.id === PARTS || hasLook(g) ? 1 : 2));
+  const left = new Set(d.groups.map(g => g.id));
+  for (const l of d.layers) if (l.groupId && l.groupId !== PARTS && !left.has(l.groupId)) l.groupId = null;
 }
 // a fill that fades to nothing ends in its own colour, see-through: keep that true when the colour changes
 function keepFadeOut(l) {
@@ -2987,10 +2995,10 @@ const actions = {
   selectAll() { if (painting()) actions.selectMany(app.doc.layers.filter(l => l.visible && !l.locked && !isArea(l) && listed(l) && l.groupId !== PARTS).map(l => l.id)); },
   copy() {
     const ls = selectedLayers();
-    if (ls.length) { app.clipboard = ls.map(cloneLayer); app.clipboardIds = ls.map(l => l.id); ui.refreshChrome(); }
+    if (ls.length) { app.clipboard = ls.map(cloneLayer); app.clipboardIds = ls.map(l => l.id); app.clipboardGroups = groupsIn(ls); ui.refreshChrome(); }
   },
   // was: the ids of the layers these are copies of
-  paste(from = app.clipboard, was = app.clipboardIds || []) {
+  paste(from = app.clipboard, was = app.clipboardIds || [], groups = app.clipboardGroups || []) {
     if (!from || !from.length || !painting()) return;
     if (app.mode === 'parts' && !app.board) { ui.tip('Pick the pitboard or name plate it goes on first'); return; }
     const made = from.map((src) => {
@@ -2999,15 +3007,17 @@ const actions = {
       moveLayer(l, 40, 40);
       return l;
     });
-    // copies of two or more of a group's layers make a group of their own; a lone one joins none
+    // copies of two or more of a group's layers make a group of their own; a lone one joins none, unless the group was only that.
+    // A whole group's copy has its look too
     const n = new Map(), to = new Map();
     for (const l of made) if (l.groupId) n.set(l.groupId, (n.get(l.groupId) || 0) + 1);
     for (const l of made) {
       if (!l.groupId) continue;
-      if (n.get(l.groupId) < 2) { l.groupId = null; continue; }
+      const g = groups.find(x => x.id === l.groupId), whole = g && g.size === n.get(l.groupId) && hasLook(g);
+      if (n.get(l.groupId) < 2 && !whole && !to.has(l.groupId)) { l.groupId = null; continue; }
       if (!to.has(l.groupId)) {
-        const g = (app.doc.groups || []).find(x => x.id === l.groupId), id = 'g' + newId();
-        app.doc.groups = [...(app.doc.groups || []), { id, name: (g ? g.name : 'Group') + ' copy', collapsed: true, turn: g ? g.turn || 0 : 0 }];
+        const id = 'g' + newId(), at = made.findIndex(x => x.groupId === g?.id && placeOfPic(x)), by = whole && at !== -1 && g.at ? movedBy(g.at, placeOfPic(made[at])) : null;
+        app.doc.groups = [...(app.doc.groups || []), { id, name: (g ? g.name : 'Group') + ' copy', collapsed: true, turn: g ? g.turn || 0 : 0, ...(whole ? copyLook(g, by) : {}) }];
         to.set(l.groupId, id);
       }
       l.groupId = to.get(l.groupId);
@@ -3020,7 +3030,7 @@ const actions = {
     app.sels = made.length > 1 ? made.map(l => l.id) : [];
     change({ now: true });
   },
-  duplicate() { const ls = selectedLayers(); if (ls.length) actions.paste(ls.map(cloneLayer), ls.map(l => l.id)); },
+  duplicate() { const ls = selectedLayers(); if (ls.length) actions.paste(ls.map(cloneLayer), ls.map(l => l.id), groupsIn(ls)); },
   // one layer, from the x on its row in the Layers list
   removeLayer(id) {
     const gone = app.doc.layers.find(l => l.id === id);
@@ -3105,7 +3115,9 @@ const actions = {
       return;
     }
     // their mirrored sides are part of what is painted, so they are part of the picture
-    const sheet = paintOnly(targets);
+    // (a group merged whole takes its look with it; some of a group's layers stay in it, and have it from there)
+    const inGroup = same(l => l.groupId) && (app.doc.groups || []).find(g => g.id === top.groupId && hasLook(g)), all = inGroup && app.doc.layers.every(l => l.groupId !== inGroup.id || targets.includes(l));
+    const sheet = paintOnly(targets, inGroup && !all ? [] : app.doc.groups);
     const px = sheet.getContext('2d').getImageData(0, 0, SIZE, SIZE).data;
     let x0 = SIZE, y0 = SIZE, x1 = -1, y1 = -1;
     for (let y = 0; y < SIZE; y++) {
@@ -3123,6 +3135,8 @@ const actions = {
     merged.x = x0 + crop.width / 2;
     merged.y = y0 + crop.height / 2;
     merged.scale = 1;
+    if (all) merged.blend = inGroup.blend === 'normal' ? null : inGroup.blend || null;
+    else if (inGroup) merged.groupId = inGroup.id;
     if (targets.some(l => l.keepColour)) merged.keepColour = true;
     merged.linearMix = true; // its soft edges and fades go on mixing the way its parts' did
     if (credits.length) merged.credits = credits;
@@ -3266,6 +3280,21 @@ const actions = {
     g.name = name;
     change({ now: true });
   },
+  // the group picked whole, with nothing else: its blend, opacity and mask are what Properties shows
+  wholeGroup() {
+    const ls = selectedLayers(), g = ls.length && ls[0].groupId && ls[0].groupId !== PARTS && (app.doc.groups || []).find(x => x.id === ls[0].groupId);
+    return g && (ls.length > 1 || hasLook(g)) && ls.every(l => l.groupId === g.id) && ls.length === app.doc.layers.filter(l => l.groupId === g.id).length ? g : null;
+  },
+  // part: { blend } | { opacity } | { mask: on } | { mask: null } (removed). live: a slider still moving
+  setGroupLook(part, live) {
+    const g = actions.wholeGroup();
+    if (!g) return;
+    if ('blend' in part) g.blend = cleanGroupBlend(part.blend) || undefined;
+    if ('opacity' in part) g.opacity = Math.max(0, Math.min(1, part.opacity));
+    if ('mask' in part && g.mask) g.mask = part.mask === null ? undefined : { ...g.mask, off: !part.mask };
+    change(live ? { panels: false } : { now: true });
+  },
+  dropMask() { actions.setGroupLook({ mask: null }); },
   showGroup(gid) {
     const ms = app.doc.layers.filter(l => l.groupId === gid), on = !ms.some(l => l.visible);
     for (const l of ms) l.visible = on;
@@ -3587,7 +3616,7 @@ const actions = {
       const { layers, lost, kit, spec, pit, flat } = await (/\.xcf$/i.test(file.name) ? xcfToLayers : psdToLayers)(await file.arrayBuffer());
       if (!d.template && kit) await actions.loadTemplateFile(file);
       if (!layers.length) { ui.say('No layers to bring in from that file', true); return; }
-      const made = [], became = new Map(), groups = new Map(); // PSD group name → its layers
+      const made = [], became = new Map(), groups = new Map(); // PSD group → its layers
       for (const e of layers) {
         const src = e.canvas.toDataURL('image/png');
         const l = createImageLayer(await loadImage(src), src, e.name);
@@ -3597,10 +3626,11 @@ const actions = {
         became.set(e, l);
         made.push(l);
       }
-      for (const [name, ls] of groups) {
-        if (ls.length < 2) continue; // a group of one is just the layer
-        const id = 'g' + newId();
-        d.groups = [...(d.groups || []), { id, name, collapsed: true }];
+      for (const [{ name, blend, opacity, mask }, ls] of groups) {
+        const id = 'g' + newId(), g = { id, name, collapsed: true, ...copyLook({ blend, opacity }) };
+        if (mask) { const src = mask.toDataURL('image/png'); g.mask = { img: await loadImage(src), src, m: [1, 0, 0, 1, 0, 0] }; }
+        if (ls.length < 2 && !hasLook(g)) continue; // a group of one is just the layer
+        d.groups = [...(d.groups || []), g];
         for (const l of ls) l.groupId = id;
       }
       d.layers.unshift(...made);
@@ -3610,7 +3640,7 @@ const actions = {
         if (c && c !== p.color) { p.color = c; p.ref = null; boxes++; }
       }
       // blended layers (shading), glows and shadows are not colours of the livery
-      const kept = keepColours(layers.filter(e => e.visible && !e.blend && !e.under).map(e => { // (of a clipped one, what shows)
+      const kept = keepColours(layers.filter(e => e.visible && !e.blend && !e.under && !(e.group && e.group.blend && e.group.blend !== 'normal')).map(e => { // (of a clipped one, what shows)
         const src = e.seen || e.canvas, k = e.canvas.width / src.width;
         return { name: e.name, src, scale: e.scale * k, scaleY: e.scaleY && e.scaleY * k };
       }));
@@ -3711,25 +3741,29 @@ const actions = {
     const cs = ls.flatMap(l => layerCorners(l)), xs = cs.map(q => q.x), ys = cs.map(q => q.y);
     const x = Math.min(...xs), y = Math.min(...ys), w = Math.max(1, Math.max(...xs) - x), h = Math.max(1, Math.max(...ys) - y);
     const layers = serializeDoc({ ...app.doc, layers: ls }).layers.map(l => ({ ...l, clip: undefined, clipAt: undefined, mirrored: false, colorRef: null, groupId: null }));
+    const look = g && ls.length === app.doc.layers.filter(l => l.groupId === g.id).length && hasLook(g) ? serializeDoc({ ...app.doc, layers: [], groups: [g] }).groups[0] : null; // the whole group: its look is kept too
     // its picture: the layers alone, as they are painted, at library size
-    const sheet = paintLayers(endClips(withTints(startClips({ ...app.doc, layers: ls }, app.doc.layers))).layers, { linearEdges: true });
+    const sheet = paintLayers(ends(withTints(starts({ ...app.doc, layers: ls }, app.doc.layers))).layers, { linearEdges: true });
     const k = 160 / Math.max(w, h), t = document.createElement('canvas');
     t.width = Math.max(1, Math.round(w * k)); t.height = Math.max(1, Math.round(h * k));
     const tg = t.getContext('2d'); tg.imageSmoothingQuality = 'high'; tg.drawImage(sheet, x, y, w, h, 0, 0, t.width, t.height);
-    await keepInLibrary('sets', { id: 't' + newId(), name, x, y, w, h, thumb: t.toDataURL('image/png') }, { layers });
+    await keepInLibrary('sets', { id: 't' + newId(), name, x, y, w, h, thumb: t.toDataURL('image/png') }, { layers, ...(look ? { look } : {}) });
     ui.say(`${name} saved to the library, under Your shapes`);
   },
   // …and put on the sheet again: in the middle of the view, as a group of its own
   async addSet(item) {
-    let made;
-    try { made = (await deserializeDoc({ format: 'overspray/1', layers: (await libBody(item))?.layers || [] })).layers; } catch { made = []; }
+    let made, look = {};
+    try {
+      const body = await libBody(item), { layers, groups } = await deserializeDoc({ format: 'overspray/1', layers: (body?.layers || []).map(l => (body.look ? { ...l, groupId: body.look.id } : l)), groups: body?.look ? [body.look] : [] });
+      made = layers; look = groups[0] || {};
+    } catch { made = []; }
     if (!made.length) { ui.say('That library item could not be read', true); return; }
     const mid = screenToDoc(cv.clientWidth / 2, cv.clientHeight / 2), dx = Math.round(mid.x - (item.x + item.w / 2)), dy = Math.round(mid.y - (item.y + item.h / 2));
     const gid = 'g' + newId();
     const was = made.map(l => l.id);
     for (const l of made) { offBoard(l); l.id = newId(); l.groupId = gid; moveLayer(l, dx, dy); }
     reclip(made, was);
-    app.doc.groups = [...(app.doc.groups || []), { id: gid, name: item.name, collapsed: true }];
+    app.doc.groups = [...(app.doc.groups || []), { id: gid, name: item.name, collapsed: true, ...copyLook(look, [1, 0, 0, 1, dx, dy]) }];
     app.doc.layers.push(...made);
     landed(made);
     ensureDocFonts();

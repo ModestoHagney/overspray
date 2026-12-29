@@ -58,3 +58,36 @@ test('readXcf: keep reads only the pixels asked for', async () => {
 test('readXcf refuses what is not a GIMP file', async () => {
   await assert.rejects(readXcf(new Uint8Array(64)));
 });
+
+// A GIMP file written here: "Masked", a multiply group at 50% with a mask that
+// hides its left half, holding one 4 x 2 red layer.
+function maskedGroup(applied = 1) {
+  const out = [];
+  const u32 = (...n) => { for (const v of n) out.push(v >>> 24 & 255, v >>> 16 & 255, v >>> 8 & 255, v & 255); };
+  const str = (s) => { u32(s.length + 1); out.push(...Buffer.from(s), 0); };
+  const set = (at, v) => [24, 16, 8, 0].forEach((s, i) => { out[at + i] = v >>> s & 255; });
+  const hole = () => { const at = out.length; u32(0); return at; };
+  const pixels = (w, h, bpp, px) => { u32(w, h, bpp); const level = hole(); u32(0); set(level, out.length); u32(w, h); const tile = hole(); u32(0); set(tile, out.length); out.push(...px); };
+  out.push(...Buffer.from('gimp xcf file\0'));
+  u32(4, 2, 0, 17, 1); out.push(0); u32(0, 0); // its size, RGB; not compressed; no more properties
+  const tops = [hole(), hole()]; u32(0); u32(0);
+  const layer = (at, name, props, mask, bpp, px) => {
+    set(at, out.length);
+    u32(4, 2, 1); str(name); props(); u32(0, 0);
+    const pix = hole(), m = hole();
+    set(pix, out.length); pixels(4, 2, bpp, px);
+    if (!mask) return;
+    set(m, out.length); u32(4, 2); str('mask'); u32(0, 0);
+    const mp = hole(); set(mp, out.length); pixels(4, 2, 1, mask);
+  };
+  layer(tops[0], 'Masked', () => { u32(29, 0, 6, 4, 128, 7, 4, 30, 11, 4, applied, 30, 4, 0); }, [0, 0, 255, 255, 0, 0, 255, 255], 4, Array(32).fill(0));
+  layer(tops[1], 'red', () => { u32(30, 8, 0, 0); }, null, 4, Array(8).fill([255, 0, 0, 255]).flat());
+  return Uint8Array.from(out).buffer;
+}
+test('readXcf: a group\'s own mask, blend and opacity', async () => {
+  const [g] = (await readXcf(maskedGroup())).children;
+  assert.deepEqual([g.name, g.blendMode, g.children.map(l => l.name)], ['Masked', 'multiply', ['red']]);
+  assert.ok(Math.abs(g.opacity - 0.5) < 0.01);
+  assert.deepEqual([g.mask.w, g.mask.h, [...g.mask.data], g.mask.disabled], [4, 2, [0, 0, 255, 255, 0, 0, 255, 255], false]);
+  assert.equal((await readXcf(maskedGroup(0))).children[0].mask, undefined, 'turned off in the file');
+});

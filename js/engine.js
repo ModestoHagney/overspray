@@ -176,7 +176,7 @@ export function createDoc() {
     baseMaterial: 'gloss',
     baseMatParams: null,
     layers: [],                 // bottom → top: shapes (fills), text and pictures
-    groups: [],                 // flat layer groups: { id, name, collapsed, turn }; members carry layer.groupId; turn: the angle its box stands at, in degrees
+    groups: [],                 // flat layer groups: { id, name, collapsed, turn, and its look: blend, opacity, mask (group.js) }; members carry layer.groupId; turn: the angle its box stands at, in degrees
     template: null,             // { img, src }: the car's template, shown on screen, never painted
     kit: null,                  // the template's own decals and boxes to look at: { sets: [{ name, src, x, y, w, h }], boxes: { src, x, y, w, h } | null } (see template.js kitOf)
     customFonts: [],            // fonts the user added, { name, data (base64) }, saved with the livery
@@ -1181,11 +1181,11 @@ export function seeThroughMask(doc) {
   const c = (maskSheet ??= sheet()), ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.globalCompositeOperation = 'source-over';
   ctx.clearRect(0, 0, SIZE, SIZE);
-  for (const l of doc.layers) {
-    if (!inPaintMap(l) || l.car || l.under) continue;
+  paintStack(ctx, doc.layers.filter((l) => {
+    if (!inPaintMap(l) || l.car || l.under) return false;
     const box = paintBox(l); // most layers are nowhere near a plate, and this runs for every frame of a drag
-    if (plates.some(p => box.x < p.x + p.w && box.x + box.w > p.x && box.y < p.y + p.h && box.y + box.h > p.y)) paintLayerInto(ctx, l);
-  }
+    return plates.some(p => box.x < p.x + p.w && box.x + box.w > p.x && box.y < p.y + p.h && box.y + box.h > p.y);
+  }));
   ctx.globalCompositeOperation = 'destination-over';
   ctx.fillStyle = '#fff';
   ctx.beginPath();
@@ -1385,18 +1385,56 @@ function paintLayerInto(ctx, layer) {
 // paint any other
 function paintStack(ctx, layers, one = paintLayerInto) {
   for (let i = 0; i < layers.length;) {
+    const g = groupEnd(layers, i);
+    if (g) { paintGroup(ctx, layers.slice(i, g)); i = g; continue; }
     const to = clipEnd(layers, i);
     if (to) { paintClipped(ctx, layers.slice(i, to)); i = to; } else one(ctx, layers[i++]);
   }
 }
 // where the run of a layer (and the pieces it became) with what is clipped to it ends, or 0: none starts at i
 function clipEnd(layers, i) {
-  const set = layers[i].clipSet;
+  const { clipSet: set, groupSet } = layers[i], mine = (l) => l && l.clipSet === set && l.groupSet === groupSet; // (one in another group is done with that group, see drawCut)
   if (!set || layers[i].clipOn) return 0;
   let j = i, k;
-  while (j < layers.length && layers[j].clipSet === set && !layers[j].clipOn) j++;
-  for (k = j; k < layers.length && layers[k].clipSet === set && layers[k].clipOn;) k++;
+  while (mine(layers[j]) && !layers[j].clipOn) j++;
+  for (k = j; mine(layers[k]) && layers[k].clipOn;) k++;
   return k > j ? k : 0;
+}
+// where the run of layers of one group with a look of its own (group.js) ends, or 0: none starts at i
+function groupEnd(layers, i) {
+  const set = layers[i].groupSet;
+  if (!set) return 0;
+  while (i < layers.length && layers[i].groupSet === set) i++;
+  return i;
+}
+// They are made into one picture, cut by the group's mask, which goes down at its
+// blend and opacity. Where the blends inside are to reach what is under the group
+// (through), the picture is started from what is there.
+let groupSheet = null;
+function paintGroup(ctx, layers) {
+  const { through, mask, blend, opacity } = layers[0].groupSet, { x, y, w, h } = boxRound(layers);
+  if (w <= 0 || h <= 0 || opacity <= 0) return;
+  groupSheet ??= slab();
+  const c = groupSheet.getContext('2d'), own = layers.map(l => ({ ...l, groupSet: undefined }));
+  c.clearRect(x, y, w, h);
+  if (through) c.drawImage(ctx.canvas, x, y, w, h, x, y, w, h);
+  paintStack(c, own);
+  if (mask) cutByMask(c, mask, x, y, w, h);
+  if (blend === 'lighter') return addInto(ctx, groupSheet, { x, y, w, h }, opacity);
+  if (linearEdges && !through && !blend && opacity === 1 && own.every(edgesInLinear)) return mixLinearInto(ctx, groupSheet, { x, y, w, h });
+  ctx.save();
+  ctx.globalAlpha = opacity;
+  if (blend) ctx.globalCompositeOperation = blend;
+  ctx.drawImage(groupSheet, x, y, w, h, x, y, w, h);
+  ctx.restore();
+}
+function cutByMask(c, mask, x, y, w, h) {
+  c.save();
+  c.beginPath(); c.rect(x, y, w, h); c.clip();
+  c.globalCompositeOperation = 'destination-in';
+  c.transform(...mask.m);
+  c.drawImage(mask.img, 0, 0, SIZE, SIZE);
+  c.restore();
 }
 // They are made into one picture, which goes down as the bottom layer would. Laid
 // down one by one, a line of the bottom layer's colour would show round the edge.
@@ -1502,7 +1540,7 @@ function paintPieces(ctx, doc) {
   copyPieces(ctx, doc.copies);
   for (const l of doc.layers) {
     if (!l.onPiece || !inPaintMap(l)) continue;
-    paintLayerInto(ctx, l);
+    paintStack(ctx, [l]); // (its group's look put on each by itself)
     if (l.after) layAfter(ctx, doc, l, (c, layers) => paintStack(c, layers.filter(inPaintMap)));
   }
 }
@@ -1567,9 +1605,10 @@ const slab = () => {
 // frame (rest)
 export const buildDragCache = (doc, movingIds) => quickly(() => dragCache(doc, movingIds));
 function dragCache(doc, movingIds) {
-  // a layer and those clipped to it are painted together, so when one moves they all count as moving
-  const sets = new Set(doc.layers.filter(l => l.clipSet && movingIds.has(l.id)).map(l => l.clipSet.toJSON()));
-  const moves = (l) => movingIds.has(l.id) || (!!l.clipSet && sets.has(l.clipSet.toJSON()));
+  // a layer and those clipped to it are painted together, and so is a group with a look: when one moves they all count as moving
+  const setsOf = (l) => [l.clipSet && 'c' + l.clipSet.toJSON(), l.groupSet && 'g' + l.groupSet.id].filter(Boolean), sets = new Set();
+  const moves = (l) => movingIds.has(l.id) || setsOf(l).some(k => sets.has(k));
+  for (let n = -1; n !== sets.size;) { n = sets.size; for (const l of doc.layers) if (moves(l)) setsOf(l).forEach(k => sets.add(k)); }
   const at = doc.layers.flatMap((l, i) => (moves(l) ? [i] : []));
   if (!at.length) return null;
   const lo = at[0], hi = at[at.length - 1];
@@ -1577,7 +1616,7 @@ function dragCache(doc, movingIds) {
   const below = slab(), above = slab();
   paintUnder(below.getContext('2d'), doc, doc.layers.slice(0, lo).filter(l => !l.onPiece));
   const actx = above.getContext('2d'), over = doc.layers.slice(hi + 1).filter(l => !l.onPiece); // (those are painted each frame, see paintPieces)
-  const seen = over.filter(inPaintMap), first = seen.findIndex(l => l.blend), rest = first === -1 ? [] : seen.slice(first);
+  const seen = over.filter(inPaintMap), first = seen.findIndex(l => (l.groupSet ? l.groupSet.blend || l.groupSet.through : l.blend)), rest = first === -1 ? [] : seen.slice(first);
   paintStack(actx, first === -1 ? seen : seen.slice(0, first));
   if (!rest.length) paintSwatches(actx, doc);
   return { movingIds, moves, below, above, rest };
@@ -1590,8 +1629,8 @@ function dragCache(doc, movingIds) {
 function paintMoving(ctx, layers) {
   const trimOf = (l) => (l.carry && l.carry.strip && !adds(l) && !sparkleLight(l.material, l.matParams) ? l.carry.clip : null);
   for (let i = 0; i < layers.length;) {
-    const to = clipEnd(layers, i);
-    if (to) { paintClipped(ctx, layers.slice(i, to)); i = to; continue; }
+    const g = groupEnd(layers, i), to = g || clipEnd(layers, i);
+    if (to) { (g ? paintGroup : paintClipped)(ctx, layers.slice(i, to)); i = to; continue; }
     const trim = trimOf(layers[i]);
     if (!trim) { paintLayerInto(ctx, layers[i++]); continue; }
     ctx.save();
@@ -1664,6 +1703,16 @@ function textureOver(ctx, sctx, kind, p, x, y, w, h, map) {
   }
   ctx.putImageData(img, x, y);
 }
+// layers in any colour, for their outlines alone: no shadow
+function outlines(ctx, layers) {
+  for (let a = 0, b; a < layers.length; a = b) {
+    const { clipSet, clipOn } = layers[a];
+    b = a + 1;
+    if (!clipOn) { drawLayer(ctx, layers[a], true); continue; }
+    while (b < layers.length && layers[b].clipOn && layers[b].clipSet === clipSet) b++; // clipped to the same layer: cut once
+    drawCut(ctx, layers.slice(a, b), true);
+  }
+}
 // each visible layer's finish stamped in its outline, back to front. before(layer): called ahead of each run
 function stampFinishes(ctx, doc, layers, before = () => {}) {
   // Layers are stamped in runs: neighbours in the stack that carry the very
@@ -1676,7 +1725,8 @@ function stampFinishes(ctx, doc, layers, before = () => {}) {
   const sctx = scratch.getContext('2d');
   sctx.clearRect(0, 0, SIZE, SIZE);
   // (one clipped to a blended layer is blended with it: see paintClipped)
-  const keeps = (l) => !l.after && (keepsFinish(l) || (l.clipOn && !l.finishOwn && !!l.clipSet && l.clipSet.layers.some(b => b.blend)));
+  const keeps = (l) => !l.after && (keepsFinish(l) || (l.clipOn && !l.finishOwn && !!l.clipSet && l.clipSet.layers.some(b => b.blend))
+    || (!!l.groupSet && !!l.groupSet.blend && !l.finishOwn && !l.car && !l.specOnly)); // and so is one in a blended group
   const stamped = layers.filter(l => l.visible && !keeps(l)).flatMap(byCopyFinish);
   const finishKey = (l) => (l.after ? l.id : '') + (l.under === true ? 'under|' : '') + (l.onPiece ? 'on|' : '') + (l.material || 'gloss') + '|' + JSON.stringify(l.matParams || null);
   for (let i = 0; i < stamped.length;) {
@@ -1695,12 +1745,21 @@ function stampFinishes(ctx, doc, layers, before = () => {}) {
     if (w <= 0 || h <= 0) continue;
     // the run's shapes in any colour, then their insides set to the finish's
     // three numbers, with sparkle laid on top for flake and glitter
-    for (let a = 0, b; a < run.length; a = b) { // silhouette pass: no shadow
-      const { clipSet, clipOn } = run[a];
-      b = a + 1;
-      if (!clipOn) { drawLayer(sctx, run[a], true); continue; }
-      while (b < run.length && run[b].clipOn && run[b].clipSet === clipSet) b++; // clipped to the same layer: cut once
-      drawCut(sctx, run.slice(a, b), true);
+    for (let a = 0, b; a < run.length; a = b) {
+      const g = groupEnd(run, a), set = g && run[a].groupSet;
+      b = g || a + 1;
+      if (!set || (!set.mask && set.opacity === 1)) { while (!g && b < run.length && !run[b].groupSet) b++; outlines(sctx, run.slice(a, b)); continue; }
+      const bx = boxRound(run.slice(a, b)); // a masked or faded group's: cut and faded as in the paint
+      if (bx.w <= 0 || bx.h <= 0) continue;
+      groupSheet ??= slab();
+      const c = groupSheet.getContext('2d');
+      c.clearRect(bx.x, bx.y, bx.w, bx.h);
+      outlines(c, run.slice(a, b));
+      if (set.mask) cutByMask(c, set.mask, bx.x, bx.y, bx.w, bx.h);
+      sctx.save();
+      sctx.globalAlpha = set.opacity;
+      sctx.drawImage(groupSheet, bx.x, bx.y, bx.w, bx.h, bx.x, bx.y, bx.w, bx.h);
+      sctx.restore();
     }
     if (layer.under === true) {
       if (mat.tex) textureOver(ctx, sctx, mat.tex, p, x0, y0, w, h, doc.regionMap);
@@ -1764,7 +1823,9 @@ export function serializeDoc(doc) {
     swatches: doc.swatches || [],
     googleFonts: (doc.googleFonts || []).filter(f => typeof f === 'string' && f).slice(0, 60),
     finishRules: cleanFinishRules(doc.finishRules),
-    groups: (doc.groups || []).map(g => ({ id: g.id, name: g.name, collapsed: !!g.collapsed, ...(g.turn ? { turn: g.turn } : {}) })),
+    groups: (doc.groups || []).map(g => ({ id: g.id, name: g.name, collapsed: !!g.collapsed, ...(g.turn ? { turn: g.turn } : {}),
+      ...(g.blend ? { blend: g.blend } : {}), ...((g.opacity ?? 1) < 1 ? { opacity: g.opacity } : {}), // its look, see group.js
+      ...(g.mask ? { mask: { src: g.mask.src, m: g.mask.m, ...(g.mask.off ? { off: true } : {}) } } : {}) })),
     // every field for every kind of layer: what a kind does not use is left
     // undefined (and so out of the JSON) or saved as its empty default
     layers: doc.layers.map(l => ({
@@ -1919,6 +1980,17 @@ function shapePts(pts) {
 // brings it back.
 const imageCache = new Map(); // src → promise while it decodes, then a WeakRef to the image
 // a picture stored in the livery itself, not fetched from an address
+// a saved group's look (see group.js): its blend, opacity and mask, those it has
+async function groupLook({ blend, opacity, mask }) {
+  const out = {};
+  if (blend === 'normal' || cleanBlend(blend)) out.blend = blend;
+  if (Number.isFinite(opacity) && opacity < 1) out.opacity = Math.max(0, opacity);
+  if (mask && typeof mask.src === 'string' && inFile(mask.src)) {
+    const img = await loadImage(mask.src).catch(() => null), { m } = mask;
+    if (img) out.mask = { img, src: mask.src, m: Array.isArray(m) && m.length === 6 && m.every(Number.isFinite) ? m : [1, 0, 0, 1, 0, 0], ...(mask.off ? { off: true } : {}) };
+  }
+  return out;
+}
 const inFile = (src) => /^data:/i.test(src);
 
 export function loadImage(src) {
@@ -2106,7 +2178,7 @@ export async function deserializeDoc(data) {
   const groups = new Map();
   for (const g of Array.isArray(data.groups) ? data.groups : []) {
     if (!g || typeof g.id !== 'string' || !g.id || groups.has(g.id)) continue;
-    groups.set(g.id, { id: g.id, name: typeof g.name === 'string' && g.name ? g.name : 'Group', collapsed: !!g.collapsed, ...(Number.isFinite(g.turn) && g.turn ? { turn: g.turn } : {}) });
+    groups.set(g.id, { id: g.id, name: typeof g.name === 'string' && g.name ? g.name : 'Group', collapsed: !!g.collapsed, ...(Number.isFinite(g.turn) && g.turn ? { turn: g.turn } : {}), ...await groupLook(g) });
   }
   const used = new Set();
   for (const l of doc.layers) {

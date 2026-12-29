@@ -72,7 +72,7 @@ async function inflate(src, n) {
 
 // → { width, height, children }: nodes { name, hidden, opacity (0..1),
 //   blendMode (as in MODES, or 'other'), left, top,
-//   text, children (a group, bottom first; groupMask: it has a mask) | image: { w, h, rgba } (trimmed
+//   text, children (a group, bottom first) | image: { w, h, rgba } (trimmed
 //   to what is not see-through; none when nothing is), mask: { left, top, w,
 //   h, data (grey bytes), disabled } }.
 // keep(node, ancestors): whether to read a layer's pixels (the rest come back
@@ -167,8 +167,14 @@ export async function readXcf(buf, { keep = () => true } = {}) {
 
   const ancestors = (f) => f.path.slice(1).map((_, k) => byPath.get(f.path.slice(0, k + 1).join('/')));
   for (const f of flat) {
-    if (f.node.children && f.maskAt && f.applyMask) f.node.groupMask = true; // not read, only said to be there
-    if (f.node.children || !keep(f.node, ancestors(f))) continue;
+    if (!keep(f.node, ancestors(f))) continue;
+    if (f.maskAt && (!f.node.children || f.applyMask)) {
+      p = f.maskAt;
+      u32(); u32(); str(); props();
+      const m = await pixels(ptr());
+      f.node.mask = { left: f.node.left, top: f.node.top, w: m.w, h: m.h, data: m.px, disabled: !f.applyMask };
+    }
+    if (f.node.children) continue;
     const { w, h, comps, px } = await pixels(f.hier);
     const rgba = new Uint8ClampedArray(w * h * 4), hasAlpha = comps === 2 || comps === 4, indexed = base === 2;
     for (let i = 0, o = 0; i < w * h; i++, o += 4) {
@@ -177,12 +183,6 @@ export async function readXcf(buf, { keep = () => true } = {}) {
       else if (comps <= 2) rgba[o] = rgba[o + 1] = rgba[o + 2] = px[s];
       else { rgba[o] = px[s]; rgba[o + 1] = px[s + 1]; rgba[o + 2] = px[s + 2]; }
       rgba[o + 3] = hasAlpha ? px[s + comps - 1] : 255;
-    }
-    if (f.maskAt) {
-      p = f.maskAt;
-      u32(); u32(); str(); props();
-      const m = await pixels(ptr());
-      f.node.mask = { left: f.node.left, top: f.node.top, w: m.w, h: m.h, data: m.px, disabled: !f.applyMask };
     }
     // trimmed to what shows: a GIMP layer is often the whole sheet with a logo in one corner
     let x0 = w, y0 = h, x1 = -1, y1 = -1;
