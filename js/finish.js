@@ -14,6 +14,7 @@
 import { CARBON_SIZE, MATERIALS, resolveParams } from './engine.js';
 import { keepsFinish } from './blend.js';
 import { HOLO_LEVEL } from './holo.js';
+import { outlineColour } from './outline.js';
 
 // The finishes offered, in the order shown. Each is a starting point: three
 // numbers (metallic, roughness, clearcoat — the spec map's three channels)
@@ -173,6 +174,7 @@ export function finishList(doc) {
   const count = (c) => { if (c) used.set(c, (used.get(c) || 0) + 1); };
   count(hex(doc.baseColor));
   for (const l of doc.layers) if (l.visible !== false && !isArea(l) && !hasOwnFinish(l) && !keepsFinish(l)) layerColours(l).forEach(count);
+  for (const l of doc.layers) if (l.visible !== false && !keepsFinish(l)) count(outlineColour(l)); // the line round a shape follows its own colour, whatever the shape does
   const out = [];
   for (const [colour, n] of used) {
     const r = ruleFor(doc, colour);

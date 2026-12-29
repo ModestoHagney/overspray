@@ -33,6 +33,7 @@ import { findParts, withoutParts } from '../js/parts.js';
 import { traceImage, paintColours, specAreas, solidOutlines } from '../js/trace.js';
 import { keepsFinish } from '../js/blend.js';
 import { finishSpec, finishList, withFinishes, setRule, clearRule, ruleFor, layerColour, layerColours, isArea, asArea, hasOwnFinish, readFinish, writeFinish, presetOf, FINISHES, SPARKLE, CARBON, HOLO, liverySparkle, oneSparkle } from '../js/finish.js';
+import { withOutlines, canOutline, hasOutline, outlineColour, OUTLINE_MAX } from '../js/outline.js';
 import { initMapCommands } from './mapcommands.js';
 import { initMap, linkId, syncGuide, guideLayer, guideParts, pairList, setGuidePink, GUIDE } from './map.js';
 import { initCarGradient } from './cargrad.js';
@@ -40,7 +41,7 @@ import { startTour } from './tour.js';
 import { cleanPattern, cleanAlong, layBars, nextBar, linesFor, withPanels, patternOutline, patternKind, loadPattern, patternPicture } from '../js/patterns.js';
 import { clipBase, clipBelow, reclip, startClips, endClips } from '../js/clip.js';
 import { hasLook, cleanGroupBlend, startGroups, endGroups, maskFollows, copyLook, placeOfPic, movedBy } from '../js/group.js';
-import { withPieces, partSets, partLayer, paintPart, unpaintPart, refillPart, partTexture, textPart, PARTS, isBoard, onCar, boardOf, dropPlace, placeOf } from '../js/pieces.js';
+import { withPieces, fillsPanel, partSets, partLayer, paintPart, unpaintPart, refillPart, partTexture, textPart, PARTS, isBoard, onCar, boardOf, dropPlace, placeOf } from '../js/pieces.js';
 import { mirrorLayer, mirrorImage, withMirrors, withSeams, seamsOf, seamBase } from '../js/mirror.js';
 import { pieceAt } from '../js/mirror.js';
 import { pointInPolygon, regionOutline, parseRegionMap, mapFit, mapUntouched, linkPoints, regionById, renameRegion, setMirror, addTwins, setMirrorKind, setGroup, inGroup, editGroup, togglePick, MIRROR_NAMES } from '../js/regions.js';
@@ -287,7 +288,7 @@ const withTints = (doc) => (doc.layers.some(l => l.type === 'image' && l.color &
 // rough: for a drag. What is being dragged goes without its shadow until it is
 // let go: blurring one afresh takes longer than all the rest of a frame.
 // With the map on the car, the loose pieces show their own part of it, not what is at their spot.
-const starts = (doc, all) => startGroups(startClips(doc, all)), ends = (doc) => endClips(endGroups(doc)); // what layers painted together need, before and after the rest
+const starts = (doc, all) => startGroups(withOutlines(startClips(doc, all))), ends = (doc) => endClips(endGroups(doc)); // what layers painted together need, before and after the rest
 const shown = (rough = false) => {
   const d = withMirrors(withTints(withFinishes(starts(rough ? sansShadows(app.doc) : app.doc))));
   return ends(withSeams(guideLayer(app.doc) ? d : withPieces(d), rough));
@@ -3360,6 +3361,19 @@ const actions = {
   setInPlace(on) { app.inPlace = on; ui.refresh(); },
   manyTurn: () => (tools ? tools.manyTurnNow() : null),
   // one setting of the selected layer (or of each selected); text settings redraw the text
+  fillsPanel: (l) => fillsPanel(app.doc.regionMap, l),
+  // The line round each selected shape. part: on | width | color | corner
+  setOutline(part, value) {
+    const ls = selectedLayers().filter(canOutline);
+    if (!ls.length) return;
+    for (const l of ls) {
+      if (part === 'on') { l.outlineWidth = value ? 8 : 0; l.outlineColor ||= parseInt((l.color || '#000000').slice(3, 5), 16) > 150 ? '#101114' : '#ffffff'; } // one that shows on the shape
+      else if (part === 'width') { if (hasOutline(l)) l.outlineWidth = Math.max(1, Math.min(OUTLINE_MAX, value)); }
+      else if (part === 'color') l.outlineColor = value;
+      else l.outlineCorner = value;
+    }
+    change(part === 'on' || part === 'corner' ? { now: true } : { panels: false });
+  },
   setProp(key, value) {
     if (!actions.selected()) return;
     for (const l of selectedLayers()) {
@@ -4459,7 +4473,7 @@ async function boot() {
       app.ftarget = { kind: 'area', id: layer.id }; app.fmore = [];
     },
     // Finish mode: a click on the sheet says what the finish applies to
-    finishPick(hit, p, colour = null, adding = false, alone = false) { // colour: a Repeat copy's own, when one was clicked; alone: not the rest of its logo
+    finishPick(hit, p, colour = null, adding = false, alone = false, line = false) { // colour: a Repeat copy's own, when one was clicked; alone: not the rest of its logo
       if (isArea(hit) && !adding && !alone) {
         if (selectedLayers().includes(hit)) return; // picked already: this press moves it
         const all = groupOf(hit.id);
@@ -4477,7 +4491,8 @@ async function boot() {
         t = inSheet ? { kind: 'colour', colour: app.doc.baseColor.toLowerCase() } : null;
       } else {
         const c = colour || layerColour(hit);
-        t = isArea(hit) ? { kind: 'area', id: hit.id }
+        t = line ? { kind: 'colour', colour: outlineColour(hit) } // the line round it, which only its colour gives a finish
+          : isArea(hit) ? { kind: 'area', id: hit.id }
           : c && !hasOwnFinish(hit) && !keepsFinish(hit) ? { kind: 'colour', colour: c, layerId: hit.id } // by colour is the quick way in
           : { kind: 'layer', id: hit.id };
       }
@@ -4491,7 +4506,8 @@ async function boot() {
       if (!app.ftarget) return () => false;
       const ts = [app.ftarget, ...app.fmore];
       const cols = ts.filter(t => t.kind === 'colour').map(t => t.colour), ids = ts.filter(t => t.kind !== 'colour').map(t => t.id);
-      return (l) => ids.includes(l.id) || (!isArea(l) && !hasOwnFinish(l) && !keepsFinish(l) && layerColours(l).some(c => cols.includes(c)));
+      return (l) => ids.includes(l.id) || (!isArea(l) && !hasOwnFinish(l) && !keepsFinish(l) && layerColours(l).some(c => cols.includes(c)))
+        || (!keepsFinish(l) && cols.includes(outlineColour(l)));
     },
     areas: () => areasShown,
     arrowStep: () => (carGrad ? carGrad.step() : ''),

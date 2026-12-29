@@ -104,6 +104,8 @@ function fillsOf(l, r) {
     return contains(pts.map((p, i) => (i ? p : { ...p, m: undefined })), q.x, q.y) ? [k] : [];
   });
 }
+// does it fill any panel of the car?
+export const fillsPanel = (map, l) => !!map && map.regions.some(r => !r.kind && fillsOf(l, r).length);
 // ---- the pitboard and the name plates: logos and text can be put on them ----
 // (headlight tape is an area of the sheet too, but far too small for any)
 export const isBoard = (s) => !!s && !!s.points && !/^headlight/i.test(s.name);
@@ -238,7 +240,7 @@ export function withPieces(doc) {
     const r = homeOf(map, l, at ? at.x : box ? l.rx + l.rw / 2 : l.x, at ? at.y : box ? l.ry + l.rh / 2 : l.y);
     if (!r || !ids.has(r.id)) return null;
     if (at) return r.id;
-    const b = paintBox(l), px = r.w / 2, py = r.h / 2;
+    const b = paintBox(l.line ? { ...l, line: null } : l), px = r.w / 2, py = r.h / 2;
     return b.x > r.x - px && b.y > r.y - py && b.x + b.w < r.x + r.w + px && b.y + b.h < r.y + r.h + py ? r.id : null;
   };
   // Several panels filled as one layer (a group, or clicked one by one), some of

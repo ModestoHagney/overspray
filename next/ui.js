@@ -10,6 +10,7 @@ import { CARBON_SIZE, TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops, strayExtr
 import { BLENDS, keepsFinish } from '../js/blend.js';
 import { FINISHES, finishName, finishLabel, finishList, layerColour, isArea, readFinish, presetOf } from '../js/finish.js';
 import { HOLO_STYLES, HOLO_LEVEL } from '../js/holo.js';
+import { canOutline, hasOutline, outlineColour, OUTLINE_MAX } from '../js/outline.js';
 import { COPY } from '../js/persist.js';
 import { MIRROR_NAMES, mapUntouched, hasOtherSide, groupNames, inGroup, panelLabel } from '../js/regions.js';
 import { mapSource } from './maplib.js';
@@ -766,7 +767,7 @@ export function initUI(app, actions, version) {
         fold('f-place', 'Place', posBoxes() + (turn === null ? '' : slider('f-turn', -180, 180, turn, 'Rotate', app.inPlace ? 'Rotates each around its own middle' : 'Rotates them together, around their middle') +
             `<label class="switch" title="On: each layer rotates around its own middle. Off: they rotate together.">In place<input id="f-inplace" type="checkbox"${app.inPlace ? ' checked' : ''}></label>`) +
           onCarHtml(many, l0), many.some((x) => x.mirrored) ? 'Mirrored' : '') +
-        (whole ? groupCard(whole, true) : fold('f-look', 'Look', lookTail(l0), pct(l0))) +
+        (whole ? groupCard(whole, true) : fold('f-look', 'Look', lookTail(l0), pct(l0))) + outlineCard(many) +
         (app.mode === 'parts' ? '' : repeatHtml(many.find((x) => x.repeat) || many[0]));
     }
     const l = app.doc.layers.find((x) => x.id === app.sel);
@@ -813,8 +814,17 @@ export function initUI(app, actions, version) {
       `<button class="btn" data-act="makeShapes" title="${shapeHow}"${off(isPic && !l.keepColour)}>Make shapes</button>` +
       `<button class="btn" data-act="ownColours" title="Go back to its original colours"${off(l.type === 'image' && l.color && !l.keepColour)}>Original colours</button>` +
       `${partsBtn(l.type === 'image')}</div>`;
-    if (app.mode === 'parts') return head + fold('f-place', 'Place', place) + fold('f-look', 'Look', look, pct(l));
-    return head + fold('f-place', 'Place', place, l.mirrored ? 'Mirrored' : '') + fold('f-look', 'Look', look, pct(l)) + (l.specOnly ? '' : repeatHtml(l)) + fold('f-shape', 'Shape', turnInto);
+    if (app.mode === 'parts') return head + fold('f-place', 'Place', place) + fold('f-look', 'Look', look, pct(l)) + outlineCard([l]);
+    return head + fold('f-place', 'Place', place, l.mirrored ? 'Mirrored' : '') + fold('f-look', 'Look', look, pct(l)) + outlineCard([l]) + (l.specOnly ? '' : repeatHtml(l)) + fold('f-shape', 'Shape', turnInto);
+  }
+  // the line round a shape: ls, the shapes picked
+  function outlineCard(ls) {
+    const l = ls.find(hasOutline) || ls.find(canOutline);
+    if (!l || actions.fillsPanel(l)) return '';
+    const on = hasOutline(l), sharp = l.outlineCorner === 'sharp';
+    return fold('f-outline', 'Outline', `<label class="switch" title="A line round the outside of the shape. Its colour can have a finish of its own on the Spec tab">Outline<input id="f-line-on" type="checkbox"${on ? ' checked' : ''}></label>` +
+      (!on ? '' : `<div class="with">${slider('f-line-width', 1, OUTLINE_MAX, l.outlineWidth, 'Width')}<input id="f-line-color" type="color" value="${esc(outlineColour(l))}" title="Outline colour" aria-label="Outline colour"></div>` +
+        lrow('Corners', `<div class="seg"><button data-linecorner="round" aria-pressed="${!sharp}">Round</button><button data-linecorner="sharp" aria-pressed="${sharp}">Sharp</button></div>`)), on ? l.outlineWidth + ' px' : 'Off');
   }
   const partsBtn = (can = true) => `<button class="btn full" data-act="partsOff" title="Click parts of the picture to hide them. You can bring them back"${can ? '' : ' disabled'}>Turn off parts…</button>`;
   // what a text layer says, and in what font: in Properties, and at the top of the Finish panel for text in the shine
@@ -1137,7 +1147,7 @@ export function initUI(app, actions, version) {
     const n = new Map();
     const add = (c) => { const h = hexOf(c || ''); if (h) n.set(h, (n.get(h) || 0) + 1); };
     add(app.doc.baseColor);
-    for (const l of app.doc.layers) if (l.visible && !isArea(l)) add(layerColour(l)); // an area paints nothing
+    for (const l of app.doc.layers) if (l.visible && !isArea(l)) { add(layerColour(l)); add(outlineColour(l)); } // an area paints nothing
     // in the order they sit in the livery (base coat, then back to front), so
     // a swatch does not jump about when a colour is used more or less
     return [...n.keys()].slice(0, max);
@@ -1365,6 +1375,7 @@ export function initUI(app, actions, version) {
     if (rep) { actions.setRepeat({ [rep[1]]: +t.value }, false); return; }
     const pat = /^f-pat-(size|turn|dx|dy)$/.exec(t.id || '');
     if (pat) { actions.setPattern(pat[1], +t.value); return; }
+    if (t.id === 'f-line-width' || t.id === 'f-line-color') { actions.setOutline(t.id.slice(7), t.type === 'color' ? t.value : +t.value); return; }
     if (t.id === 'f-turn') { actions.turnTo(+t.value); return; }
     if (t.id === 'f-ban') { actions.setBand({ width: +t.value }, true); return; }
     // plain settings: the control's id names the layer setting it sets
@@ -1562,6 +1573,7 @@ export function initUI(app, actions, version) {
     if (id === 'fn-same') { if (e.target.value) actions.copyFinish(e.target.value); return; }
     if (/^fn-/.test(id)) return refresh(); // a slider let go: Reset comes or goes, the list's name updates
     if (id === 'f-ban-start' || id === 'f-ban-end') return actions.setBand({ [id.slice(6)]: e.target.value });
+    if (id === 'f-line-on') return actions.setOutline('on', e.target.checked);
     if (id === 'f-inplace') return actions.setInPlace(e.target.checked);
     if (id === 'f-mirrored') return actions.mirror();
     if (id === 'f-continues') return actions.continues();
@@ -2296,6 +2308,7 @@ export function initUI(app, actions, version) {
     if (t.dataset.scope) return actions.finishScope(t.dataset.scope);
     if (t.dataset.plate) return actions.plateBackground(t.dataset.plate);
     if (t.dataset.fade) return actions.setFade('style', t.dataset.fade);
+    if (t.dataset.linecorner) return actions.setOutline('corner', t.dataset.linecorner);
     if (t.dataset.weave) return actions.setCarbon('weave', +t.dataset.weave);
     if (t.dataset.repsdrop !== undefined) return actions.dropRepeatShape(+t.dataset.repsdrop);
     if (t.dataset.repcdrop !== undefined) return actions.dropRepeatColour(+t.dataset.repcdrop);

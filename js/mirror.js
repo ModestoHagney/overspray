@@ -7,6 +7,7 @@
 
 import { isRegionLayer, clipPolys, paintsAny, paintsEach, newId, repeatAxes, repeatOffsets, layerCorners } from './engine.js';
 import { contains, boxOutline } from './shapes.js';
+import { lineReach } from './outline.js';
 import { withPatternPanels } from './patterns.js';
 import { MIRROR_KINDS, regionAt, regionById, centerLine, mirrorAcross, mirrorPointKind, guessMirrorKind, trimShape, regionOutline, growOutline, carriedOnto, carLineEnds, carLinesWithTwins } from './regions.js';
 
@@ -94,6 +95,7 @@ function reachOf(l) {
   try {
     const cs = layerCorners(l), xs = cs.map(q => q.x), ys = cs.map(q => q.y);
     let x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys), pad = l.fx && l.fx.shadow > 0 ? 200 : 4;
+    pad += lineReach(l.line);
     if (l.repeat) {
       const { cx, cy, list } = repeatOffsets(l);
       pad += Math.hypot(x1 - x0, y1 - y0) * 1.5; // a copy at any turn, Random size and all
@@ -107,7 +109,7 @@ function reachOf(l) {
 // Which of these spots a layer lies over, for carriedOnto: → [true or false], or
 // none for a Repeat, whose box tells
 function liesOver(l, spots) {
-  if (l.repeat) return [];
+  if (l.repeat || l.line) return [];
   if (!isRegionLayer(l)) return paintsEach(l, spots);
   const pts = isPath(l) ? l.pts : boxOutline(l.shape, l.rx, l.ry, l.rw, l.rh);
   return spots.map(q => contains(pts, q.x, q.y));
