@@ -820,7 +820,7 @@ export function initUI(app, actions, version) {
       (!lined ? '' : slider('f-lineSpacing', 60, 300, l.lineSpacing || 120, 'Line spacing') +
         field('Lines', `<select id="f-align">${[['left', 'Left'], ['center', 'Centred'], ['right', 'Right']].map(([v, n]) => opt(v, n, v === (l.align || 'center'))).join('')}</select>`)) +
       `<label class="switch">Italic<input id="f-italic" type="checkbox"${l.italic ? ' checked' : ''}></label>`) +
-      (l.type !== 'image' ? '' : curveSlider(l)) +
+      (l.type !== 'image' || l.specSrc ? '' : curveSlider(l)) +
       (!isPic ? '' :
       `<div class="with">${slider('f-fx-shadow', 0, 60, fx.shadow || 0, 'Shadow')}<input id="f-fx-shadowColor" type="color" value="${esc(hexOf(fx.shadowColor || '') || '#000000')}" title="Shadow colour" aria-label="Shadow colour"></div>` +
       `<div class="two">${slider('f-fx-shadowDX', -60, 60, fx.shadowDX ?? 8, 'Across', 'Where the shadow falls: across')}${slider('f-fx-shadowDY', -60, 60, fx.shadowDY ?? 8, 'Down', 'Where the shadow falls: down')}</div>`) +

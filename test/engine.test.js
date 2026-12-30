@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => null }) };
 globalThis.Image = class { set src(s) { queueMicrotask(() => (s.includes('gone') ? this.onerror?.() : this.onload?.())); } };
 
-const { createDoc, createFillLayer, serializeDoc, deserializeDoc, fadeStops, carStops, resolveParams, defaultParams, readPalettes, MATERIALS, strayExtras, paintedBox, createSticker } = await import('../js/engine.js');
+const { createDoc, createFillLayer, serializeDoc, deserializeDoc, fadeStops, carStops, resolveParams, defaultParams, readPalettes, MATERIALS, strayExtras, paintedBox, createSticker, layFinish, solidClears } = await import('../js/engine.js');
 
 // a text layer made by hand (createTextLayer needs a real canvas to draw on)
 const handText = (extra = {}) => ({
@@ -271,4 +271,20 @@ test('a sticker on the car keeps its finishes and where it came from through sav
 test('finishes at a web address are not fetched, and a broken note of where a sticker came from is dropped', async () => {
   const [l] = (await deserializeDoc({ layers: [{ id: 'a', type: 'image', src: 'data:image/png;base64,p', specSrc: 'https://x.y/s.png', sticker: { id: 'k1', at: 5 } }] })).layers;
   assert.deepEqual([l.specSrc, l.specImg, l.sticker], [undefined, undefined, undefined]);
+});
+
+test('an edge between two finishes mixes metallic and roughness, but takes one clearcoat or the other', () => {
+  const at = (alpha, under = [0, 0, 0, 255], clears = [191]) => { const d = Uint8ClampedArray.from(under); layFinish(d, [255, 51, 191, alpha], clears); return [...d]; };
+  assert.deepEqual(at(72), [72, 14, 0, 255]);
+  assert.deepEqual(at(200), [200, 40, 191, 255]);
+  assert.deepEqual(at(0), [0, 0, 0, 255]);
+  assert.deepEqual(at(255), [255, 51, 191, 255]);
+  assert.deepEqual(at(72, [0, 0, 0, 0]), [255, 51, 191, 72]); // over nothing (a sticker's page): its own, as faint as it is
+  assert.equal(at(255, undefined, [0, 255])[2], 255); // the nearest of those it has
+});
+
+test('the clearcoats of a sticker are those with a solid spot, not the ones along its edges', () => {
+  const w = 9, d = new Uint8ClampedArray(w * w * 4).fill(255);
+  for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) d[(y * w + x) * 4 + 2] = x < 4 ? 191 : x === 4 ? 54 : 0;
+  assert.deepEqual(solidClears(d, w, w).sort((a, b) => a - b), [0, 191]);
 });

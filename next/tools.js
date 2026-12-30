@@ -539,7 +539,7 @@ export function initTools(app, env) {
     if (pic) {
       const ang = Math.atan2(p.y - pic.y, p.x - pic.x);
       const dot = archDot(pic);
-      if (far(onScreen(dot), s) <= GRAB) {
+      if (!pic.specSrc && far(onScreen(dot), s) <= GRAB) {
         const end = picPoint(pic, 0, arcNow(pic).end), twice = archPress.id === pic.id && performance.now() - archPress.at < 450;
         archPress = twice ? { id: null, at: 0 } : { id: pic.id, at: performance.now() };
         if (twice) { if (pic.curve) { archTo(pic, 0, end); change({ now: true }); } return; }
@@ -818,7 +818,7 @@ export function initTools(app, env) {
     if (app.tool === 'select' && repMates().length && !selFade()) return 'Swing the arrow to set which way the copies go, pull it out for more · Shift turns in steps · drag the layer to move it · the round handle turns each copy · Alt turns the line with them';
     if (app.tool === 'select' && selFade()) return fadeMates().length > 1 ? 'Drag the two dots to aim the fade for all of them · Shift holds 45°' : 'Drag the two dots to aim the fade · Shift holds 45°';
     if (app.tool === 'select' && env.selectedLayers().length > 1) return `${env.selectedLayers().length} layers · drag to move them · white corners resize them · the round handle turns them · ${env.selectedLayers().every(l => l.groupId && l.groupId === env.selectedLayers()[0].groupId) ? 'double-click one to pick it alone' : 'Ctrl+G groups'}`;
-    if (app.tool === 'select' && selPic()) return 'Drag a corner to resize · the round handle turns it · Shift turns in steps · the blue dot bends it (double-click: straight)';
+    if (app.tool === 'select' && selPic()) return 'Drag a corner to resize · the round handle turns it · Shift turns in steps' + (selPic().specSrc ? '' : ' · the blue dot bends it (double-click: straight)'); // (a sticker keeps its shape)
     if (app.tool === 'shape') return 'Drag to draw · Shift keeps it even';
     if (app.tool === 'stamp') return 'Click to place one · Split makes them separate';
     if (app.tool === 'band') return band ? 'Click the end · Shift holds 45°' : 'Click the start, then the end · snaps to panel edges';
@@ -1010,8 +1010,10 @@ export function initTools(app, env) {
       ctx.beginPath(); ctx.moveTo(h.top.x, h.top.y); ctx.lineTo(h.x, h.y); ctx.strokeStyle = accent; ctx.lineWidth = 1.5; ctx.stroke();
       ctx.beginPath(); ctx.arc(h.x, h.y, 5, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.strokeStyle = accent; ctx.lineWidth = 1.5; ctx.stroke();
       layerCorners(pic).forEach((q) => square(onScreen(q), 4.5, accent));
-      const m = onScreen(archDot(pic)); // the dot that bends it
-      ctx.beginPath(); ctx.arc(m.x, m.y, 5, 0, Math.PI * 2); ctx.fillStyle = accent; ctx.fill(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+      if (!pic.specSrc) { // the dot that bends it
+        const m = onScreen(archDot(pic));
+        ctx.beginPath(); ctx.arc(m.x, m.y, 5, 0, Math.PI * 2); ctx.fillStyle = accent; ctx.fill(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+      }
     }
     const turnKnob = (fr) => { // the round handle that turns a shape, on a short stalk above its frame
       ctx.beginPath(); ctx.moveTo(fr.top.x, fr.top.y); ctx.lineTo(fr.turn.x, fr.turn.y); ctx.strokeStyle = accent; ctx.lineWidth = 1.5; ctx.stroke();
