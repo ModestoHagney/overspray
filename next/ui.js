@@ -305,6 +305,7 @@ export function initUI(app, actions, version) {
     ['Arrange', '', '', { sub: [['Bring to front', 'Ctrl+Shift+]', 'front', { off: !hasLayer() }], ['Bring forward', 'Ctrl+]', 'forward', { off: !hasLayer() }],
       ['Send backward', 'Ctrl+[', 'backward', { off: !hasLayer() }], ['Send to back', 'Ctrl+Shift+[', 'back', { off: !hasLayer() }]] }], 0,
     ['Save to library', '', 'saveShape', { off: ((actions.selected() || {}).type !== 'fill' || !!actions.selected().pattern) && actions.selectedLayers().length < 2 }],
+    ...(app.stickersOn && !app.stickerPage ? [['Make into sticker…', '', 'makeSticker', { off: app.mode !== 'paint' || !actions.selectedLayers().some((l) => !l.specSrc), tip: 'Keeps it in Library › Stickers with its finishes, and puts the sticker in its place' }]] : []),
     ['Export PNG', '', 'exportLayerPng', { off: !hasLayer() }],
     ...(app.zonesAsk ? [['Make exclusion zone', '', 'makeZone', { off: !hasLayer(), tip: 'Everything this layer covers becomes the exclusion zone for this car' }]] : []),
     ...shapeItems(), 0,
@@ -334,6 +335,8 @@ export function initUI(app, actions, version) {
       ['Open…', '', 'pickSticker', { tip: 'A sticker saved in your library' }],
       ['Save', 'Ctrl+S', 'save', { tip: 'Keep it in Library › Stickers' }],
       ['Save a copy…', '', 'copySticker', { tip: 'Keep it as another sticker, and carry on with that one' }], 0,
+      ['Import sticker…', '', 'pickStickerFile', { tip: 'A .sticker file someone sent you: it goes in Library › Stickers' }],
+      ['Export sticker…', '', 'exportSticker', { tip: 'Download it as one .sticker file, to send to someone' }],
       ['Import colour palette…', '', 'pickPalette', { tip: "A palette file: its colours join this sticker's saved colours" }], 0,
       PREFS,
     ] : [
@@ -350,6 +353,7 @@ export function initUI(app, actions, version) {
         ['Layered paint (PSD, XCF)…', '', 'pickPaint:layered', { tip: 'Each layer in the file comes in as a layer of its own, under the ones already here' }],
         ['Flat paint (TGA, PNG)…', '', 'pickPaint:flat', { tip: 'A finished paint comes in as one layer, under the ones already here' }], 0,
         ['Colour palette…', '', 'pickPalette', { tip: "A palette file: its colours join this livery's saved colours" }],
+        ...(app.stickersOn ? [['Sticker…', '', 'pickStickerFile', { tip: 'A .sticker file someone sent you: it goes in Library › Stickers' }]] : []),
         ['Overspray library…', '', 'pickLibraryFile', { tip: 'A library file exported from Overspray: what is not in your library yet is added to it' }],
       ] }],
       ['Export', '', '', { sub: [
@@ -770,8 +774,10 @@ export function initUI(app, actions, version) {
   // a sticker: its colours and finishes are changed in the maker
   function stickerActs(l) {
     const it = app.stickersOn && !app.stickerPage && l.sticker, has = it && actions.stickerIn(it.id);
+    const update = has && has.updatedAt > it.at ? '<button class="btn" data-act="updateSticker" title="It has changed in the library since it was put on">Update</button>' : '';
+    if (has && has.locked) return '<div class="note">Locked, so it can be used but not edited</div>' + (update ? `<div class="acts">${update}</div>` : '');
     return !it ? '' : `<div class="acts"><button class="btn" data-act="editSticker" title="${has ? 'Opens it in the sticker maker, in a new tab' : 'It is no longer in the library'}"${has ? '' : ' disabled'}>Edit sticker</button>` +
-      (has && has.updatedAt > it.at ? '<button class="btn" data-act="updateSticker" title="It has changed in the library since it was put on">Update</button>' : '') + '</div>';
+      update + '</div>';
   }
   const toolCard = () => { const html = toolOpts(); return html && fold('f-tool', app.tool === 'shape' ? 'Shape to draw' : app.tool === 'band' ? 'Band to draw' : TIPS[app.tool][0], html); };
   function propsHtml() {
@@ -801,7 +807,8 @@ export function initUI(app, actions, version) {
     }
     const l = app.doc.layers.find((x) => x.id === app.sel);
     if (l && l.pattern) return patternHtml(l);
-    if (!l) return PAINTERS.includes(app.tool) ? colourCard(null) : `<div class="note">Click a layer${app.stickerPage ? '' : ', or something on the car,'} to change it.</div>`;
+    if (!l) return PAINTERS.includes(app.tool) ? colourCard(null) : `<div class="note">Click a layer${app.stickerPage ? '' : ', or something on the car,'} to change it.</div>` +
+      (app.stickerPage ? '<div class="note">Draw it close to the size it will be on the car. Shrinking it a lot thins its lines and blurs effects like Crystal.</div>' : '');
     if (l.car) { // one fade over the whole car: its colours and car lines are set in its own window
       // Every car gradient on the car shares its groups of panels: which one paints which only matters with
       // two or more. It is a trim like any other, but named for what it does here.
@@ -1900,6 +1907,12 @@ export function initUI(app, actions, version) {
     items: list.map((p) => ({ id: p.id, thumb: p.thumb, name: p.name || 'untitled', note: p.updatedAt ? ago(p.updatedAt) : '' })) });
   const pickSticker = (list) => pickList({ title: 'Open a sticker', empty: 'No stickers saved yet.',
     items: list.map((p) => ({ id: p.id, thumb: p.thumb, name: p.name, note: p.updatedAt ? ago(p.updatedAt) : '' })) });
+  // Export sticker → { locked }, or null
+  async function exportSticker() {
+    const p = ask({ title: 'Export sticker', ok: 'Export', body: '<label class="switch">Lock<input id="x-lock" type="checkbox"></label>' +
+      '<div class="note">Locked, others can put it on their car but not edit it. Your own copy stays as it is.</div>' });
+    return await p ? { locked: $('x-lock').checked } : null;
+  }
   // the sticker on the page has changes: → 'save', 'drop', or null to stay with it
   async function saveFirst(name) {
     const p = ask({ title: 'Save your changes first?', body: `${esc(name)} has changes that are not saved.`, ok: 'Save' });
@@ -2079,7 +2092,7 @@ export function initUI(app, actions, version) {
   // noCar: opened in the maker itself, where there are no panels to put a pattern on
   let relist = null; // the open window, listed again: see libraryChanged
   const libraryChanged = (lib) => { if (relist) relist(lib); };
-  async function library(lib, { stickers = false, openMaker, noCar = false, remove, search, fetchIcon, flags, patternPicture, shapesOnly = false, specOnly = false, kits = [], kitFont = () => {} }) {
+  async function library(lib, { stickers = false, openMaker, pickStickerFile, noCar = false, remove, search, fetchIcon, flags, patternPicture, shapesOnly = false, specOnly = false, kits = [], kitFont = () => {} }) {
     let tab = shapesOnly ? (lib.shapes.length ? 'shapes' : 'search') : lib.logos.length ? 'logos' : lib.shapes.length ? 'shapes' : 'search', picked = null;
     let dropping = null; // the sticker about to be deleted, once that is confirmed
     let query = '', hits = null, found = null, shown = 0, state = ''; // hits: what the last search matched; found: those drawn so far; state: '' | 'busy' | a message
@@ -2152,9 +2165,9 @@ export function initUI(app, actions, version) {
         : tab === 'shapes' ? (shapesOnly ? '' : '<button type="button" class="btn main" data-lib="draw:" title="A blank page and the drawing tools: what you draw is saved here as one shape">Draw a shape</button>') +
           `<button type="button" class="btn" data-lib="shapefile:" title="What the file fills becomes a shape: it takes a colour and works as a stamp or a repeat's shape">Shape from an SVG file…</button>`
         : tab === 'stickers' ? (dropping ? '<button type="button" class="btn bad" data-dropsticker="yes">Delete</button><button type="button" class="btn" data-dropsticker="">Cancel</button>'
-          : '<button type="button" class="btn main" data-sticker="" title="Opens the sticker maker in a new tab. What you save there shows here">Make a sticker</button>') : '';
+          : '<button type="button" class="btn main" data-sticker="" title="Opens the sticker maker in a new tab. What you save there shows here">Make a sticker</button><button type="button" class="btn" data-stickerfile title="A .sticker file someone sent you">Import a sticker…</button>') : '';
       const grid = tab === 'logos' ? lib.logos.map((it) => tile('logos', it, `<img alt="" src="${esc(it.thumb || it.src || '')}">`, true)).join('')
-        : tab === 'stickers' ? lib.stickers.map((it) => `<span class="tilewrap"><button type="button" class="tile" data-lib="stickers:${esc(it.id)}" title="${esc(it.name)}"><img alt="" src="${esc(it.thumb)}"><span>${esc(it.name)}</span></button><button type="button" class="tilee" data-sticker="${esc(it.id)}" title="Edit in the sticker maker" aria-label="Edit ${esc(it.name)}">${svg('edit')}</button><button type="button" class="tilex" data-libx="stickers:${esc(it.id)}" title="Delete" aria-label="Delete ${esc(it.name)}">${svg('close')}</button></span>`).join('')
+        : tab === 'stickers' ? lib.stickers.map((it) => `<span class="tilewrap"><button type="button" class="tile" data-lib="stickers:${esc(it.id)}" title="${esc(it.name)}${it.locked ? '. Locked, so it cannot be edited' : ''}"><img alt="" src="${esc(it.thumb)}"><span>${esc(it.name)}</span></button>${it.locked ? '' : `<button type="button" class="tilee" data-sticker="${esc(it.id)}" title="Edit in the sticker maker" aria-label="Edit ${esc(it.name)}">${svg('edit')}</button>`}<button type="button" class="tilex" data-libx="stickers:${esc(it.id)}" title="Delete" aria-label="Delete ${esc(it.name)}">${svg('close')}</button></span>`).join('')
         : sets.map((it) => tile('sets', it, `<img alt="" src="${esc(it.thumb)}">`, true)).join('') + lib.shapes.map((it) => tile('shapes', it, shapeSvg(it), true)).join('');
       const empty = tab === 'logos' ? 'Pictures you bring in are kept here.' : tab === 'stickers' ? 'Stickers you make are kept here. A sticker has its own colours and finishes.' : 'Shapes you save, search for or bring in from a file are kept here. Select several layers, right-click one and choose More › Save to library to keep them as one.';
       $('dlg-body').innerHTML = `<div class="tabs">${tabs.map(([k, name]) => `<button type="button" data-libtab="${k}" aria-pressed="${k === tab}">${name}</button>`).join('')}</div>` +
@@ -2213,6 +2226,7 @@ export function initUI(app, actions, version) {
       if (!t) return;
       if (t.dataset.libtab) { tab = t.dataset.libtab; kitId = dropping = null; draw(); return; }
       if (t.dataset.sticker !== undefined) { openMaker(t.dataset.sticker); return; } // this window stays, and lists it once it is saved
+      if (t.dataset.stickerfile !== undefined) { pickStickerFile(); return; } // the same
       if (t.dataset.dropsticker !== undefined) { if (t.dataset.dropsticker) { remove('stickers', dropping.id); lib.stickers = lib.stickers.filter((x) => x.id !== dropping.id); } dropping = null; draw(); return; }
       if (t.dataset.kitopen !== undefined) { kitId = t.dataset.kitopen || null; draw(); return; }
       if (t.dataset.kitform) { kitNow(kitOf()).variant = +t.dataset.kitform; draw(); return; }
@@ -2532,5 +2546,5 @@ export function initUI(app, actions, version) {
 
   // put the cursor in a Properties box, ready to type over what is there
   const focusField = (id) => { const el = $(id); if (el) { el.focus(); if (el.select) el.select(); } };
-  return { pickSticker, saveFirst, libraryChanged, pickStop, refresh, refreshChrome, slid, say, tip, note, fixed, showCard, offer, closeOffer, ask, importDiffs, askText, zoneSubmit, pictureParts, pickList, oldItems, pickProject, carSetup, preferences, shortcuts, whatsNew, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
+  return { pickSticker, exportSticker, saveFirst, libraryChanged, pickStop, refresh, refreshChrome, slid, say, tip, note, fixed, showCard, offer, closeOffer, ask, importDiffs, askText, zoneSubmit, pictureParts, pickList, oldItems, pickProject, carSetup, preferences, shortcuts, whatsNew, palettes, liveryColours, usedColours, focusField, library, mergeChoice };
 }

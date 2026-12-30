@@ -41,8 +41,9 @@ export function moveIn(old, have, made = {}) {
     bodies[rest.id] = { layers };
     return rest;
   });
-  const stickers = fresh('stickers').filter((x) => x.doc && typeof x.doc === 'object').map(({ doc, ...rest }) => {
-    bodies[rest.id] = { doc };
+  const stickers = fresh('stickers').filter((x) => (x.locked ? x.pics : x.doc) && typeof (x.locked ? x.pics : x.doc) === 'object').map((x) => {
+    const { doc, pics, credits, ...rest } = x;
+    bodies[rest.id] = stickerData(x);
     return rest;
   });
   const names = new Set(list(have.palettes).map((p) => p.name));
@@ -76,6 +77,10 @@ export const sameItems = (a, b) => {
   return ids(a) === ids(b);
 };
 
+// A sticker's full copy: its layers (doc), or for a locked one only what it looks like (pics: its paint,
+// its finishes and its box) and who is to be credited for what is in it.
+export const stickerData = ({ locked, doc, pics, credits }) => (locked ? { pics, ...(credits && credits.length ? { credits } : {}) } : { doc });
+
 // ---------- the library as a file ----------
 // One JSON file holding every picture, shape, set, sticker and palette, to keep or to
 // move to another browser. It is laid out as the old one-record library was,
@@ -90,7 +95,7 @@ export function libraryFile(lib, bodies) {
     logos: list(lib.logos).filter((x) => bodies[x.id]?.src).map((x) => ({ ...strip(x), src: bodies[x.id].src })),
     shapes: list(lib.shapes),
     sets: list(lib.sets).filter((x) => Array.isArray(bodies[x.id]?.layers)).map((x) => ({ ...x, layers: bodies[x.id].layers })),
-    stickers: list(lib.stickers).filter((x) => bodies[x.id]?.doc).map((x) => ({ ...x, doc: bodies[x.id].doc })),
+    stickers: list(lib.stickers).filter((x) => (x.locked ? bodies[x.id]?.pics : bodies[x.id]?.doc)).map((x) => ({ ...x, ...stickerData({ ...bodies[x.id], locked: x.locked }) })),
     palettes: list(lib.palettes),
   };
 }
@@ -112,6 +117,29 @@ function cleanPts(pts) {
   if (out.length) delete out[0].m;
   return out.length >= 3 ? out : null;
 }
+const png = (v) => typeof v === 'string' && /^data:image\/png;base64,[\w+/=]+$/.test(v);
+function cleanSticker(x) {
+  if (!x || typeof x !== 'object' || !okId(x.id) || !num(x.w) || !num(x.h) || x.w <= 0 || x.h <= 0) return null;
+  const item = { id: x.id, name: name(x.name, 'Sticker'), w: x.w, h: x.h, thumb: picture(x.thumb) ? x.thumb : '', updatedAt: num(x.updatedAt) ? x.updatedAt : 0 };
+  if (!x.locked) return x.doc && x.doc.format === 'overspray/1' && Array.isArray(x.doc.layers) ? { ...item, doc: x.doc } : null;
+  const p = x.pics, b = p && p.box;
+  if (!p || !png(p.src) || !png(p.specSrc) || !b || ![b.x, b.y, b.w, b.h].every(num) || b.w <= 0 || b.h <= 0) return null;
+  return { ...item, locked: true, pics: { src: p.src, specSrc: p.specSrc, box: { x: b.x, y: b.y, w: b.w, h: b.h } }, ...(Array.isArray(x.credits) ? { credits: x.credits } : {}) };
+}
+
+// ---------- one sticker as a file (.sticker) ----------
+// item: its entry in the list; body: its full copy. locked: the file has no layers in it at all, only
+// what the sticker looks like, so there is nothing in it that could be unlocked.
+export const stickerFile = ({ id, name, w, h, thumb, updatedAt }, body, locked) =>
+  ({ overspray: 'sticker', version: 1, id, name, w, h, thumb, updatedAt, ...(locked ? { locked: true } : {}), ...stickerData({ ...body, locked }) });
+// → the sticker as moveIn takes it, or null if that is not what the file holds. Credits are cleaned by the caller
+export const readStickerFile = (data) => (data && typeof data === 'object' && data.overspray === 'sticker' ? cleanSticker(data) : null);
+// Where one from a file goes in the list, by its id: 'new'; 'same', it is there already; 'replace', a newer
+// version of a locked one; 'copy', beside one with layers, which may have been changed here
+export function stickerPlace(got, have) {
+  const had = have.find((x) => x.id === got.id);
+  return !had ? 'new' : (had.updatedAt || 0) >= got.updatedAt ? 'same' : had.locked ? 'replace' : 'copy';
+}
 export function readLibraryFile(data, shapeKinds = {}) {
   if (!data || typeof data !== 'object' || data.overspray !== 'library') return null;
   const logos = list(data.logos).filter((x) => okId(x.id) && picture(x.src)).map((x) => ({ id: x.id, name: name(x.name, 'Picture'), src: x.src }));
@@ -122,7 +150,6 @@ export function readLibraryFile(data, shapeKinds = {}) {
   });
   const sets = list(data.sets).filter((x) => okId(x.id) && Array.isArray(x.layers) && [x.x, x.y, x.w, x.h].every(num))
     .map((x) => ({ id: x.id, name: name(x.name, 'Set'), x: x.x, y: x.y, w: x.w, h: x.h, thumb: picture(x.thumb) ? x.thumb : '', layers: x.layers }));
-  const stickers = list(data.stickers).filter((x) => okId(x.id) && x.doc && x.doc.format === 'overspray/1' && Array.isArray(x.doc.layers) && num(x.w) && num(x.h) && x.w > 0 && x.h > 0)
-    .map((x) => ({ id: x.id, name: name(x.name, 'Sticker'), w: x.w, h: x.h, thumb: picture(x.thumb) ? x.thumb : '', updatedAt: num(x.updatedAt) ? x.updatedAt : 0, doc: x.doc }));
+  const stickers = list(data.stickers).map(cleanSticker).filter(Boolean);
   return { logos, shapes, sets, stickers, palettes: list(data.palettes) };
 }

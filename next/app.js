@@ -18,7 +18,7 @@ import { canvasToTGA, decodeTGA } from '../js/tga.js';
 import * as persist from '../js/persist.js';
 import { pack, unpack, tidy } from '../js/history.js';
 import { readKit, kitLayers } from '../js/logos.js';
-import { moveIn, leftBehind, withoutItems, textSum, libraryFile, readLibraryFile } from '../js/library.js';
+import { moveIn, leftBehind, withoutItems, textSum, libraryFile, readLibraryFile, stickerData, stickerFile, readStickerFile, stickerPlace } from '../js/library.js';
 import { loadTemplate, templatesNamed } from '../js/template.js';
 import { psdToLayers, xcfToLayers, importSaid } from '../js/psd.js';
 import { saveToIracing, keepPaint, putPaintBack, paintStamps, nextLivePart, paintFilenames, validCustid, exportPaintCanvas, paintsDir, carFolders, isPaintsFolder, matchCar, templateTarget } from '../js/iracing.js';
@@ -1033,13 +1033,31 @@ async function stickerBody(item) {
   const body = await libBody(item);
   let pics = body && body.pics;
   if (!pics && body && body.doc) {
-    const d = Object.assign(await deserializeDoc(body.doc), { clear: true });
-    for (const l of d.layers) if (l.type === 'text' && (GOOGLE_FONTS.includes(l.font) || (d.googleFonts || []).includes(l.font)) && await loadWebFont(l.font, l.fontWeight || null, !!l.italic)) regenerateText(l);
-    pics = stickerPics(d);
+    pics = stickerPics(await stickerDoc(body.doc));
   }
   if (!pics) return null;
   const { src, specSrc, box } = pics, [img, specImg] = await Promise.all([loadImage(src), loadImage(specSrc)]);
-  return { img, src, specImg, specSrc, from: { id: item.id, at: item.updatedAt || 0, box } };
+  return { img, src, specImg, specSrc, from: { id: item.id, at: item.updatedAt || 0, box }, credits: body.doc ? creditsOf(body.doc.layers || []) : cleanCredits(body.credits) };
+}
+// a sticker's layers as they were saved, opened and ready to be drawn
+async function stickerDoc(data) {
+  const d = Object.assign(await deserializeDoc(data), { clear: true });
+  for (const l of d.layers) if (l.type === 'text' && (GOOGLE_FONTS.includes(l.font) || (d.googleFonts || []).includes(l.font)) && await loadWebFont(l.font, l.fontWeight || null, !!l.italic)) regenerateText(l);
+  return d;
+}
+// who is to be credited for what is in these layers: icons from the open sets, wherever they ended up
+const creditsOf = (ls) => cleanCredits(ls.flatMap(l => [...(l.credits || []), ...((l.repeat && l.repeat.shapes) || []).flatMap(m => m.credits || [])]));
+// a sticker into the library, as one that is there already or a new one → whether it is saved
+async function keepSticker(id, name, data, { box, paint: cut, ...kept }) {
+  const k = Math.min(1, 160 / Math.max(cut.width, cut.height)), t = document.createElement('canvas');
+  t.width = Math.max(1, Math.round(cut.width * k)); t.height = Math.max(1, Math.round(cut.height * k));
+  const g = t.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(cut, 0, 0, t.width, t.height);
+  return listSticker({ id, name, w: Math.round(box.w), h: Math.round(box.h), thumb: t.toDataURL('image/webp', 0.85), updatedAt: Date.now() }, { doc: data, pics: { ...kept, box } });
+}
+async function listSticker(entry, body) {
+  try { await persist.saveLibraryItem(entry.id, body); } catch { libFull(); return false; }
+  library.stickers = [entry, ...library.stickers.filter(x => x.id !== entry.id)];
+  return saveLibrary();
 }
 // A sticker saved again in the maker: this livery asks once whether its own should follow.
 function offerStickers(was) {
@@ -1059,12 +1077,8 @@ async function saveSticker(copy = false) {
     if (!name) return false;
     d.name = name.slice(0, 60);
   }
-  const id = (!copy && app.sticker.id) || 'k' + newId(), data = serializeDoc(d), { box, paint: cut, ...kept } = pics, k = Math.min(1, 160 / Math.max(cut.width, cut.height)), t = document.createElement('canvas');
-  t.width = Math.max(1, Math.round(cut.width * k)); t.height = Math.max(1, Math.round(cut.height * k));
-  const g = t.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(cut, 0, 0, t.width, t.height);
-  try { await persist.saveLibraryItem(id, { doc: data, pics: { ...kept, box } }); } catch { libFull(); return false; }
-  library.stickers = [{ id, name: d.name, w: Math.round(box.w), h: Math.round(box.h), thumb: t.toDataURL('image/webp', 0.85), updatedAt: Date.now() }, ...library.stickers.filter(x => x.id !== id)];
-  if (!await saveLibrary()) return false;
+  const id = (!copy && app.sticker.id) || 'k' + newId(), data = serializeDoc(d);
+  if (!await keepSticker(id, d.name, data, pics)) return false;
   app.sticker = { id, saved: stickerSum(data) };
   stickerAddress();
   change({ now: true }); // the name can be new; and what was kept as unfinished goes
@@ -1846,7 +1860,7 @@ const actions = {
   openMaker(id = '') { const tab = window.open('?stickers' + (id ? '=' + id : ''), '_blank'); if (tab) tab.opener = null; else ui.say('Allow pop-ups for this site to open the sticker maker', true); },
   async newSticker() { if (await letStickerGo()) await openSticker(newStickerDoc(), null); },
   async pickSticker() {
-    const id = await ui.pickSticker(library.stickers);
+    const id = await ui.pickSticker(library.stickers.filter(x => !x.locked));
     if (!id || id === app.sticker.id || !await letStickerGo()) return;
     try { await openSticker(Object.assign(await deserializeDoc((await persist.loadLibraryItem(id)).doc), { clear: true }), id); }
     catch { ui.say('Could not open that sticker', true); }
@@ -1859,6 +1873,7 @@ const actions = {
     if (!got) { ui.say('That sticker is missing from the library', true); return; }
     if (app.mode === 'finish') actions.setMode('paint'); // it is paint as well as shine
     const l = createSticker(got.img, got.src, got.specImg, got.specSrc, item.name, got.from);
+    if (got.credits.length) l.credits = got.credits;
     if (app.board) l.scale = Math.min(l.scale, app.board.p.w / l.img.width, app.board.p.h / l.img.height);
     const mid = screenToDoc(cv.clientWidth / 2, cv.clientHeight / 2);
     l.x = Math.round(Math.max(0, Math.min(SIZE, mid.x)));
@@ -1869,7 +1884,7 @@ const actions = {
     app.sel = l.id; app.sels = [];
     change({ now: true });
   },
-  editSticker() { const l = stickerPicked(); if (l) actions.openMaker(l.sticker.id); },
+  editSticker() { const l = stickerPicked(); if (l && !(actions.stickerIn(l.sticker.id) || {}).locked) actions.openMaker(l.sticker.id); },
   // the library's version onto every one of it in the livery. Each keeps its size, turn and place: what
   // was drawn at a spot on the sticker's page stays at its spot on the car, however much was added round it
   async updateSticker(id = (stickerPicked() || { sticker: {} }).sticker.id) {
@@ -1883,10 +1898,103 @@ const actions = {
       const x = (b.x + b.w / 2 - a.x - a.w / 2) * was, y = (b.y + b.h / 2 - a.y - a.h / 2) * was;
       l.x += m.a * x + m.c * y; l.y += m.b * x + m.d * y;
       l.scale *= was / is; if (l.scaleY != null) l.scaleY *= was / is;
-      Object.assign(l, { img: got.img, src: got.src, specImg: got.specImg, specSrc: got.specSrc, sticker: got.from, flat: null, specFlat: null });
+      Object.assign(l, { img: got.img, src: got.src, specImg: got.specImg, specSrc: got.specSrc, sticker: got.from, credits: got.credits, flat: null, specFlat: null });
       bendPicture(l);
     }
     change({ now: true });
+  },
+
+  // the sticker in the maker as one .sticker file, to send to someone. What is on the page is saved first, so
+  // the file and the library hold the same thing
+  async exportSticker() {
+    if (!stickerPics(app.doc)) { ui.tip('Nothing is painted yet'); return; }
+    const how = await ui.exportSticker();
+    if (!how) return;
+    if ((!actions.stickerIn(app.sticker.id) || stickerUnsaved()) && !await saveSticker()) return;
+    const { paint, ...pics } = stickerPics(app.doc), doc = serializeDoc(app.doc);
+    const file = stickerFile(actions.stickerIn(app.sticker.id), { doc, pics, credits: creditsOf(app.doc.layers) }, how.locked);
+    download(new Blob([JSON.stringify(file)], { type: 'application/json' }), safeName() + '.sticker');
+    ui.say(`Downloaded ${safeName()}.sticker` + (how.locked ? ', locked' : ''));
+  },
+  pickStickerFile: () => $('file-sticker').click(),
+  // a .sticker file into the library
+  async loadStickerFile(file) {
+    if (libStuck) { ui.say('The library cannot be added to this visit. Reload to try again', true); return; }
+    let data = null, got = null;
+    try { if (file.size <= LIVERY_FILE_MAX) data = JSON.parse(await file.text()); } catch { /* not JSON */ }
+    if (data && data.overspray === 'sticker' && data.version > 1) { ui.say('This sticker is from a newer Overspray: reload the page to update, then import it again', true); return; }
+    try {
+      got = readStickerFile(data);
+      if (got && got.locked) {
+        const [a, b] = await Promise.all([loadImage(got.pics.src), loadImage(got.pics.specSrc)]);
+        if (a.width !== b.width || a.height !== b.height || Math.max(a.width, a.height) > SIZE) got = null; // its finishes lie over its paint, dot for dot
+        else got.thumb = await thumbOf(got.pics.src);
+      } else if (got) await deserializeDoc(got.doc); // it has to open
+    } catch { got = null; }
+    if (!got) { ui.say('That is not an Overspray sticker file, or it is damaged', true); return; }
+    got.updatedAt = Math.min(got.updatedAt, Date.now());
+    if (got.credits) got.credits = cleanCredits(got.credits);
+    let to = stickerPlace(got, library.stickers);
+    if (to === 'copy') { got.id = `${got.id.slice(0, 40)}-${Math.round(got.updatedAt).toString(36)}`; to = stickerPlace(got, library.stickers); } // the same file brought in again is still the same one
+    if (to === 'same') { ui.tip(`${got.name} is already in Library › Stickers`); return; }
+    const { doc, pics, credits, ...entry } = got, was = library.stickers;
+    if (!await listSticker(entry, stickerData(got))) return;
+    ui.libraryChanged(library);
+    ui.refresh();
+    ui.say(`${got.name} is in Library › Stickers` + (got.locked ? '. It is locked: you can use it, but not edit it' : ''));
+    if (!app.stickerPage) offerStickers(was);
+  },
+  // The selected artwork becomes a sticker in the library, and that takes its place on the car. What ties it
+  // to the car (trim, Mirrored, Continue across edges, what it is clipped to) stays with the one on the car,
+  // and so do the opacity and blend of a single layer or a whole group: they mix it with the paint there.
+  async makeSticker() {
+    if (app.mode !== 'paint' || !app.stickersOn || app.stickerPage) return;
+    if (libStuck) { ui.say('The library cannot be saved to this visit. Reload to try again', true); return; }
+    const d = app.doc, ls = selectedLayers().filter(l => l.visible).sort((a, b) => d.layers.indexOf(a) - d.layers.indexOf(b));
+    if (!ls.length || ls.every(l => l.specSrc)) { ui.tip('Select the artwork to make into a sticker'); return; }
+    if (ls.some(l => isArea(l) || l.car || l.pattern || l.board || l.groupId === PARTS || l === guideLayer(d))) { ui.tip('Patterns, parts, spec areas and a fade over the whole car belong to the car, so they cannot go in a sticker. Select only the artwork'); return; }
+    const ids = new Set(ls.map(l => l.id)), top = ls.at(-1), tie = (l) => JSON.stringify([!!l.mirrored, !!l.mirrored && !!l.mirrorFlip, l.continues || null, l.clip && l.clip.length ? l.clip : null]);
+    const base = (l) => { const b = clipBase(d.layers, l); return b ? (ids.has(b.id) ? 'in' : b.id) : null; }, bases = new Set(ls.map(base).filter(b => b !== 'in'));
+    if (ls.some(l => tie(l) !== tie(top)) || bases.size > 1) { ui.tip('These are trimmed, mirrored, continued or clipped in different ways. Make them the same first, or do one at a time'); return; }
+    const whole = (g) => d.layers.every(l => l.groupId !== g.id || ids.has(l.id)), groups = (d.groups || []).filter(g => ls.some(l => l.groupId === g.id) && whole(g));
+    const g = groups.length === 1 && ls.every(l => l.groupId === groups[0].id) ? groups[0] : null;
+    const name = (await ui.askText({ title: 'Make into sticker', label: 'Name', value: g && g.name !== 'Group' ? g.name : top.name, ok: 'Make' }) || '').slice(0, 60);
+    if (!name || app.doc !== d) return;
+    // on a page of its own, in the middle if it fits
+    const cs = ls.flatMap(l => layerCorners(l)), mid = (k) => { const v = cs.map(q => q[k]), lo = Math.min(...v), hi = Math.max(...v); return hi - lo > SIZE ? 0 : Math.round((SIZE - lo - hi) / 2); }, dx = mid('x'), dy = mid('y');
+    const used = new Set(ls.flatMap(layerColours)), fonts = new Set(ls.map(l => l.font)), inside = new Set(groups.map(x => x.id));
+    const page = Object.assign(newStickerDoc(), { name, layers: ls, groups, finishRules: (d.finishRules || []).filter(r => used.has(r.color)), googleFonts: (d.googleFonts || []).filter(f => fonts.has(f)), customFonts: (d.customFonts || []).filter(f => fonts.has(f.name)) });
+    const data = serializeDoc(page), out = bases.has(null) || !bases.size ? null : [...bases][0];
+    data.layers = data.layers.map(l => ({ ...l, clip: null, clipAt: [], mirrored: undefined, mirrorFlip: undefined, continues: undefined, colorRef: undefined, clipTo: ids.has(l.clipTo) ? l.clipTo : undefined, groupId: inside.has(l.groupId) ? l.groupId : null }));
+    const look = g || (ls.length === 1 ? top : null), solid = look && (g ? data.groups[0] : data.layers[0]), blend = look && look.blend && look.blend !== 'normal' ? look.blend : null;
+    if (solid) { solid.opacity = 1; solid.blend = null; }
+    let doc, pics;
+    try {
+      doc = await stickerDoc(data);
+      for (const l of doc.layers) moveLayer(l, dx, dy);
+      for (const x of doc.groups) Object.assign(x, copyLook(x, [1, 0, 0, 1, dx, dy]));
+      pics = stickerPics(doc);
+    } catch { ui.say('That could not be made into a sticker', true); return; }
+    if (!pics) { ui.tip('Those layers paint nothing'); return; }
+    const id = 'k' + newId();
+    if (!await keepSticker(id, name, serializeDoc(doc), pics)) return;
+    const got = await stickerBody(actions.stickerIn(id)).catch(() => null);
+    if (!got || app.doc !== d || !ls.every(l => d.layers.includes(l))) { ui.say(`${name} is in Library › Stickers`); return; } // the livery changed meanwhile: it is left alone
+    const made = createSticker(got.img, got.src, got.specImg, got.specSrc, name, got.from), b = got.from.box;
+    Object.assign(made, { x: b.x + b.w / 2 - dx, y: b.y + b.h / 2 - dy, scale: b.w / got.img.width, scaleY: null });
+    if (got.credits.length) made.credits = got.credits;
+    for (const k of ['mirrored', 'mirrorFlip', 'continues', 'clip', 'clipAt']) if (top[k]) made[k] = structuredClone(top[k]);
+    if (look) made.opacity = look.opacity ?? 1;
+    if (blend) { made.blend = blend; if (g || !top.finishOwn) made.finishOwn = false; } // it goes on having the finish under it (keepsFinish)
+    if (out) made.clipTo = out;
+    if (!g && top.groupId && ls.every(l => l.groupId === top.groupId)) made.groupId = top.groupId; // some of a group's: it stays in it
+    d.layers.splice(d.layers.indexOf(top), 1, made);
+    d.layers = d.layers.filter(l => !ls.includes(l));
+    passClips(ls, made);
+    pruneGroups();
+    app.sel = made.id; app.sels = [];
+    change({ now: true });
+    ui.say(`${name} is a sticker now, kept in Library › Stickers too`);
   },
 
   async newLivery() {
@@ -4078,7 +4186,7 @@ const actions = {
       flags: { list: loadFlags, find: findFlags, picture: flagPicture },
       patternPicture: (id) => patternPicture(id, app.colour),
       specOnly: app.mode === 'finish', // what is picked only changes the shine
-      stickers: app.stickersOn && !app.stickerPage, openMaker: actions.openMaker, noCar: app.stickerPage,
+      stickers: app.stickersOn && !app.stickerPage, openMaker: actions.openMaker, pickStickerFile: actions.pickStickerFile, noCar: app.stickerPage,
       shapesOnly: !!app.workshop, // drawing a shape: only shapes can become part of it
     });
     if (!pick) return;
@@ -4109,9 +4217,7 @@ const actions = {
   },
   // who is to be credited for what is in the livery: icons from the open sets, wherever they ended up
   credits() {
-    const all = [];
-    for (const l of app.doc.layers) all.push(...(l.credits || []), ...(l.repeat ? l.repeat.shapes.flatMap(m => m.credits || []) : []));
-    return cleanCredits(all);
+    return creditsOf(app.doc.layers);
   },
   // Several layers kept in the library as one thing. They are kept as a
   // livery keeps them (see serializeDoc), with a small picture to show in the
@@ -4634,6 +4740,7 @@ $('stage').addEventListener('drop', (e) => {
   const f = e.dataTransfer.files[0];
   if (!f || app.reviewPage) return;
   if (app.mapperPage && !/\.(psd|xcf)$/i.test(f.name)) { ui.tip('Only a blank template opens here: PSD or XCF'); return; }
+  if (app.stickersOn && !app.mapperPage && /\.sticker$/i.test(f.name)) { actions.loadStickerFile(f); return; }
   if (app.stickerPage && !(/^image\//.test(f.type) && !/\.(psd|xcf|tga)$/i.test(f.name))) { ui.tip('Only a picture can be dropped here'); return; }
   // a kit's PSD or GIMP file is a template; any other picture dropped on the sheet is a logo
   if (/\.overspray$/i.test(f.name)) actions.openLiveryFile(f);
@@ -4641,7 +4748,7 @@ $('stage').addEventListener('drop', (e) => {
   else if (/\.tga$/i.test(f.name)) actions.importPaint(f); // a TGA is a paint (the browser cannot show one as a logo anyway)
   else if (app.mode !== 'map') actions.addImageFile(f, screenToDoc(...Object.values(local(e))));
 });
-for (const [id, fn] of [['file-library', (f) => actions.loadLibraryFile(f)], ['file-image', (f) => actions.addImageFile(f)], ['file-paint', (f) => actions.importPaint(f)], ['file-livery', (f) => actions.openLiveryFile(f)], ['file-shape', (f) => actions.addShapeFile(f)], ['file-font', (f) => actions.uploadFont(f)]]) {
+for (const [id, fn] of [['file-library', (f) => actions.loadLibraryFile(f)], ['file-image', (f) => actions.addImageFile(f)], ['file-paint', (f) => actions.importPaint(f)], ['file-livery', (f) => actions.openLiveryFile(f)], ['file-sticker', (f) => actions.loadStickerFile(f)], ['file-shape', (f) => actions.addShapeFile(f)], ['file-font', (f) => actions.uploadFont(f)]]) {
   $(id).addEventListener('change', (e) => {
     const f = e.target.files[0];
     e.target.value = '';
