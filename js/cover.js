@@ -1,5 +1,6 @@
 // What lies over a whole sticker, its borders too (doc.cover): Crystal, or Sparkle.
-// Sparkle is put on every part's finish (finish.js withFinishes). Crystal is worked
+// Either takes the place of the finishes under it (finish.js withFinishes), and leaves a second border
+// alone. Sparkle is a finish put on every part. Crystal is worked
 // out here, on the finished pictures: triangles locked together, in colours that
 // drift, mixed into the paint, each with a shine of its own.
 // No canvas here, so it runs under node --test.
@@ -100,15 +101,17 @@ const share = (r, g, b) => { const z = Math.max(0, Math.min(1, (Math.max(r, g, b
 
 // Crystal over a w × h picture: px, its paint (RGBA). Its corner is at (x0, y0) of the sticker's page,
 // and each of its pixels is `step` of the page's. spec: its finishes, or null.
+// only: a picture of the same size whose alpha says how much of each pixel gets it, or null for all of it.
+// The rest is as black is: its own colour, on even metal.
 // see: instead of changing px, it becomes what to lay over it, for the screen.
-export function crystalOver(px, spec, w, h, cover, x0 = 0, y0 = 0, step = 1, see = false) {
+export function crystalOver(px, spec, w, h, cover, x0 = 0, y0 = 0, step = 1, see = false, only = null) {
   const { rgb, rough } = crystalTile(), R = ROUGH[cover.soft ? 'soft' : 'sharp'], level = cover.level / 100;
   const at = (v) => ((Math.floor(v) % N) + N) % N, X = Int32Array.from({ length: w }, (_, x) => at(x0 + (x + 0.5) * step));
   for (let y = 0, o = 0; y < h; y++) {
     const row = at(y0 + (y + 0.5) * step) * N;
     for (let x = 0; x < w; x++, o += 4) {
       if (!px[o + 3]) continue;
-      const i = row + X[x], e = share(px[o], px[o + 1], px[o + 2]), m = level * e;
+      const i = row + X[x], e = share(px[o], px[o + 1], px[o + 2]) * (only ? only[o + 3] / 255 : 1), m = level * e;
       if (see) { px[o] = rgb[i * 3]; px[o + 1] = rgb[i * 3 + 1]; px[o + 2] = rgb[i * 3 + 2]; px[o + 3] = Math.round(px[o + 3] * m); }
       else for (let k = 0; k < 3; k++) px[o + k] = Math.round(px[o + k] + (rgb[i * 3 + k] - px[o + k]) * m);
       if (spec) { spec[o] = 255; spec[o + 1] = Math.round(REST + (R[rough[i]] - REST) * e); spec[o + 2] = 0; }

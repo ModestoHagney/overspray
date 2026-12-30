@@ -910,7 +910,7 @@ export function initUI(app, actions, version) {
   // what lies over a whole sticker
   function coverHtml() {
     const c = app.doc.cover || cleanCover({ kind: 'off' }), s = c.sparkle, seg = (attr, all, on) => `<div class="seg">${all.map(([k, name, tip]) => `<button ${attr}="${k}" aria-pressed="${k === on}"${tip ? ` title="${tip}"` : ''}>${name}</button>`).join('')}</div>`;
-    return `<div class="card"><div class="bd">${seg('data-cover', [['off', 'Off'], ['crystal', 'Crystal', 'Holographic triangles over everything, in place of its finishes. Black stays black'], ['sparkle', 'Sparkle', 'Flecks over everything. Each part keeps its own finish']], c.kind)}` +
+    return `<div class="card"><div class="bd">${seg('data-cover', [['off', 'Off'], ['crystal', 'Crystal', 'Holographic triangles in place of every finish. Black and the second border keep their colour'], ['sparkle', 'Sparkle', 'Flecks on plain gloss, in place of every finish. The second border keeps its own']], c.kind)}` +
       (c.kind === 'crystal' ? slider('fn-v-level', ...STRENGTH, c.level, 'Strength', 'How much it colours the sticker') + lrow('Shine', seg('data-covershine', [['sharp', 'Sharp', 'The triangles flash one by one'], ['soft', 'Soft', 'Fewer bright flashes']], c.soft ? 'soft' : 'sharp')) : '') +
       (c.kind === 'sparkle' ? slider('fn-v-amount', 1, 60, s.amount, 'Amount') + slider('fn-v-size', 1, 12, s.size, 'Size') + slider('fn-v-strength', 0, 100, s.strength, 'Strength') + slider('fn-v-bright', 0, 100, s.bright, 'Brightness', 'Lightens the paint under each fleck, so it shows in the shade too') : '') + '</div></div>';
   }
@@ -1005,7 +1005,7 @@ export function initUI(app, actions, version) {
     const t = app.ftarget, d = app.doc;
     if (!t || (t.kind === 'border' && !borderColours(d).length)) return '<div class="note">Click a colour or a layer on the sheet</div>';
     if (t.kind === 'cover') return coverHtml();
-    const covered = coverKind(d) === 'crystal' ? '<div class="note">Crystal is over the whole sticker, so this finish does not show</div>' : '';
+    const covered = coverKind(d) === 'off' ? '' : `<div class="note">${COVERS[coverKind(d)]} is over the whole sticker, so this finish ${t.kind === 'border' && borderColours(d).length > 1 && coverKind(d) === 'sparkle' ? 'shows on the second border only' : 'does not show'}</div>`;
     const layer = t.kind === 'colour' ? null : d.layers.find((l) => l.id === t.id);
     if ([t, ...app.fmore].every((x) => x.kind === 'layer' && (d.layers.find((l) => l.id === x.id) || {}).specSrc)) return '<div class="note">Sticker, keeps its own finish</div>' + (app.fmore.length ? '' : stickerActs(layer));
     const now = actions.finishNow() || { material: 'gloss', params: null };
