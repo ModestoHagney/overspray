@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mendPsd, effectsOn, fillOf, pathSteps, rampOf, runOf, glowOf, strokeOf, rgbOf } from '../js/psdfx.js';
+import { mendPsd, effectsOn, fillOf, maskBox, pathSteps, rampOf, runOf, glowOf, strokeOf, rgbOf } from '../js/psdfx.js';
 import { blendFrom } from '../js/blend.js';
 
 createRequire(import.meta.url)('../js/vendor/ag-psd.min.js'); // it leaves itself on globalThis
@@ -165,4 +165,11 @@ test('a drawn path: added pieces are one step, so a hole stays a hole, and other
 test('a shadow set to show through its layer says so', () => {
   const shadow = (o) => effectsOn({ dropShadow: [{ enabled: true, blendMode: 'normal', color: black, ...o }] }, new Map(), blendFrom).shadows[0].through;
   assert.deepEqual([shadow({}), shadow({ layerConceals: true }), shadow({ layerConceals: false })], [undefined, undefined, true]);
+});
+
+test('a gradient fill fits what its mask shows, not the mask\'s whole box', () => {
+  const w = 6, h = 5, data = new Uint8ClampedArray(w * h * 4);
+  for (const [x, y] of [[2, 1], [4, 3]]) data[(y * w + x) * 4] = 9; // however faint
+  assert.deepEqual(maskBox(data, w, h, { left: 100, top: 50 }), { x: 102, y: 51, w: 3, h: 3 });
+  assert.equal(maskBox(new Uint8ClampedArray(w * h * 4), w, h, { left: 0, top: 0 }), null);
 });
