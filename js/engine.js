@@ -1804,7 +1804,7 @@ export function renderSpec(doc) {
   if (tex && !doc.clear) paintSparkle(ctx, tex, base, 0, 0, SIZE, SIZE, doc.regionMap);
 
   let copied = false; // the loose pieces that match the car take its finish too, before what is put on them
-  stampFinishes(ctx, doc, doc.layers, (l) => { if (l.onPiece && !copied) { copyPieces(ctx, doc.copies); copied = true; } });
+  stampFinishes(ctx, doc, doc.layers, new Set(doc.clear ? [] : [base.clear]), (l) => { if (l.onPiece && !copied) { copyPieces(ctx, doc.copies); copied = true; } });
   if (!copied) copyPieces(ctx, doc.copies);
   return specCanvas;
 }
@@ -1837,8 +1837,53 @@ function outlines(ctx, layers) {
     drawCut(ctx, layers.slice(a, b), true);
   }
 }
-// each visible layer's finish stamped in its outline, back to front. before(layer): called ahead of each run
-function stampFinishes(ctx, doc, layers, before = () => {}) {
+// Clearcoat is off at 0 but shiniest at 16, so a soft edge between none and a dull
+// one passed through the shiniest on its way: a bright line round the shape in the
+// sim. So an edge pixel's metallic and roughness are mixed, but its clearcoat is the
+// one or the other's, whichever covers more of it.
+// d: the finishes there, s: those laid over them (pixels, as getImageData gives), d is changed.
+// clears: the only clearcoats s has, or empty when they are not known
+// ponytail: a layer faded under half keeps the clearcoat that is under it
+export function layFinish(d, s, clears = []) {
+  const near = new Uint8Array(256).map((_, v) => (clears.length ? clears.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a)) : v));
+  for (let i = 0; i < d.length; i += 4) {
+    const k = s[i + 3] / 255;
+    if (!k) continue;
+    const under = d[i + 3] / 255 * (1 - k), all = k + under;
+    d[i] = Math.round((s[i] * k + d[i] * under) / all);
+    d[i + 1] = Math.round((s[i + 1] * k + d[i + 1] * under) / all);
+    if (k >= under) d[i + 2] = near[s[i + 2]];
+    d[i + 3] = Math.round(all * 255);
+  }
+}
+// The clearcoats in a sticker's finishes: those with a solid spot somewhere. The others are
+// from soft edges, its own or from being drawn at another size
+export function solidClears(d, w, h) {
+  const out = new Set();
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = (y * w + x) * 4, v = d[i + 2];
+    if (out.has(v)) continue;
+    let same = true;
+    for (let b = -1; same && b < 2; b++) for (let a = -1; same && a < 2; a++) { const j = i + (b * w + a) * 4; same = d[j + 2] === v && d[j + 3] === 255; }
+    if (same) out.add(v);
+  }
+  return [...out];
+}
+const clearsKept = new WeakMap(); // a sticker's picture of its finishes → its clearcoats
+function clearsOf({ specImg, specFlat }) {
+  const img = specFlat || specImg;
+  if (!clearsKept.has(img)) {
+    const c = document.createElement('canvas');
+    c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d', NEAR);
+    g.drawImage(img, 0, 0);
+    clearsKept.set(img, solidClears(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height));
+  }
+  return clearsKept.get(img);
+}
+// each visible layer's finish stamped in its outline, back to front. clears: the clearcoats
+// there so far, added to as it goes. before(layer): called ahead of each run
+function stampFinishes(ctx, doc, layers, clears, before = () => {}) {
   // Layers are stamped in runs: neighbours in the stack that carry the very
   // same finish go down as one silhouette, filled once. A livery of many
   // shapes (every panel filled) is mostly one finish, so
@@ -1901,9 +1946,15 @@ function stampFinishes(ctx, doc, layers, before = () => {}) {
       sctx.restore();
       if (mat.tex) paintSparkle(sctx, mat.tex, p, x0, y0, w, h, doc.regionMap);
     }
-    ctx.drawImage(scratch, x0, y0, w, h, x0, y0, w, h);
+    const own = layer.specImg ? clearsOf(layer) : [p.clear];
+    for (const v of own) clears.add(v);
+    if (clears.size > 1 || !own.length) {
+      const img = ctx.getImageData(x0, y0, w, h);
+      layFinish(img.data, sctx.getImageData(x0, y0, w, h).data, own);
+      ctx.putImageData(img, x0, y0);
+    } else ctx.drawImage(scratch, x0, y0, w, h, x0, y0, w, h); // one clearcoat all over: nothing to keep apart
     sctx.clearRect(x0, y0, w, h); // left clean for the next run
-    if (layer.after) layAfter(ctx, doc, layer, (c, over) => stampFinishes(c, doc, over));
+    if (layer.after) layAfter(ctx, doc, layer, (c, over) => stampFinishes(c, doc, over, clears));
   }
 }
 
