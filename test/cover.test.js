@@ -43,6 +43,15 @@ test('what is laid over it on screen comes to the same colours', () => {
   for (let i = 0; i < a.length; i += 4) for (let k = 0; k < 3; k++) assert.ok(Math.abs(a[i + k] + (over[i + k] - a[i + k]) * over[i + 3] / 255 - b[i + k]) < 1.5);
 });
 
+test('what is left out keeps its colour, on even metal', () => {
+  const px = flat(20, 255, 60, 60, 255), spec = flat(20, 0, 90, 191, 255), only = flat(20, 0, 0, 0, 0), over = px.slice();
+  crystalOver(px, spec, 20, 20, on(), 0, 0, 1, false, only);
+  assert.deepEqual([...px], [...flat(20, 255, 60, 60, 255)]);
+  assert.deepEqual([...spec], [...flat(20, 255, 51, 0, 255)]);
+  crystalOver(over, null, 20, 20, on(), 0, 0, 1, true, only);
+  assert.ok(over.every((v, i) => i % 4 !== 3 || v === 0));
+});
+
 test('only what is known is kept, and a car has none', () => {
   assert.equal(cleanCover(null), null);
   assert.equal(cleanCover({ kind: 'gold' }), null);

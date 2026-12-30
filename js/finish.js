@@ -135,17 +135,16 @@ export function baseSpec(doc) {
 
 // The doc as it is painted and finished: each layer carrying the finish it
 // ends up with. The doc itself is returned when there is nothing to change.
-export function withFinishes(doc) { return withSparkleOver(resolved(doc)); }
-// Sparkle over a whole sticker: every part keeps its own three numbers and gets the flecks as well.
-// One with Carbon or Holographic has a texture already, and keeps that.
-function withSparkleOver(doc) {
-  if (coverKind(doc) !== 'sparkle') return doc;
-  const over = (f) => { const r = readFinish(f.material, f.params); return r.carbon || r.holo ? f : writeFinish({ ...r, sparkle: doc.cover.sparkle }, f.material); };
-  return { ...doc, layers: doc.layers.map((l) => {
-    if (l.specSrc || keepsFinish(l)) return l;
-    const f = over({ material: l.material || 'gloss', params: l.matParams || null });
-    return { ...l, material: f.material, matParams: f.params, ...(l.copyFinishes ? { copyFinishes: l.copyFinishes.map(over) } : {}) };
-  }) };
+export function withFinishes(doc) { return underCover(resolved(doc)); }
+// What lies over a whole sticker takes the place of every finish under it: all is plain gloss, with
+// Sparkle's flecks on it or for Crystal to go over (cover.js). Left as they are: a sticker's picture, which
+// has its finishes in it already, and with Sparkle the second border (ownUnderSparkle, borderLayers in app.js).
+function underCover(doc) {
+  const kind = coverKind(doc);
+  if (kind === 'off') return doc;
+  const f = kind === 'sparkle' ? writeFinish({ ...readFinish('gloss'), sparkle: doc.cover.sparkle }) : { material: 'gloss', params: null };
+  return { ...doc, layers: doc.layers.map((l) => (l.specSrc || keepsFinish(l) || (l.ownUnderSparkle && kind === 'sparkle') ? l
+    : { ...l, material: f.material, matParams: f.params, copyFinishes: null })) };
 }
 function resolved(doc) {
   if (!(doc.finishRules || []).length) return doc;

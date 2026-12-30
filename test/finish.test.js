@@ -241,16 +241,17 @@ test("a sticker's border is one row, last in the list, whatever its colours are"
   assert.deepEqual(finishList(d).map(f => f.kind), ['colour']);
 });
 
-test('Sparkle over a whole sticker goes on every part, each keeping its own finish', () => {
-  const d = doc(), sparkle = { amount: 30, size: 2, strength: 90, bright: 40 };
-  Object.assign(d, { clear: true, cover: { kind: 'sparkle', soft: false, level: 50, sparkle } });
-  setRule(d, '#D7263D', 'chrome');
-  const bare = withFinishes({ ...d, cover: null }).layers, over = withFinishes(d).layers;
-  over.forEach((l, i) => {
-    const a = readFinish(bare[i].material, bare[i].matParams), b = readFinish(l.material, l.matParams);
-    assert.deepEqual([b.metallic, b.roughness, b.clearcoat], [a.metallic, a.roughness, a.clearcoat]);
-    assert.deepEqual(b.sparkle, sparkle);
-  });
-  assert.deepEqual(liverySparkle(d), sparkle);
-  assert.equal(readFinish(d.layers[0].material, d.layers[0].matParams).sparkle, null); // the sticker itself is not touched
+test('what lies over a whole sticker takes the place of every finish under it', () => {
+  const d = doc(), sparkle = { amount: 30, size: 2, strength: 90, bright: 40 }, chrome = { material: 'chrome', matParams: { rough: 51 } };
+  setRule(d, '#D7263D', 'holo');
+  Object.assign(d.layers[0], { finishOwn: true, material: 'carbon', matParams: null });
+  d.layers.push(asArea(createFillLayer('#000000'), 'chrome'), { ...createFillLayer('#ffffff'), ...chrome, finishSet: true }, { ...createFillLayer('#000000'), ...chrome, finishSet: true, ownUnderSparkle: true });
+  const as = (kind) => withFinishes({ ...d, clear: true, cover: { kind, soft: false, level: 50, sparkle } }).layers.map(l => readFinish(l.material, l.matParams));
+  const plain = { met: 0, rough: 0, clear: 0 };
+  assert.deepEqual(as('crystal'), d.layers.map(() => ({ ...plain, sparkle: null })));
+  const flecked = as('sparkle'), last = flecked.pop();
+  assert.deepEqual(flecked, flecked.map(() => ({ ...plain, sparkle })));
+  assert.deepEqual(last, { met: 255, rough: 51, clear: 0, sparkle: null }); // the second border
+  assert.deepEqual(liverySparkle({ clear: true, layers: [], cover: { kind: 'sparkle', sparkle } }), sparkle);
+  assert.equal(d.layers[0].material, 'carbon'); // the sticker itself is not touched
 });

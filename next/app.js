@@ -415,17 +415,20 @@ function borderShapes(doc, rough = false) {
 }
 // …as pictures to paint, the outer one first, with the page's point (x, y) at the sheet's corner and everything `scale` times its size.
 // They have one finish between them. Holographic covers the first; the second keeps its colour, as an outline does.
-const borderFinish = (b, i) => { const f = { material: b.material || 'gloss', params: b.matParams || null }, r = i ? onLine(f) : f; return { material: r.material, matParams: r.params, finishSet: true }; };
+const borderFinish = (b, i) => { const f = { material: b.material || 'gloss', params: b.matParams || null }, r = i ? onLine(f) : f; return { material: r.material, matParams: r.params, finishSet: true, ownUnderSparkle: i === 1 }; };
+// what Crystal goes over when there is a second border, which it leaves alone: the first border here, and the artwork
+const insideOf = (doc, layers) => (coverKind(doc) === 'crystal' && layers.some(l => l.id === '~b1') ? paintLayers(withTints({ ...doc, groups: [], layers: layers.filter(l => l.id !== '~b1') }).layers, { linearEdges: true }) : null);
 const borderLayers = (doc, s, x, y, scale) => s.masks.map((img, i) => img && Object.assign(createImageLayer(img, '', 'Border'), borderFinish(doc.border, i), {
   id: '~b' + i, color: i ? doc.border.second.color : doc.border.color, linearMix: true, scale, x: (s.x - x + s.w / 2) * scale, y: (s.y - y + s.h / 2) * scale })).filter(Boolean).reverse();
 let borderView = null; // { shapes, sig, sheet, scale }: how the border looks on screen
 function borderPicture(rough) {
   const doc = app.doc, shapes = borderShapes(doc, rough);
   if (!shapes) { borderView = null; return; }
-  const sig = JSON.stringify([doc.border.color, doc.border.second.color, doc.border.material, doc.border.matParams, coverKind(doc) === 'sparkle' && doc.cover]);
+  const sig = JSON.stringify([doc.border.color, doc.border.second.color, doc.border.material, doc.border.matParams, coverKind(doc) === 'sparkle' ? doc.cover : coverKind(doc)]);
   if (borderView && borderView.shapes === shapes && borderView.sig === sig) return;
   const scale = Math.min(1, SIZE / Math.max(shapes.w, shapes.h));
-  borderView = { shapes, sig, scale, sheet: paintLayers(withTints(withFinishes({ ...doc, layers: borderLayers(doc, shapes, shapes.x, shapes.y, scale) })).layers, { linearEdges: !rough }) };
+  const layers = borderLayers(doc, shapes, shapes.x, shapes.y, scale);
+  borderView = { shapes, sig, scale, inside: insideOf(doc, layers), sheet: paintLayers(withTints(withFinishes({ ...doc, layers })).layers, { linearEdges: !rough }) };
 }
 // is a point of the page on the border?
 function borderAt(p) {
@@ -443,10 +446,14 @@ function coverPicture(rough) {
   const { x, y, w, h } = borderView ? borderView.shapes : { x: 0, y: 0, w: SIZE, h: SIZE }, k = rough ? 0.25 : Math.min(1, SIZE / Math.max(w, h));
   const sheet = Object.assign(document.createElement('canvas'), { width: Math.ceil(w * k), height: Math.ceil(h * k) }), g = sheet.getContext('2d', { willReadFrequently: true });
   g.scale(k, k); g.translate(-x, -y);
-  if (borderView) { const { sheet: s, scale } = borderView; g.drawImage(s, 0, 0, w * scale, h * scale, x, y, w, h); }
-  g.drawImage(composite, 0, 0);
-  const im = g.getImageData(0, 0, sheet.width, sheet.height);
-  crystalOver(im.data, null, sheet.width, sheet.height, app.doc.cover, x, y, 1 / k, true);
+  const take = (under) => {
+    g.clearRect(x, y, w, h);
+    if (under) g.drawImage(under, 0, 0, w * borderView.scale, h * borderView.scale, x, y, w, h);
+    g.drawImage(composite, 0, 0);
+    return g.getImageData(0, 0, sheet.width, sheet.height);
+  };
+  const only = borderView && borderView.inside && take(borderView.inside).data, im = take(borderView && borderView.sheet);
+  crystalOver(im.data, null, sheet.width, sheet.height, app.doc.cover, x, y, 1 / k, true, only);
   g.putImageData(im, 0, 0);
   coverView = { sheet, x, y, w: sheet.width / k, h: sheet.height / k };
 }
@@ -990,14 +997,15 @@ function stickerPics(doc) {
   // since that can be off the page. One too big for the sheet is made to fit.
   const { box } = art, x = Math.min(s.x, box.x), y = Math.min(s.y, box.y), k = Math.min(1, SIZE / Math.max(Math.max(s.x + s.w, box.x + box.w) - x, Math.max(s.y + s.h, box.y + box.h) - y));
   const over = Object.assign(createSticker(art.paint, '', art.spec, '', 'Artwork', { id: '', at: 0, box }), { scale: k, x: (box.x - x + box.w / 2) * k, y: (box.y - y + box.h / 2) * k });
-  const all = cutOut(withTints(withFinishes({ ...doc, groups: [], layers: [...borderLayers(doc, s, x, y, k), over] })));
-  return kept(crystalled(doc, { ...all, box: { x: x + all.box.x / k, y: y + all.box.y / k, w: all.box.w / k, h: all.box.h / k } }));
+  const layers = [...borderLayers(doc, s, x, y, k), over], all = cutOut(withTints(withFinishes({ ...doc, groups: [], layers }))), inside = insideOf(doc, layers);
+  const only = inside && inside.getContext('2d').getImageData(all.box.x, all.box.y, all.box.w, all.box.h).data;
+  return kept(crystalled(doc, { ...all, box: { x: x + all.box.x / k, y: y + all.box.y / k, w: all.box.w / k, h: all.box.h / k } }, only));
 }
 // …with Crystal over it, if the sticker has that
-function crystalled(doc, pics) {
+function crystalled(doc, pics, only = null) {
   if (coverKind(doc) !== 'crystal') return pics;
   const { paint, spec, box } = pics, [p, s] = [paint, spec].map(c => c.getContext('2d')), { width: w, height: h } = paint, a = p.getImageData(0, 0, w, h), b = s.getImageData(0, 0, w, h);
-  crystalOver(a.data, b.data, w, h, doc.cover, box.x, box.y, box.w / w);
+  crystalOver(a.data, b.data, w, h, doc.cover, box.x, box.y, box.w / w, false, only);
   p.putImageData(a, 0, 0); s.putImageData(b, 0, 0);
   return pics;
 }
