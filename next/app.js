@@ -1861,9 +1861,14 @@ const actions = {
   async newSticker() { if (await letStickerGo()) await openSticker(newStickerDoc(), null); },
   async pickSticker() {
     const id = await ui.pickSticker(library.stickers.filter(x => !x.locked));
-    if (!id || id === app.sticker.id || !await letStickerGo()) return;
-    try { await openSticker(Object.assign(await deserializeDoc((await persist.loadLibraryItem(id)).doc), { clear: true }), id); }
-    catch { ui.say('Could not open that sticker', true); }
+    if (id) await actions.showSticker(id);
+  },
+  // one from the library onto the maker's page → whether it is there
+  async showSticker(id) {
+    if (id === app.sticker.id) return true;
+    if (!await letStickerGo()) return false;
+    try { await openSticker(Object.assign(await deserializeDoc((await persist.loadLibraryItem(id)).doc), { clear: true }), id); return true; }
+    catch { ui.say('Could not open that sticker', true); return false; }
   },
   copySticker: () => saveSticker(true),
   stickerIn: (id) => library.stickers.find(x => x.id === id) || null,
@@ -1917,7 +1922,7 @@ const actions = {
     ui.say(`Downloaded ${safeName()}.sticker` + (how.locked ? ', locked' : ''));
   },
   pickStickerFile: () => $('file-sticker').click(),
-  // a .sticker file into the library
+  // a .sticker file into the library, and in the maker onto the page too, unless it is locked
   async loadStickerFile(file) {
     if (libStuck) { ui.say('The library cannot be added to this visit. Reload to try again', true); return; }
     let data = null, got = null;
@@ -1936,12 +1941,14 @@ const actions = {
     if (got.credits) got.credits = cleanCredits(got.credits);
     let to = stickerPlace(got, library.stickers);
     if (to === 'copy') { got.id = `${got.id.slice(0, 40)}-${Math.round(got.updatedAt).toString(36)}`; to = stickerPlace(got, library.stickers); } // the same file brought in again is still the same one
-    if (to === 'same') { ui.tip(`${got.name} is already in Library › Stickers`); return; }
+    const opens = () => app.stickerPage && !actions.stickerIn(got.id).locked;
+    if (to === 'same') { if (!opens() || await actions.showSticker(got.id)) ui.tip(`${got.name} is already in Library › Stickers` + (opens() ? ', so this is the one from there' : '')); return; }
     const { doc, pics, credits, ...entry } = got, was = library.stickers;
     if (!await listSticker(entry, stickerData(got))) return;
     ui.libraryChanged(library);
     ui.refresh();
-    ui.say(`${got.name} is in Library › Stickers` + (got.locked ? '. It is locked: you can use it, but not edit it' : ''));
+    if (opens()) await actions.showSticker(got.id);
+    ui.say(`${got.name} is in Library › Stickers` + (!got.locked ? '' : app.stickerPage ? '. It is locked, so it can go on a car but not be opened here' : '. It is locked: you can use it, but not edit it'));
     if (!app.stickerPage) offerStickers(was);
   },
   // The selected artwork becomes a sticker in the library, and that takes its place on the car. What ties it
