@@ -115,15 +115,12 @@ export const app = {
   // opened with ?mapper: the ordinary screen for making maps only, with the map commands on the page
   // (see mapcommands.js). No livery is kept there; the map saves itself to the maps folder chosen there
   mapperPage: /[?&]mapper\b/.test(location.search) && !/[?&](review|admin)\b/.test(location.search),
-  // stickers are being built on the test copy only
-  // ponytail: this and holoShown (ui.js) go when they are released, all at once
-  stickersOn: !!persist.COPY,
   // the Lock switch on Export sticker, put away until a lock can say who made the sticker, which needs a
   // login. All that is behind it still works, and a locked sticker opens as before
   stickerLocks: false,
   // opened with ?stickers (or ?stickers=<id>, one from the library): the painter on a clear page with no
   // car. No livery is open there; what is made is kept in the library (see the sticker maker, below)
-  stickerPage: !!persist.COPY && /[?&]stickers\b/.test(location.search) && !/[?&](review|admin|mapper)\b/.test(location.search),
+  stickerPage: /[?&]stickers\b/.test(location.search) && !/[?&](review|admin|mapper)\b/.test(location.search),
   sticker: { id: null, saved: '' },   // the one open there: its id in the library (null: not saved yet), and what it held when it was last saved
   mapping: null,                      // the car being mapped there: { car, file (its name once saved), saved (the map as last saved), warned }
   mapsDir: null,                      // the maps folder: { name, ok (it can be written to now) }
@@ -1958,7 +1955,7 @@ const actions = {
   // to the car (trim, Mirrored, Continue across edges, what it is clipped to) stays with the one on the car,
   // and so do the opacity and blend of a single layer or a whole group: they mix it with the paint there.
   async makeSticker() {
-    if (app.mode !== 'paint' || !app.stickersOn || app.stickerPage) return;
+    if (app.mode !== 'paint' || app.stickerPage) return;
     if (libStuck) { ui.say('The library cannot be saved to this visit. Reload to try again', true); return; }
     const d = app.doc, ls = selectedLayers().filter(l => l.visible).sort((a, b) => d.layers.indexOf(a) - d.layers.indexOf(b));
     if (!ls.length || ls.every(l => l.specSrc)) { ui.tip('Select the artwork to make into a sticker'); return; }
@@ -4196,7 +4193,7 @@ const actions = {
       flags: { list: loadFlags, find: findFlags, picture: flagPicture },
       patternPicture: (id) => patternPicture(id, app.colour),
       specOnly: app.mode === 'finish', // what is picked only changes the shine
-      stickers: app.stickersOn && !app.stickerPage, openMaker: actions.openMaker, pickStickerFile: actions.pickStickerFile, noCar: app.stickerPage,
+      stickers: !app.stickerPage, openMaker: actions.openMaker, pickStickerFile: actions.pickStickerFile, noCar: app.stickerPage,
       shapesOnly: !!app.workshop, // drawing a shape: only shapes can become part of it
     });
     if (!pick) return;
@@ -4750,7 +4747,7 @@ $('stage').addEventListener('drop', (e) => {
   const f = e.dataTransfer.files[0];
   if (!f || app.reviewPage) return;
   if (app.mapperPage && !/\.(psd|xcf)$/i.test(f.name)) { ui.tip('Only a blank template opens here: PSD or XCF'); return; }
-  if (app.stickersOn && !app.mapperPage && /\.sticker$/i.test(f.name)) { actions.loadStickerFile(f); return; }
+  if (!app.mapperPage && /\.sticker$/i.test(f.name)) { actions.loadStickerFile(f); return; }
   if (app.stickerPage && !(/^image\//.test(f.type) && !/\.(psd|xcf|tga)$/i.test(f.name))) { ui.tip('Only a picture can be dropped here'); return; }
   // a kit's PSD or GIMP file is a template; any other picture dropped on the sheet is a logo
   if (/\.overspray$/i.test(f.name)) actions.openLiveryFile(f);
@@ -5074,7 +5071,6 @@ async function boot() {
     if (stickerSays) ui.note(stickerSays);
     return;
   }
-  $('empty-stickers').hidden = !app.stickersOn;
   const left = await checkOldCopy().catch(() => null); // not readable now: tried again next time
   $('splash').remove();
   if (left) await settleOldCopy(left);

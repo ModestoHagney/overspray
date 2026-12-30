@@ -13,7 +13,6 @@ import { HOLO_STYLES, HOLO_LEVEL } from '../js/holo.js';
 import { BORDER_MAX, GAP_MAX, newBorder, borderColours } from '../js/border.js';
 import { STRENGTH, cleanCover, coverKind } from '../js/cover.js';
 import { canOutline, hasOutline, outlineColour, OUTLINE_MAX } from '../js/outline.js';
-import { COPY } from '../js/persist.js';
 import { MIRROR_NAMES, mapUntouched, hasOtherSide, groupNames, inGroup, panelLabel } from '../js/regions.js';
 import { mapSource } from './maplib.js';
 import { renderTile } from './preview.js';
@@ -306,7 +305,7 @@ export function initUI(app, actions, version) {
     ['Arrange', '', '', { sub: [['Bring to front', 'Ctrl+Shift+]', 'front', { off: !hasLayer() }], ['Bring forward', 'Ctrl+]', 'forward', { off: !hasLayer() }],
       ['Send backward', 'Ctrl+[', 'backward', { off: !hasLayer() }], ['Send to back', 'Ctrl+Shift+[', 'back', { off: !hasLayer() }]] }], 0,
     ['Save to library', '', 'saveShape', { off: ((actions.selected() || {}).type !== 'fill' || !!actions.selected().pattern) && actions.selectedLayers().length < 2 }],
-    ...(app.stickersOn && !app.stickerPage ? [['Make into sticker…', '', 'makeSticker', { off: app.mode !== 'paint' || !actions.selectedLayers().some((l) => !l.specSrc), tip: 'Keeps it in Library › Stickers with its finishes, and puts the sticker in its place' }]] : []),
+    ...(!app.stickerPage ? [['Make into sticker…', '', 'makeSticker', { off: app.mode !== 'paint' || !actions.selectedLayers().some((l) => !l.specSrc), tip: 'Keeps it in Library › Stickers with its finishes, and puts the sticker in its place' }]] : []),
     ['Export PNG', '', 'exportLayerPng', { off: !hasLayer() }],
     ...(app.zonesAsk ? [['Make exclusion zone', '', 'makeZone', { off: !hasLayer(), tip: 'Everything this layer covers becomes the exclusion zone for this car' }]] : []),
     ...shapeItems(), 0,
@@ -354,7 +353,7 @@ export function initUI(app, actions, version) {
         ['Layered paint (PSD, XCF)…', '', 'pickPaint:layered', { tip: 'Each layer in the file comes in as a layer of its own, under the ones already here' }],
         ['Flat paint (TGA, PNG)…', '', 'pickPaint:flat', { tip: 'A finished paint comes in as one layer, under the ones already here' }], 0,
         ['Colour palette…', '', 'pickPalette', { tip: "A palette file: its colours join this livery's saved colours" }],
-        ...(app.stickersOn ? [['Sticker…', '', 'pickStickerFile', { tip: 'A .sticker file someone sent you: it goes in Library › Stickers' }]] : []),
+        ['Sticker…', '', 'pickStickerFile', { tip: 'A .sticker file someone sent you: it goes in Library › Stickers' }],
         ['Overspray library…', '', 'pickLibraryFile', { tip: 'A library file exported from Overspray: what is not in your library yet is added to it' }],
       ] }],
       ['Export', '', '', { sub: [
@@ -774,7 +773,7 @@ export function initUI(app, actions, version) {
   const bandCard = () => { const b = actions.bandNow(); return b ? fold('f-bandc', 'Band', bandHtml('f-ban', b.width, b)) : ''; };
   // a sticker: its colours and finishes are changed in the maker
   function stickerActs(l) {
-    const it = app.stickersOn && !app.stickerPage && l.sticker, has = it && actions.stickerIn(it.id);
+    const it = !app.stickerPage && l.sticker, has = it && actions.stickerIn(it.id);
     const update = has && has.updatedAt > it.at ? '<button class="btn" data-act="updateSticker" title="It has changed in the library since it was put on">Update</button>' : '';
     if (has && has.locked) return '<div class="note">Locked, so it can be used but not edited</div>' + (update ? `<div class="acts">${update}</div>` : '');
     return !it ? '' : `<div class="acts"><button class="btn" data-act="editSticker" title="${has ? 'Opens it in the sticker maker, in a new tab' : 'It is no longer in the library'}"${has ? '' : ' disabled'}>Edit sticker</button>` +
@@ -999,8 +998,6 @@ export function initUI(app, actions, version) {
       (!f.carbon ? '' : `<div class="seg"><button data-weave="0" aria-pressed="${!f.carbon.weave}" title="Woven strands, stepping diagonally">Twill</button><button data-weave="1" aria-pressed="${!!f.carbon.weave}" title="Short chips pressed together, lying every way">Forged</button></div>` +
         slider('fn-c-size', ...CARBON_SIZE, f.carbon.size, 'Size', 'How wide a strand is, in pixels of the sheet', 0.5) + slider('fn-c-contrast', 0, 100, f.carbon.contrast, 'Contrast', 'How differently the strands shine') + slider('fn-c-show', 0, 100, f.carbon.show, 'Show in paint', why || 'Shades the weave into the paint, so it shows in the shade. For bare carbon, use a little on near-black', 1, !!why) +
         (f.carbon.weave ? '' : `<label class="switch" title="On: the weave continues over linked edges. Off: each panel picks a separate direction for the weave">Weave across panels<input id="fn-c-across" type="checkbox"${f.carbon.across ? ' checked' : ''}></label>`));
-  // ponytail: only on the test copy until it goes out with stickers. A livery that has it can still turn it off anywhere
-  const holoShown = (f) => !!COPY || !!f.holo;
   const holoHtml = (f) => `<label class="switch" title="Silver chrome covered in small chips of colour, in place of the layer's own colour and finish">Holographic<input id="fn-holo" type="checkbox"${f.holo ? ' checked' : ''}></label>` +
       (!f.holo ? '' : field('Style', `<select id="fn-h-style">${HOLO_STYLES.map((s, i) => opt(i, s, i === f.holo.style)).join('')}</select>`) +
         (f.holo.style === 3 ? '' : slider('fn-h-level', ...HOLO_LEVEL, f.holo.level, 'Density', 'How much of the silver the chips cover: 1 is half, 10 is nearly all')));
@@ -1008,7 +1005,7 @@ export function initUI(app, actions, version) {
   const carbonName = (c) => (c.weave ? 'Forged' : 'Twill');
   // the two cards under Finish, on this tab and on Parts. The words: why one of their sliders does nothing here, or false
   const shineCards = (f, noBright, noShow) => fold('f-sparkle', 'Sparkle', sparkleHtml(f, noBright), f.sparkle ? 'On' : 'Off') + fold('f-carbon', 'Carbon', carbonHtml(f, noShow), f.carbon ? carbonName(f.carbon) : 'Off') +
-    (holoShown(f) ? fold('f-holo', 'Holographic', holoHtml(f), f.holo ? HOLO_STYLES[f.holo.style] : 'Off') : '');
+    fold('f-holo', 'Holographic', holoHtml(f), f.holo ? HOLO_STYLES[f.holo.style] : 'Off');
   function finishHtml() {
     const t = app.ftarget, d = app.doc;
     if (!t || (t.kind === 'border' && !borderColours(d).length)) return '<div class="note">Click a colour or a layer on the sheet</div>';
