@@ -34,7 +34,8 @@ import { traceImage, paintColours, specAreas, solidOutlines } from '../js/trace.
 import { keepsFinish } from '../js/blend.js';
 import { finishSpec, finishList, withFinishes, setRule, clearRule, ruleFor, layerColour, layerColours, isArea, asArea, hasOwnFinish, readFinish, writeFinish, presetOf, FINISHES, SPARKLE, CARBON, HOLO, liverySparkle, oneSparkle } from '../js/finish.js';
 import { cleanBorder, newBorder, borderColours, borderMasks, borderRoom, POINT } from '../js/border.js';
-import { withOutlines, canOutline, hasOutline, OUTLINE_MAX } from '../js/outline.js';
+import { cleanCover, coverKind, crystalOver } from '../js/cover.js';
+import { onLine, withOutlines, canOutline, hasOutline, OUTLINE_MAX } from '../js/outline.js';
 import { initMapCommands } from './mapcommands.js';
 import { initMap, linkId, syncGuide, guideLayer, guideParts, pairList, setGuidePink, GUIDE } from './map.js';
 import { initCarGradient } from './cargrad.js';
@@ -413,29 +414,50 @@ function borderShapes(doc, rough = false) {
   return made;
 }
 // …as pictures to paint, the outer one first, with the page's point (x, y) at the sheet's corner and everything `scale` times its size.
-// Each is one colour, so that colour's finish is its finish.
-const borderLayers = (doc, s, x, y, scale) => s.masks.map((img, i) => img && Object.assign(createImageLayer(img, '', 'Border'), {
+// They have one finish between them. Holographic covers the first; the second keeps its colour, as an outline does.
+const borderFinish = (b, i) => { const f = { material: b.material || 'gloss', params: b.matParams || null }, r = i ? onLine(f) : f; return { material: r.material, matParams: r.params, finishSet: true }; };
+const borderLayers = (doc, s, x, y, scale) => s.masks.map((img, i) => img && Object.assign(createImageLayer(img, '', 'Border'), borderFinish(doc.border, i), {
   id: '~b' + i, color: i ? doc.border.second.color : doc.border.color, linearMix: true, scale, x: (s.x - x + s.w / 2) * scale, y: (s.y - y + s.h / 2) * scale })).filter(Boolean).reverse();
 let borderView = null; // { shapes, sig, sheet, scale }: how the border looks on screen
 function borderPicture(rough) {
   const doc = app.doc, shapes = borderShapes(doc, rough);
   if (!shapes) { borderView = null; return; }
-  const sig = JSON.stringify([doc.border.color, doc.border.second.color, doc.finishRules]);
+  const sig = JSON.stringify([doc.border.color, doc.border.second.color, doc.border.material, doc.border.matParams, coverKind(doc) === 'sparkle' && doc.cover]);
   if (borderView && borderView.shapes === shapes && borderView.sig === sig) return;
   const scale = Math.min(1, SIZE / Math.max(shapes.w, shapes.h));
   borderView = { shapes, sig, scale, sheet: paintLayers(withTints(withFinishes({ ...doc, layers: borderLayers(doc, shapes, shapes.x, shapes.y, scale) })).layers, { linearEdges: !rough }) };
 }
-// which border is at a point of the page: its colour, or null
+// is a point of the page on the border?
 function borderAt(p) {
-  if (!borderView) return null;
+  if (!borderView) return false;
   const { x, y, k, masks } = borderView.shapes, i = Math.floor((p.x - x) * k), j = Math.floor((p.y - y) * k);
-  const on = masks.findIndex(m => m && i >= 0 && j >= 0 && i < m.width && j < m.height && m.getContext('2d').getImageData(i, j, 1, 1).data[3] > 127);
-  return on < 0 ? null : borderColours(app.doc)[on];
+  return masks.some(m => m && i >= 0 && j >= 0 && i < m.width && j < m.height && m.getContext('2d').getImageData(i, j, 1, 1).data[3] > 127);
+}
+
+// ---- Crystal over a whole sticker (doc.cover, js/cover.js) ----
+// What is laid over the artwork and its border on screen, at a quarter of the size while something is moving.
+let coverView = null; // { sheet, x, y, w, h }: where on the page it goes
+function coverPicture(rough) {
+  coverView = null;
+  if (coverKind(app.doc) !== 'crystal') return;
+  const { x, y, w, h } = borderView ? borderView.shapes : { x: 0, y: 0, w: SIZE, h: SIZE }, k = rough ? 0.25 : Math.min(1, SIZE / Math.max(w, h));
+  const sheet = Object.assign(document.createElement('canvas'), { width: Math.ceil(w * k), height: Math.ceil(h * k) }), g = sheet.getContext('2d', { willReadFrequently: true });
+  g.scale(k, k); g.translate(-x, -y);
+  if (borderView) { const { sheet: s, scale } = borderView; g.drawImage(s, 0, 0, w * scale, h * scale, x, y, w, h); }
+  g.drawImage(composite, 0, 0);
+  const im = g.getImageData(0, 0, sheet.width, sheet.height);
+  crystalOver(im.data, null, sheet.width, sheet.height, app.doc.cover, x, y, 1 / k, true);
+  g.putImageData(im, 0, 0);
+  coverView = { sheet, x, y, w: sheet.width / k, h: sheet.height / k };
 }
 
 function picture(wantAccurate) {
-  maskFollows(app.doc);
   borderPicture(!wantAccurate);
+  paintPicture(wantAccurate);
+  coverPicture(!wantAccurate);
+}
+function paintPicture(wantAccurate) {
+  maskFollows(app.doc);
   let doc = shown(!wantAccurate);
   sansGuide = wantSansGuide();
   if (sansGuide) { const g = guideLayer(doc); doc = { ...doc, layers: doc.layers.filter(l => l !== g) }; }
@@ -488,6 +510,7 @@ function draw() {
   ctx.imageSmoothingQuality = 'high';
   if (borderView) { const { shapes: s, scale: k, sheet } = borderView; ctx.drawImage(sheet, 0, 0, s.w * k, s.h * k, s.x, s.y, s.w, s.h); }
   ctx.drawImage(composite, 0, 0);
+  if (coverView) ctx.drawImage(coverView.sheet, coverView.x, coverView.y, coverView.w, coverView.h);
   if (clearView) ctx.drawImage(clearView, 0, 0); // over it, not in it: `composite` is also what Live sends
   if (doc.template) { // (called with both off too: that lets their pictures go)
     const L = templateLines(doc);
@@ -962,13 +985,21 @@ async function letStickerGo() {
 function stickerPics(doc) {
   const art = cutOut(ends(withTints(withFinishes(starts(doc))))), s = art && borderShapes(doc);
   const kept = ({ paint, spec, box }) => ({ src: paint.toDataURL('image/png'), specSrc: spec.toDataURL('image/png'), box, paint });
-  if (!s) return art && kept(art);
+  if (!s) return art && kept(crystalled(doc, art));
   // with its border: the artwork's two pictures laid over it, on a sheet that starts where the border does,
   // since that can be off the page. One too big for the sheet is made to fit.
   const { box } = art, x = Math.min(s.x, box.x), y = Math.min(s.y, box.y), k = Math.min(1, SIZE / Math.max(Math.max(s.x + s.w, box.x + box.w) - x, Math.max(s.y + s.h, box.y + box.h) - y));
   const over = Object.assign(createSticker(art.paint, '', art.spec, '', 'Artwork', { id: '', at: 0, box }), { scale: k, x: (box.x - x + box.w / 2) * k, y: (box.y - y + box.h / 2) * k });
   const all = cutOut(withTints(withFinishes({ ...doc, groups: [], layers: [...borderLayers(doc, s, x, y, k), over] })));
-  return kept({ ...all, box: { x: x + all.box.x / k, y: y + all.box.y / k, w: all.box.w / k, h: all.box.h / k } });
+  return kept(crystalled(doc, { ...all, box: { x: x + all.box.x / k, y: y + all.box.y / k, w: all.box.w / k, h: all.box.h / k } }));
+}
+// …with Crystal over it, if the sticker has that
+function crystalled(doc, pics) {
+  if (coverKind(doc) !== 'crystal') return pics;
+  const { paint, spec, box } = pics, [p, s] = [paint, spec].map(c => c.getContext('2d')), { width: w, height: h } = paint, a = p.getImageData(0, 0, w, h), b = s.getImageData(0, 0, w, h);
+  crystalOver(a.data, b.data, w, h, doc.cover, box.x, box.y, box.w / w);
+  p.putImageData(a, 0, 0); s.putImageData(b, 0, 0);
+  return pics;
 }
 // what is painted, and its finishes, cut to its box → { paint, spec, box }, or null for nothing
 function cutOut(d) {
@@ -1412,6 +1443,7 @@ const flush = () => (saveTimer ? runSave() : Promise.resolve());
 // 'range' = every row of the Finishes list from the lead to t
 const fkey = (t) => t.kind + ':' + (t.kind === 'colour' ? t.colour : t.id);
 function pickFinish(t, how) {
+  if ((t && t.kind === 'cover') || (app.ftarget && app.ftarget.kind === 'cover')) how = null; // what lies over the whole sticker is picked alone
   const lead = app.ftarget, list = finishList(app.doc);
   const a = lead ? list.findIndex(f => fkey(f) === fkey(lead)) : -1, b = t ? list.findIndex(f => fkey(f) === fkey(t)) : -1;
   if (how === 'range' && a !== -1 && b !== -1) {
@@ -2138,7 +2170,8 @@ const actions = {
     const t = app.ftarget, l = actions.finishLayer();
     if (!t) return null;
     if (t.kind === 'colour') { const r = ruleFor(app.doc, t.colour); return { material: r ? r.material : 'gloss', params: (r && r.params) || null }; }
-    return l ? { material: l.material || 'gloss', params: l.matParams || null } : null;
+    const b = t.kind === 'border' && borderColours(app.doc).length ? app.doc.border : l;
+    return b ? { material: b.material || 'gloss', params: b.matParams || null } : null;
   },
   // on the target and everything picked with it: the same whole finish on each
   // keep: only its carbon or sparkle changed, so one laid over the finish that is there still is
@@ -2148,6 +2181,7 @@ const actions = {
     for (const t of [app.ftarget, ...app.fmore]) {
       const own = params && structuredClone(params), l = t.kind !== 'colour' && app.doc.layers.find(x => x.id === t.id);
       if (t.kind === 'colour') { setRule(app.doc, t.colour, material, own); did = true; }
+      else if (t.kind === 'border' && app.doc.border) { Object.assign(app.doc.border, { material, matParams: own }); did = true; }
       else if (l && !l.specSrc) { l.material = material; l.matParams = own; l.finishOwn = true; if (!keep && l.under) l.under = 'own'; did = true; }
     }
     return did;
@@ -2240,7 +2274,7 @@ const actions = {
   finishSelect(kind, key, how) {
     if (app.picking) { app.picking = null; toolChanged(); } // done with that pattern's panels
     pickFinish(kind === 'colour' ? { kind, colour: key } : { kind, id: key }, how);
-    app.sel = kind === 'colour' || app.fmore.length ? null : key; app.sels = []; // one of a logo's parts, by itself
+    app.sel = !(kind === 'layer' || kind === 'area') || app.fmore.length ? null : key; app.sels = []; // one of a logo's parts, by itself
     requestDraw();
     ui.refresh();
   },
@@ -2250,6 +2284,7 @@ const actions = {
   finishDefault(kind, key) {
     const d = app.doc, l = d.layers.find(x => x.id === key);
     if (kind === 'colour') clearRule(d, key);
+    else if (kind === 'border') Object.assign(d.border, { material: 'gloss', matParams: null });
     else if (l && !l.specSrc) {
       Object.assign(l, { material: 'gloss', matParams: null });
       if (!isArea(l)) l.finishOwn = false;
@@ -3659,6 +3694,17 @@ const actions = {
   // one setting of the selected layer (or of each selected); text settings redraw the text
   fillsPanel: (l) => fillsPanel(app.doc.regionMap, l),
   // The line round each selected shape. part: on | width | color | corner
+  // Crystal or Sparkle over the whole sticker. part: kind, soft, level, and Sparkle's amount, size, strength, bright
+  setCover(part, value) {
+    const d = app.doc;
+    if (!d.clear) return;
+    const c = d.cover ||= cleanCover({ kind: 'off' });
+    if (part === 'kind' && value === 'sparkle') c.sparkle = { ...(liverySparkle(d) || SPARKLE) };
+    if (part === 'kind' || part === 'soft' || part === 'level') c[part] = value;
+    else { if (!c.sparkle) return; c.sparkle[part] = value; oneSparkle(d, c.sparkle); }
+    d.cover = cleanCover(c);
+    change(part === 'kind' || part === 'soft' ? { now: true } : { panels: false });
+  },
   // the border round the sticker. part: on, width, color, sharp, fill, gap, and second-on, second-width, second-color
   setBorder(part, value) {
     if (!app.doc.clear) return;
@@ -4799,7 +4845,7 @@ async function boot() {
       let t = null;
       if (!hit) {
         const inSheet = p.x >= 0 && p.y >= 0 && p.x <= SIZE && p.y <= SIZE;
-        t = app.doc.clear ? (borderAt(p) ? { kind: 'colour', colour: borderAt(p) } : null) : inSheet ? { kind: 'colour', colour: app.doc.baseColor.toLowerCase() } : null;
+        t = app.doc.clear ? (borderAt(p) ? { kind: 'border', id: 'border' } : null) : inSheet ? { kind: 'colour', colour: app.doc.baseColor.toLowerCase() } : null;
       } else {
         const c = colour || layerColour(hit);
         t = isArea(hit) ? { kind: 'area', id: hit.id }

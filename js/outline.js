@@ -32,7 +32,7 @@ export function withOutlines(doc) {
   }) };
 }
 // a finish as the line takes it. Holographic would cover the line's colour with its chips: it takes the metal under them
-const onLine = (f) => (f.material === 'holo' ? { material: 'chrome', params: holoMetal(f.params) } : f);
+export const onLine = (f) => (f.material === 'holo' ? { material: 'chrome', params: holoMetal(f.params) } : f);
 function lineOf(doc, l, faded) {
   const own = finishSpec(doc, l), copies = hasOwnFinish(l) || keepsFinish(l) ? null : copyFinishes(doc, l, own), f = onLine(own);
   const color = outlineColour(l), r = l.repeat, seen = (l.opacity ?? 1) < 1 || !!l.blend || !!(r && r.fadeOut);

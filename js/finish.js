@@ -15,6 +15,7 @@ import { CARBON_SIZE, MATERIALS, resolveParams } from './engine.js';
 import { keepsFinish } from './blend.js';
 import { HOLO_LEVEL } from './holo.js';
 import { borderColours } from './border.js';
+import { coverKind } from './cover.js';
 
 // The finishes offered, in the order shown. Each is a starting point: three
 // numbers (metallic, roughness, clearcoat — the spec map's three channels)
@@ -67,8 +68,9 @@ export function writeFinish(f, hint = 'gloss') {
 // → the livery's sparkle (the first one found: base coat, then layers bottom up, then colour rules), or null
 export function liverySparkle(doc) {
   const all = [[doc.baseMaterial, doc.baseMatParams], ...doc.layers.map(l => [l.material, l.matParams]), ...(doc.finishRules || []).map(r => [r.material, r.params])];
+  if (doc.border) all.push([doc.border.material, doc.border.matParams]);
   for (const [m, p] of all) { const s = readFinish(m, p).sparkle; if (s) return s; }
-  return null;
+  return coverKind(doc) === 'sparkle' ? doc.cover.sparkle : null;
 }
 // every finish with Sparkle on given this sparkle (default: the livery's own,
 // so one that came in different, as a pasted layer or an old livery's, takes it)
@@ -78,6 +80,8 @@ export function oneSparkle(doc, sparkle = liverySparkle(doc)) {
   let w = fix(doc.baseMaterial, doc.baseMatParams);
   if (w) { doc.baseMaterial = w.material; doc.baseMatParams = w.params; }
   for (const l of doc.layers) if ((w = fix(l.material, l.matParams))) { l.material = w.material; l.matParams = w.params; }
+  if (doc.border && (w = fix(doc.border.material, doc.border.matParams))) { doc.border.material = w.material; doc.border.matParams = w.params; }
+  if (coverKind(doc) === 'sparkle') doc.cover.sparkle = { ...sparkle };
   for (const r of doc.finishRules || []) if ((w = fix(r.material, r.params))) { r.material = w.material; r.params = w.params; }
 }
 // what to call it: "Matte", "Matte + sparkle", "Custom"…
@@ -131,7 +135,19 @@ export function baseSpec(doc) {
 
 // The doc as it is painted and finished: each layer carrying the finish it
 // ends up with. The doc itself is returned when there is nothing to change.
-export function withFinishes(doc) {
+export function withFinishes(doc) { return withSparkleOver(resolved(doc)); }
+// Sparkle over a whole sticker: every part keeps its own three numbers and gets the flecks as well.
+// One with Carbon or Holographic has a texture already, and keeps that.
+function withSparkleOver(doc) {
+  if (coverKind(doc) !== 'sparkle') return doc;
+  const over = (f) => { const r = readFinish(f.material, f.params); return r.carbon || r.holo ? f : writeFinish({ ...r, sparkle: doc.cover.sparkle }, f.material); };
+  return { ...doc, layers: doc.layers.map((l) => {
+    if (l.specSrc || keepsFinish(l)) return l;
+    const f = over({ material: l.material || 'gloss', params: l.matParams || null });
+    return { ...l, material: f.material, matParams: f.params, ...(l.copyFinishes ? { copyFinishes: l.copyFinishes.map(over) } : {}) };
+  }) };
+}
+function resolved(doc) {
   if (!(doc.finishRules || []).length) return doc;
   let changed = false;
   const layers = doc.layers.map((l) => {
@@ -165,7 +181,7 @@ export function clearRule(doc, colour) {
 
 // The Finishes list. Nothing is ever without a finish, so every colour in the
 // livery is listed with the one it has (gloss until it is changed), then the
-// layers given a finish of their own, then the areas.
+// layers given a finish of their own, then the areas; last, a sticker's border.
 // → [{ kind: 'colour', colour, material, params, used } | { kind: 'layer' | 'area', id, name, material, params }]
 // `used`: how many layers (and the base coat) that colour is on. A rule for a
 // colour no longer in the livery is kept, unlisted, in case the colour returns.
@@ -174,7 +190,7 @@ export function finishList(doc) {
   const count = (c) => { if (c) used.set(c, (used.get(c) || 0) + 1); };
   if (!doc.clear) count(hex(doc.baseColor)); // (a sticker has no base coat)
   for (const l of doc.layers) if (l.visible !== false && !isArea(l) && !hasOwnFinish(l) && !keepsFinish(l)) layerColours(l).forEach(count);
-  borderColours(doc).forEach(count); // (an outline is not here: it has the finish of what it goes round)
+  // (an outline's colour is not here: it has the finish of what it goes round. Nor is the border's: that is one of its own, last)
   const out = [];
   for (const [colour, n] of used) {
     const r = ruleFor(doc, colour);
@@ -184,5 +200,6 @@ export function finishList(doc) {
     if (isArea(l)) out.push({ kind: 'area', id: l.id, name: l.name, material: l.material || 'gloss', params: l.matParams || null, ...(l.under ? { under: l.under } : {}) });
     else if (hasOwnFinish(l)) out.push({ kind: 'layer', id: l.id, name: l.name, material: l.material || 'gloss', params: l.matParams || null, ...(l.specSrc ? { sticker: true } : {}) }); // sticker: its finish is its own, and is not changed here
   }
+  if (borderColours(doc).length) out.push({ kind: 'border', id: 'border', name: 'Border', material: doc.border.material || 'gloss', params: doc.border.matParams || null });
   return out;
 }

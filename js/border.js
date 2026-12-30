@@ -1,4 +1,4 @@
-// The border round a sticker (doc.border): one line round everything on it,
+// The border round a sticker (doc.border), with one finish for all of it: one line round everything on it,
 // following its outer edge, and a second one outside that if it is wanted.
 // Pure: how solid each pixel of the artwork is goes in, how solid each pixel of
 // the borders is comes out. next/app.js makes the first and paints the second.
@@ -15,7 +15,8 @@ export function cleanBorder(b) {
   const c = (v, or) => (/^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : or), s = b.second || {};
   return { on: !!b.on, width: n(b.width, BORDER_MAX, START.width), color: c(b.color, START.color), sharp: !!b.sharp,
     fill: b.fill !== false, gap: n(b.gap, GAP_MAX, START.gap),
-    second: { on: !!s.on, width: n(s.width, BORDER_MAX, START.second.width), color: c(s.color, START.second.color) } };
+    second: { on: !!s.on, width: n(s.width, BORDER_MAX, START.second.width), color: c(s.color, START.second.color) },
+    material: typeof b.material === 'string' && b.material ? b.material : 'gloss', matParams: b.matParams && typeof b.matParams === 'object' ? { ...b.matParams } : null };
 }
 export const newBorder = () => cleanBorder(START);
 // the colours it paints, the inner one first
