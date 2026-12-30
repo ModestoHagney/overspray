@@ -339,9 +339,22 @@ function styleOf(g, o, box) {
   else for (const r of o.ramp) add(r.at, r);
   return s;
 }
+// Where a mask shows anything → { x, y, w, h } in the file, or null when it hides everything.
+// data: its pixels, grey in the first of each four; m: its { left, top }
+export function maskBox(data, w, h, m) {
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (data[(y * w + x) * 4]) {
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    y1 = y;
+  }
+  return x1 < 0 ? null : { x: (m.left || 0) + x0, y: (m.top || 0) + y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
 // A fill layer's picture. shape: its vector mask, or null; page: the file's size; from: where patterns
-// start → { canvas, left, top }, or null: nothing of it is on the page
-export function filled(o, shape, page, from) {
+// start; within: the box its other mask shows, which a gradient with no path fits, or null
+// → { canvas, left, top }, or null: nothing of it is on the page
+export function filled(o, shape, page, from, within = null) {
   const { steps, all } = shape ? pathSteps(shape) : { steps: [], all: true }, whole = !shape || all || shape.invert;
   const pts = steps.flatMap(s => s.paths.flat().flatMap(q => (Array.isArray(q[0]) ? q : [q])));
   if (!whole && !pts.length) return null;
@@ -359,7 +372,7 @@ export function filled(o, shape, page, from) {
   }
   if (shape && shape.invert) { g.globalCompositeOperation = 'xor'; g.fillRect(x0, y0, w, h); }
   g.globalCompositeOperation = 'source-in';
-  g.fillStyle = styleOf(g, { from, ...o }, o.align === false ? { x: 0, y: 0, ...page } : { x: x0, y: y0, w, h });
+  g.fillStyle = styleOf(g, { from, ...o }, o.align === false ? { x: 0, y: 0, ...page } : (whole && within) || { x: x0, y: y0, w, h });
   g.fillRect(x0, y0, w, h);
   return { canvas: out, left: x0, top: y0 };
 }

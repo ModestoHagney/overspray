@@ -8,7 +8,7 @@ import { detectPieces } from './regions.js';
 import { alphaComponents } from './zones.js';
 import { readXcf } from './xcf.js';
 import { blendFrom } from './blend.js';
-import { mendPsd, effectsOn, overlaid, fillOf, filled, glowPicture, stroked } from './psdfx.js';
+import { mendPsd, effectsOn, overlaid, fillOf, filled, maskBox, glowPicture, stroked } from './psdfx.js';
 
 let reader = null; // a promise of the PSD reader, once it has been asked for
 function psdReader() {
@@ -412,7 +412,9 @@ function layersOf(psd, patterns = new Map()) {
       if (l.canvas || !l.vectorFill || l.adjustment || (l.vectorStroke && l.vectorStroke.fillEnabled === false)) continue;
       const mask = l.mask && !l.mask.disabled && l.mask.canvas ? l.mask : null, o = fillOf(l.vectorFill, patterns);
       const path = l.vectorMask && !l.vectorMask.disable && !(mask && mask.fromVectorData) ? l.vectorMask : null; // (that mask is the path, already drawn)
-      const made = o && filled(o, path, page, startOf(l));
+      // a mask that shows all outside its own box leaves the gradient the whole page
+      const mc = mask && !mask.defaultColor && mask.canvas, within = mc && mc.width && mc.height ? maskBox(mc.getContext('2d').getImageData(0, 0, mc.width, mc.height).data, mc.width, mc.height, mask) : null;
+      const made = o && filled(o, path, page, startOf(l), within);
       if (!made) continue;
       Object.assign(l, made, { drawnFill: true });
       if (mask) l.canvas = masked(l.canvas, l, mask);
