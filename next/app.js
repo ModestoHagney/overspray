@@ -118,6 +118,9 @@ export const app = {
   // stickers are being built on the test copy only
   // ponytail: this and holoShown (ui.js) go when they are released, all at once
   stickersOn: !!persist.COPY,
+  // the Lock switch on Export sticker, put away until a lock can say who made the sticker, which needs a
+  // login. All that is behind it still works, and a locked sticker opens as before
+  stickerLocks: false,
   // opened with ?stickers (or ?stickers=<id>, one from the library): the painter on a clear page with no
   // car. No livery is open there; what is made is kept in the library (see the sticker maker, below)
   stickerPage: !!persist.COPY && /[?&]stickers\b/.test(location.search) && !/[?&](review|admin|mapper)\b/.test(location.search),
@@ -1913,7 +1916,7 @@ const actions = {
   // the file and the library hold the same thing
   async exportSticker() {
     if (!stickerPics(app.doc)) { ui.tip('Nothing is painted yet'); return; }
-    const how = await ui.exportSticker();
+    const how = app.stickerLocks ? await ui.exportSticker() : { locked: false };
     if (!how) return;
     if ((!actions.stickerIn(app.sticker.id) || stickerUnsaved()) && !await saveSticker()) return;
     const { paint, ...pics } = stickerPics(app.doc), doc = serializeDoc(app.doc);
