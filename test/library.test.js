@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { moveIn, leftBehind, withoutItems, sameItems, textSum, itemKey, libraryFile, readLibraryFile } from '../js/library.js';
+import { moveIn, leftBehind, withoutItems, sameItems, textSum, itemKey, libraryFile, readLibraryFile, stickerFile, readStickerFile, stickerPlace } from '../js/library.js';
 
 const OLD = {
   logos: [{ id: 'g1', name: 'Sponsor', src: 'data:image/png;base64,AAAA' }, { id: 'g2', name: 'Number', src: 'data:image/png;base64,BBBB' }],
@@ -124,4 +124,40 @@ test('stickers go out in the library file and come in elsewhere; one without its
 
 test('moving older items in keeps the stickers already there', () => {
   assert.deepEqual(moveIn(OLD, { ...EMPTY, stickers: [{ id: 'k1' }] }).index.stickers, [{ id: 'k1' }]);
+});
+
+const PNG = 'data:image/png;base64,iVBORw0KGgo=', DOC = { format: 'overspray/1', layers: [{ type: 'text', text: 'secret' }] };
+const PICS = { src: PNG, specSrc: PNG, box: { x: 1, y: 2, w: 30, h: 20 } }, ITEM = { id: 'k1', name: '1ST', w: 30, h: 20, thumb: PNG, updatedAt: 5 };
+const sent = (file) => JSON.parse(JSON.stringify(file));
+
+test('a sticker file: with its layers, or locked with only what it looks like', () => {
+  const open = sent(stickerFile(ITEM, { doc: DOC, pics: PICS, credits: [{ icon: 'a' }] }, false));
+  assert.deepEqual(readStickerFile(open), { ...ITEM, doc: DOC });
+  const shut = sent(stickerFile(ITEM, { doc: DOC, pics: PICS, credits: [{ icon: 'a' }] }, true));
+  assert.ok(!JSON.stringify(shut).includes('secret') && !('doc' in shut));
+  assert.deepEqual(readStickerFile(shut), { ...ITEM, locked: true, pics: PICS, credits: [{ icon: 'a' }] });
+  delete shut.locked; // taking the word out of the file does not make it one that opens
+  assert.equal(readStickerFile(shut), null);
+});
+
+test('a sticker file with web pictures, no box or an odd id is turned down', () => {
+  const shut = stickerFile(ITEM, { pics: PICS }, true);
+  for (const bad of [{ pics: { ...PICS, src: 'https://example.com/a.png' } }, { pics: { ...PICS, specSrc: undefined } }, { pics: { ...PICS, box: { x: 0, y: 0, w: 0, h: 5 } } }, { id: 'index' }, { w: 'wide' }, { overspray: 'library' }]) assert.equal(readStickerFile({ ...shut, ...bad }), null, JSON.stringify(bad));
+  assert.equal(readStickerFile(null), null);
+});
+
+test('a sticker from a file never takes the place of one that can be edited', () => {
+  const at = (updatedAt, locked) => ({ ...ITEM, updatedAt, locked });
+  assert.equal(stickerPlace(at(5), []), 'new');
+  assert.equal(stickerPlace(at(5), [at(5)]), 'same');
+  assert.equal(stickerPlace(at(5, true), [at(9)]), 'same');
+  assert.equal(stickerPlace(at(9, true), [at(5)]), 'copy');
+  assert.equal(stickerPlace(at(9, true), [at(5, true)]), 'replace');
+});
+
+test('a locked sticker goes out in the library file and comes in elsewhere, still locked', () => {
+  const lib = { ...EMPTY, stickers: [{ ...ITEM, locked: true }] };
+  const { index, bodies } = moveIn(readLibraryFile(sent(libraryFile(lib, { k1: { pics: PICS } }))), EMPTY);
+  assert.deepEqual(index.stickers, lib.stickers);
+  assert.deepEqual(bodies, { k1: { pics: PICS } });
 });
