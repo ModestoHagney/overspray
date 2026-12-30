@@ -233,10 +233,24 @@ test('a sticker is listed with its own finish, whatever colour rules there are',
   assert.equal(withFinishes(d).layers[0], l);
 });
 
-test("the colours of a sticker's border are in the list, and one it shares with the artwork is there once", () => {
-  const d = Object.assign(createDoc(), { clear: true, border: { on: true, color: '#ffcc00', second: { on: true, color: '#111214' } } });
+test("a sticker's border is one row, last in the list, whatever its colours are", () => {
+  const d = Object.assign(createDoc(), { clear: true, border: { on: true, color: '#ffcc00', second: { on: true, color: '#111214' }, material: 'chrome', matParams: null } });
   d.layers.push(createFillLayer('#111214'));
-  assert.deepEqual(finishList(d).map(f => [f.colour, f.used]), [['#111214', 2], ['#ffcc00', 1]]);
+  assert.deepEqual(finishList(d).map(f => [f.kind, f.colour || f.id, f.material]), [['colour', '#111214', 'gloss'], ['border', 'border', 'chrome']]);
   d.border.on = false;
-  assert.deepEqual(finishList(d).map(f => f.colour), ['#111214']);
+  assert.deepEqual(finishList(d).map(f => f.kind), ['colour']);
+});
+
+test('Sparkle over a whole sticker goes on every part, each keeping its own finish', () => {
+  const d = doc(), sparkle = { amount: 30, size: 2, strength: 90, bright: 40 };
+  Object.assign(d, { clear: true, cover: { kind: 'sparkle', soft: false, level: 50, sparkle } });
+  setRule(d, '#D7263D', 'chrome');
+  const bare = withFinishes({ ...d, cover: null }).layers, over = withFinishes(d).layers;
+  over.forEach((l, i) => {
+    const a = readFinish(bare[i].material, bare[i].matParams), b = readFinish(l.material, l.matParams);
+    assert.deepEqual([b.metallic, b.roughness, b.clearcoat], [a.metallic, a.roughness, a.clearcoat]);
+    assert.deepEqual(b.sparkle, sparkle);
+  });
+  assert.deepEqual(liverySparkle(d), sparkle);
+  assert.equal(readFinish(d.layers[0].material, d.layers[0].matParams).sparkle, null); // the sticker itself is not touched
 });

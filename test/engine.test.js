@@ -290,7 +290,13 @@ test('the clearcoats of a sticker are those with a solid spot, not the ones alon
 });
 
 test("a sticker's border is saved with it, and a car has none", async () => {
-  const border = { on: true, width: 20, color: '#ffcc00', sharp: true, fill: false, gap: 40, second: { on: true, width: 6, color: '#101010' } };
+  const border = { on: true, width: 20, color: '#ffcc00', sharp: true, fill: false, gap: 40, second: { on: true, width: 6, color: '#101010' }, material: 'chrome', matParams: { roughness: 51 } };
   assert.deepEqual((await saveAndLoad({ ...createDoc(), clear: true, border })).border, border);
   assert.equal((await saveAndLoad({ ...createDoc(), border })).border, null);
+});
+
+test('what lies over a whole sticker is saved with it, and a car has none', async () => {
+  const cover = { kind: 'crystal', soft: true, level: 70 };
+  assert.deepEqual((await saveAndLoad({ ...createDoc(), clear: true, cover })).cover, cover);
+  assert.equal((await saveAndLoad({ ...createDoc(), cover })).cover, null);
 });

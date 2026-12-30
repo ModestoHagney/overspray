@@ -11,6 +11,7 @@ import { BLENDS, keepsFinish } from '../js/blend.js';
 import { FINISHES, finishName, finishLabel, finishList, layerColour, isArea, readFinish, presetOf } from '../js/finish.js';
 import { HOLO_STYLES, HOLO_LEVEL } from '../js/holo.js';
 import { BORDER_MAX, GAP_MAX, newBorder, borderColours } from '../js/border.js';
+import { STRENGTH, cleanCover, coverKind } from '../js/cover.js';
 import { canOutline, hasOutline, outlineColour, OUTLINE_MAX } from '../js/outline.js';
 import { COPY } from '../js/persist.js';
 import { MIRROR_NAMES, mapUntouched, hasOtherSide, groupNames, inGroup, panelLabel } from '../js/regions.js';
@@ -506,7 +507,7 @@ export function initUI(app, actions, version) {
     if (!d.clear) rows.push(`<div class="row${app.sel === 'base' ? ' sel' : ''}" data-layer="base"><span class="sw" style="background:${esc(d.baseColor)}"></span><span class="name">Base coat</span></div>`);
     else { // a sticker has no base coat: at the bottom is the border round it
       const cs = borderColours(d), n = cs.length;
-      const sw = n ? `background:linear-gradient(90deg, ${cs.map((c, i) => `${esc(c)} ${i / n * 100}% ${(i + 1) / n * 100}%`).join(', ')})` : 'border-style:dashed';
+      const sw = n ? stripes(cs) : 'border-style:dashed';
       rows.push(`<div class="row${app.sel === 'border' ? ' sel' : ''}" data-layer="border" title="A line round the whole sticker"><span class="sw" style="${sw}"></span><span class="name">Border</span>${n ? '' : '<span class="count">Off</span>'}</div>`);
     }
     return gutted(rows.join(''));
@@ -848,7 +849,7 @@ export function initUI(app, actions, version) {
   // the line round a whole sticker, and the second one outside it
   function borderCard() {
     const b = app.doc.border || newBorder(), two = b.second;
-    const line = (id, o, name) => `<div class="with">${slider(id + 'width', 1, BORDER_MAX, o.width, 'Width')}<input id="${id}color" type="color" value="${esc(o.color)}" title="${name} colour. It can have a finish of its own on the Spec tab" aria-label="${name} colour"></div>`;
+    const line = (id, o, name) => `<div class="with">${slider(id + 'width', 1, BORDER_MAX, o.width, 'Width')}<input id="${id}color" type="color" value="${esc(o.color)}" title="${name} colour. Its finish is on the Spec tab, under Border" aria-label="${name} colour"></div>`;
     const tick = (part, on, label, tip) => `<label class="switch" title="${tip}">${label}<input id="f-edge-${part}" type="checkbox"${on ? ' checked' : ''}></label>`;
     return `<div class="card"><div class="bd">${tick('on', b.on, 'Border', 'A line round everything on the sticker')}` + (!b.on ? '' : line('f-edge-', b, 'Border') +
       tick('fill', b.fill, 'Fill gaps', 'Puts everything on one solid backing in the border\'s colour') + (b.fill ? slider('f-edge-gap', 1, GAP_MAX, b.gap, 'Gap size', 'Gaps up to this wide are filled. What is shut in is always filled') : '') +
@@ -904,6 +905,15 @@ export function initUI(app, actions, version) {
   }
   const trimClear = (l) => `<button class="btn" data-act="trimClear" title="Show it everywhere again"${trimCount(l) ? '' : ' disabled'}>Clear</button>`;
   // ---------- Finish mode's two panels ----------
+  const stripes = (cs) => `background:linear-gradient(90deg, ${cs.map((c, i) => `${esc(c)} ${i / cs.length * 100}% ${(i + 1) / cs.length * 100}%`).join(', ')})`;
+  const COVERS = { off: 'Off', crystal: 'Crystal', sparkle: 'Sparkle' };
+  // what lies over a whole sticker
+  function coverHtml() {
+    const c = app.doc.cover || cleanCover({ kind: 'off' }), s = c.sparkle, seg = (attr, all, on) => `<div class="seg">${all.map(([k, name, tip]) => `<button ${attr}="${k}" aria-pressed="${k === on}"${tip ? ` title="${tip}"` : ''}>${name}</button>`).join('')}</div>`;
+    return `<div class="card"><div class="bd">${seg('data-cover', [['off', 'Off'], ['crystal', 'Crystal', 'Holographic triangles over everything, in place of its finishes. Black stays black'], ['sparkle', 'Sparkle', 'Flecks over everything. Each part keeps its own finish']], c.kind)}` +
+      (c.kind === 'crystal' ? slider('fn-v-level', ...STRENGTH, c.level, 'Strength', 'How much it colours the sticker') + lrow('Shine', seg('data-covershine', [['sharp', 'Sharp', 'The triangles flash one by one'], ['soft', 'Soft', 'Fewer bright flashes']], c.soft ? 'soft' : 'sharp')) : '') +
+      (c.kind === 'sparkle' ? slider('fn-v-amount', 1, 60, s.amount, 'Amount') + slider('fn-v-size', 1, 12, s.size, 'Size') + slider('fn-v-strength', 0, 100, s.strength, 'Strength') + slider('fn-v-bright', 0, 100, s.bright, 'Brightness', 'Lightens the paint under each fleck, so it shows in the shade too') : '') + '</div></div>';
+  }
   // what has a finish of its own; everything else is gloss
   function finishesHtml() {
     const t = app.ftarget;
@@ -911,7 +921,7 @@ export function initUI(app, actions, version) {
       const key = f.kind === 'colour' ? f.colour : f.id;
       const on = t && [t, ...app.fmore].some((x) => x.kind === f.kind && (f.kind === 'colour' ? x.colour === f.colour : x.id === f.id));
       const layer = f.kind === 'colour' ? null : app.doc.layers.find((l) => l.id === f.id);
-      const sw = f.kind === 'colour' ? `background:${esc(f.colour)}` : f.kind === 'area' ? 'background:var(--accent-soft);border-style:dashed' : swatch(layer);
+      const sw = f.kind === 'colour' ? `background:${esc(f.colour)}` : f.kind === 'border' ? stripes(borderColours(app.doc)) : f.kind === 'area' ? 'background:var(--accent-soft);border-style:dashed' : swatch(layer);
       // one that only adds carbon or sparkle to the paint under it says just that
       const only = f.under === true && readFinish(f.material, f.params), full = f.sticker ? 'Sticker' : finishLabel(f.material, f.params, f.under === true);
       const what = only && only.carbon ? carbonName(only.carbon) + ' carbon' : only && only.sparkle ? 'Sparkle' : full; // (Holographic's full name is that already)
@@ -925,7 +935,9 @@ export function initUI(app, actions, version) {
       return `<div class="row${on ? ' sel' : ''}" data-fin="${f.kind}:${esc(key)}"${what === full ? '' : ` title="${full}"`}><span class="sw" style="${sw}"></span><span class="name">${f.kind === 'colour' ? esc(f.colour.toUpperCase()) : esc(f.name)}</span><span class="count">${what}</span>${del}${reset}</div>`;
     };
     const all = finishList(app.doc), part = (title, fs) => (fs.length ? `<div class="sub">${title}</div>` + fs.map(row).join('') : '');
-    return part('Colours', all.filter((f) => f.kind === 'colour')) + part('Layers', all.filter((f) => f.kind !== 'colour'));
+    const kind = coverKind(app.doc); // over everything on a sticker, so above everything in its list
+    const whole = !app.doc.clear ? '' : `<div class="row${t && t.kind === 'cover' ? ' sel' : ''}" data-fin="cover:cover" title="An effect over the artwork and its border together"><span class="sw" style="${kind === 'off' ? 'border-style:dashed' : 'background:linear-gradient(135deg, #699bff, #5fe1ff 30%, #ffeb82 55%, #ff91d7 78%, #aa78ff)'}"></span><span class="name">Whole sticker</span><span class="count">${COVERS[kind]}</span></div>`;
+    return whole + part('Colours', all.filter((f) => f.kind === 'colour')) + part('Layers', all.filter((f) => f.kind === 'layer' || f.kind === 'area')) + part('Border', all.filter((f) => f.kind === 'border'));
   }
   // the colour the preview is shown in: the target's own, or neutral grey
   // for an area (it paints nothing) or a picture; a car gradient's colours, left to right
@@ -934,6 +946,7 @@ export function initUI(app, actions, version) {
     if (app.mode === 'parts') { const p = actions.swatchAt(app.sel); return p && p.own ? p.color : '#9aa0ab'; }
     if (!t) return '#9aa0ab';
     if (t.kind === 'colour') return t.colour;
+    if (t.kind === 'border') return (borderColours(app.doc) || [])[0] || '#9aa0ab';
     const layer = app.doc.layers.find((l) => l.id === t.id);
     if (layer && layer.car) return carStops(layer.car.blocks);
     return (t.kind === 'layer' && layer && layerColour(layer)) || '#9aa0ab';
@@ -990,7 +1003,9 @@ export function initUI(app, actions, version) {
     (holoShown(f) ? fold('f-holo', 'Holographic', holoHtml(f), f.holo ? HOLO_STYLES[f.holo.style] : 'Off') : '');
   function finishHtml() {
     const t = app.ftarget, d = app.doc;
-    if (!t) return '<div class="note">Click a colour or a layer on the sheet</div>';
+    if (!t || (t.kind === 'border' && !borderColours(d).length)) return '<div class="note">Click a colour or a layer on the sheet</div>';
+    if (t.kind === 'cover') return coverHtml();
+    const covered = coverKind(d) === 'crystal' ? '<div class="note">Crystal is over the whole sticker, so this finish does not show</div>' : '';
     const layer = t.kind === 'colour' ? null : d.layers.find((l) => l.id === t.id);
     if ([t, ...app.fmore].every((x) => x.kind === 'layer' && (d.layers.find((l) => l.id === x.id) || {}).specSrc)) return '<div class="note">Sticker, keeps its own finish</div>' + (app.fmore.length ? '' : stickerActs(layer));
     const now = actions.finishNow() || { material: 'gloss', params: null };
@@ -1004,7 +1019,7 @@ export function initUI(app, actions, version) {
     const onPart = many === 1 && !!layer && !!layer.under; // it shades the paint as well
     const noBright = areas && !onPart && !finishList(d).some((o) => o.kind !== 'area' && readFinish(o.material, o.params).sparkle);
     const lone = many === 1 && t.kind === 'area' && layer && app.sel === layer.id, words = lone && layer.type === 'text';
-    const label = many > 1 ? `${many} picked` : t.kind === 'colour' ? `<i class="sdot" style="--c:${esc(t.colour)}"></i>Everything this colour` : t.kind === 'area' ? esc(layer ? layer.name : 'Area') : `Just ${esc(layer ? layer.name : 'this layer')}`;
+    const label = many > 1 ? `${many} picked` : t.kind === 'colour' ? `<i class="sdot" style="--c:${esc(t.colour)}"></i>Everything this colour` : t.kind === 'border' ? borderColours(d).length > 1 ? 'Both borders' : 'The border' : t.kind === 'area' ? esc(layer ? layer.name : 'Area') : `Just ${esc(layer ? layer.name : 'this layer')}`;
     // a shape or text can be finished with its whole colour, or by itself
     const canScope = many === 1 && ((t.kind === 'colour' && t.layerId) || (t.kind === 'layer' && layer && !layer.car && !blended && layerColour(layer)));
     const scope = !canScope ? '' : `<div class="seg"><button data-scope="colour" aria-pressed="${t.kind === 'colour'}" title="Everything painted this colour gets the finish">All this colour</button><button data-scope="layer" aria-pressed="${t.kind === 'layer'}" title="Only this layer, whatever its colour">Just this layer</button></div>`;
@@ -1013,7 +1028,7 @@ export function initUI(app, actions, version) {
     const same = !others.length ? '' : field('Same as', `<select id="fn-same" title="Take the finish another colour or layer has, exactly">${opt('', 'Choose…', true)}${others.map((o) =>
       opt(`${o.kind}:${o.kind === 'colour' ? o.colour : o.id}`, `${o.kind === 'colour' ? o.colour.toUpperCase() : o.name} · ${finishLabel(o.material, o.params)}`, false)).join('')}</select>`);
     const pattern = lone && layer.pattern ? layer : null, onPanels = held.length > 0 && held.every((l) => l.pattern); // a pattern's place is the panels it is on
-    return (words ? fold('f-textc', 'Text', textHtml(layer) + slider('f-outlineWidth', 0, 30, layer.outlineWidth || 0, 'Outline', 'Thickens the letters'), esc(layer.font || '')) : '') +
+    return covered + (words ? fold('f-textc', 'Text', textHtml(layer) + slider('f-outlineWidth', 0, 30, layer.outlineWidth || 0, 'Outline', 'Thickens the letters'), esc(layer.font || '')) : '') +
       (!pattern ? '' : fold('f-patc', 'Pattern', choosePanels(pattern) + patternKinds(pattern) + shineFade(pattern) + patternSliders(pattern), esc(patternKind(pattern.pattern.id).name))) +
       fold('f-finish', 'Finish', `<div class="ftarget"><span id="f-target">${label}</span><b id="f-label"></b></div>` + scope +
       (f.holo ? HOLO_NOTE : finishTiles(!under && preset)) +
@@ -1201,7 +1216,7 @@ export function initUI(app, actions, version) {
     if (app.mode === 'map') { const r = pieces(app.doc.regionMap).find((x) => x.id === app.piece); return openPair().map((x) => x.name).join(' and ') || (r ? r.name : ''); }
     if (app.mode === 'finish') {
       const t = app.ftarget, l = t && t.kind !== 'colour' && app.doc.layers.find((x) => x.id === t.id);
-      return !t ? '' : app.fmore.length ? `${app.fmore.length + 1} picked` : t.kind === 'colour' ? t.colour.toUpperCase() : l ? l.name : '';
+      return !t ? '' : app.fmore.length ? `${app.fmore.length + 1} picked` : t.kind === 'colour' ? t.colour.toUpperCase() : t.kind === 'border' ? (borderColours(app.doc).length ? 'Border' : '') : t.kind === 'cover' ? 'Whole sticker' : l ? l.name : '';
     }
     if (app.sel === 'base') return 'Base coat';
     if (app.sel === 'border') return 'Border';
@@ -1402,6 +1417,7 @@ export function initUI(app, actions, version) {
     // Finish mode's sliders: the finish's numbers; the preview follows in place
     const weave = /^fn-c-(size|contrast|show)$/.exec(t.id || '');
     if (weave) { actions.setCarbon(weave[1], +t.value); sayFinish(); return; }
+    if (/^fn-v-/.test(t.id || '')) { actions.setCover(t.id.slice(5), +t.value); return; }
     if (t.id === 'fn-h-level') { actions.setHolo('level', +t.value); return; }
     const fn = /^fn-(met|rough|clear|amount|size|strength|bright)$/.exec(t.id || '');
     if (fn) { actions.tweakFinish(fn[1], +t.value); sayFinish(); return; }
@@ -2376,6 +2392,8 @@ export function initUI(app, actions, version) {
     if (t.dataset.scope) return actions.finishScope(t.dataset.scope);
     if (t.dataset.plate) return actions.plateBackground(t.dataset.plate);
     if (t.dataset.fade) return actions.setFade('style', t.dataset.fade);
+    if (t.dataset.cover) return actions.setCover('kind', t.dataset.cover);
+    if (t.dataset.covershine) return actions.setCover('soft', t.dataset.covershine === 'soft');
     if (t.dataset.edgecorner) return actions.setBorder('sharp', t.dataset.edgecorner === 'sharp');
     if (t.dataset.linecorner) return actions.setOutline('corner', t.dataset.linecorner);
     if (t.dataset.weave) return actions.setCarbon('weave', +t.dataset.weave);

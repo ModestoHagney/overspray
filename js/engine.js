@@ -7,6 +7,7 @@ import { weaveIn, weaveOver, carbonSpec, carbonTone } from './carbon.js';
 import { holoTile } from './holo.js';
 import { lineReach, SHARPEST, OUTLINE_MAX } from './outline.js';
 import { cleanBorder } from './border.js';
+import { cleanCover } from './cover.js';
 import { cleanPattern, cleanAlong, fadesAlong, loadPattern, drawPattern, patternKind } from './patterns.js';
 
 export const SIZE = 2048; // iRacing paints are 2048 px square
@@ -1985,6 +1986,7 @@ export function serializeDoc(doc) {
     name: doc.name, target: doc.target, customNumber: !!doc.customNumber, car: doc.car || null,
     clear: doc.clear ? true : undefined, // a sticker's, see createDoc
     border: (doc.clear && cleanBorder(doc.border)) || undefined, // the line round a sticker, see border.js
+    cover: (doc.clear && cleanCover(doc.cover)) || undefined, // Crystal or Sparkle over all of it, see cover.js
     baseColor: doc.baseColor, baseMaterial: doc.baseMaterial, baseMatParams: doc.baseMatParams || null,
     template: doc.template ? doc.template.src : null,
     kit: doc.kit || null,
@@ -2208,6 +2210,7 @@ export async function deserializeDoc(data) {
     car: typeof data.car === 'string' && data.car ? data.car : null,
     clear: !!data.clear,
     border: data.clear ? cleanBorder(data.border) : null,
+    cover: data.clear ? cleanCover(data.cover) : null,
     baseColor: hexc(data.baseColor, doc.baseColor),
     baseMaterial: data.baseMaterial || doc.baseMaterial,
     baseMatParams: data.baseMatParams || null,
