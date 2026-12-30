@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => null }) };
 globalThis.Image = class { set src(s) { queueMicrotask(() => (s.includes('gone') ? this.onerror?.() : this.onload?.())); } };
 
-const { createDoc, createFillLayer, serializeDoc, deserializeDoc, fadeStops, carStops, resolveParams, defaultParams, readPalettes, MATERIALS, strayExtras, paintedBox } = await import('../js/engine.js');
+const { createDoc, createFillLayer, serializeDoc, deserializeDoc, fadeStops, carStops, resolveParams, defaultParams, readPalettes, MATERIALS, strayExtras, paintedBox, createSticker } = await import('../js/engine.js');
 
 // a text layer made by hand (createTextLayer needs a real canvas to draw on)
 const handText = (extra = {}) => ({
@@ -245,11 +245,11 @@ test('a livery remembers its shared map, the version turned down, and the map fr
   assert.deepEqual([bad.mapFrom, bad.mapNo, bad.mapBefore], [null, null, undefined]);
 });
 
-test('a sticker stays see-through, with who made it, through save and load; a livery says neither', async () => {
-  const back = await saveAndLoad({ ...createDoc(), clear: true, by: 'Sam' });
-  assert.deepEqual([back.clear, back.by], [true, 'Sam']);
+test('the page of a sticker stays see-through when saved and loaded; a livery does not say', async () => {
+  const back = await saveAndLoad({ ...createDoc(), clear: true });
+  assert.equal(back.clear, true);
   const plain = JSON.parse(JSON.stringify(serializeDoc(createDoc())));
-  assert.ok(!('clear' in plain) && !('by' in plain));
+  assert.ok(!('clear' in plain));
 });
 
 test('paintedBox is the box round every painted pixel, however faint; null for an empty sheet', () => {
@@ -257,4 +257,18 @@ test('paintedBox is the box round every painted pixel, however faint; null for a
   assert.equal(paintedBox(d, 8, 6), null);
   dot(2, 1, 255); dot(5, 4, 1);
   assert.deepEqual(paintedBox(d, 8, 6), { x: 2, y: 1, w: 4, h: 4 });
+});
+
+test('a sticker on the car keeps its finishes and where it came from through save and load', async () => {
+  const from = { id: 'k1', at: 5, box: { x: 10, y: 20, w: 30, h: 40 } }, pic = { width: 30, height: 40 };
+  const doc = createDoc();
+  doc.layers.push(createSticker(pic, 'data:image/png;base64,p', pic, 'data:image/png;base64,s', 'First', from));
+  const [l] = (await saveAndLoad(doc)).layers;
+  assert.deepEqual([l.src, l.specSrc, l.sticker, l.keepColour, l.finishOwn], ['data:image/png;base64,p', 'data:image/png;base64,s', from, true, true]);
+  assert.ok(l.specImg);
+});
+
+test('finishes at a web address are not fetched, and a broken note of where a sticker came from is dropped', async () => {
+  const [l] = (await deserializeDoc({ layers: [{ id: 'a', type: 'image', src: 'data:image/png;base64,p', specSrc: 'https://x.y/s.png', sticker: { id: 'k1', at: 5 } }] })).layers;
+  assert.deepEqual([l.specSrc, l.specImg, l.sticker], [undefined, undefined, undefined]);
 });

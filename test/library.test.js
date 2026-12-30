@@ -112,7 +112,7 @@ test('a listed item with nothing behind it counts as missing, and putting it bac
 
 test('stickers go out in the library file and come in elsewhere; one without its layers is left out', () => {
   const doc = { format: 'overspray/1', layers: [{ type: 'fill' }] };
-  const lib = { ...EMPTY, stickers: [{ id: 'k1', name: 'First', by: 'Sam', w: 20, h: 10, thumb: 'data:image/png;base64,AA', updatedAt: 5 }, { id: 'k2', name: 'Lost', w: 1, h: 1 }] };
+  const lib = { ...EMPTY, stickers: [{ id: 'k1', name: 'First', w: 20, h: 10, thumb: 'data:image/png;base64,AA', updatedAt: 5 }, { id: 'k2', name: 'Lost', w: 1, h: 1 }] };
   const file = JSON.parse(JSON.stringify(libraryFile(lib, { k1: { doc }, k2: null })));
   assert.deepEqual(file.stickers.map((x) => x.id), ['k1']);
   const { index, bodies } = moveIn(readLibraryFile(file), EMPTY);

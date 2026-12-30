@@ -123,6 +123,6 @@ export function readLibraryFile(data, shapeKinds = {}) {
   const sets = list(data.sets).filter((x) => okId(x.id) && Array.isArray(x.layers) && [x.x, x.y, x.w, x.h].every(num))
     .map((x) => ({ id: x.id, name: name(x.name, 'Set'), x: x.x, y: x.y, w: x.w, h: x.h, thumb: picture(x.thumb) ? x.thumb : '', layers: x.layers }));
   const stickers = list(data.stickers).filter((x) => okId(x.id) && x.doc && x.doc.format === 'overspray/1' && Array.isArray(x.doc.layers) && num(x.w) && num(x.h) && x.w > 0 && x.h > 0)
-    .map((x) => ({ id: x.id, name: name(x.name, 'Sticker'), by: name(x.by, ''), w: x.w, h: x.h, thumb: picture(x.thumb) ? x.thumb : '', updatedAt: num(x.updatedAt) ? x.updatedAt : 0, doc: x.doc }));
+    .map((x) => ({ id: x.id, name: name(x.name, 'Sticker'), w: x.w, h: x.h, thumb: picture(x.thumb) ? x.thumb : '', updatedAt: num(x.updatedAt) ? x.updatedAt : 0, doc: x.doc }));
   return { logos, shapes, sets, stickers, palettes: list(data.palettes) };
 }

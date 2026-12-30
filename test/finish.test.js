@@ -225,3 +225,10 @@ test('text made an area keeps its words, stays out of the colours, and comes bac
   assert.ok(isArea(back) && back.finishOwn);
   assert.equal(back.material, 'chrome');
 });
+
+test('a sticker is listed with its own finish, whatever colour rules there are', () => {
+  const l = { id: 's', type: 'image', name: 'First', specSrc: 'data:x', finishOwn: true, material: 'gloss' };
+  const d = { baseColor: '#ffffff', layers: [l], finishRules: [{ color: '#ffffff', material: 'chrome' }] };
+  assert.deepEqual(finishList(d).filter(f => f.kind === 'layer').map(f => [f.id, f.sticker]), [['s', true]]);
+  assert.equal(withFinishes(d).layers[0], l);
+});
