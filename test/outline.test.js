@@ -22,7 +22,7 @@ test('the line is a layer of its own right under the shape, in its own colour', 
   assert.equal(withOutlines(docOf(box({ opacity: 0.5 }))).layers[0].line.cut, true);
 });
 
-test('no line on an area, a pattern, a car gradient, a part or text', () => {
+test('no line of a shape on an area, a pattern, a car gradient, a part or text', () => {
   for (const over of [{ specOnly: true }, { pattern: { id: 'x' } }, { car: {} }, { groupId: 'parts' }, { type: 'text' }, { outlineWidth: 0 }]) assert.equal(hasOutline(box(over)), false, JSON.stringify(over));
   const d = docOf(box({ outlineWidth: 0 }));
   assert.equal(withOutlines(d), d);
@@ -58,4 +58,21 @@ test('it is kept when the livery is saved, and a silly width is brought in', asy
   const back = await deserializeDoc(JSON.parse(JSON.stringify(serializeDoc(docOf(box({ outlineCorner: 'sharp' }), box({ outlineWidth: 900 }), box({ outlineWidth: 0 }))))));
   assert.deepEqual(back.layers.map(l => [l.outlineWidth, l.outlineCorner]), [[10, 'sharp'], [60, 'round'], [0, 'round']]);
   assert.equal(outlineColour(back.layers[0]), '#ffe29b');
+});
+
+test("a text's outline is listed by its colour and takes that colour's finish, not the lettering's", () => {
+  // a canvas good enough to make the two pictures on
+  const ctx = new Proxy({}, { get: (_, k) => (k === 'measureText' ? () => ({ width: 50 }) : () => {}), set: () => true });
+  const was = document.createElement; document.createElement = () => ({ width: 0, height: 0, getContext: () => ctx });
+  try {
+    const l = { id: 't', type: 'text', text: '1', visible: true, fontSize: 100, textColor: '#FFE29B', outlineColor: '#000000', outlineWidth: 10, img: { res: 1 }, fx: { shadow: 5 }, finishOwn: true, material: 'chrome', scale: 1 };
+    const d = docOf(l);
+    assert.ok(finishList(d).some(f => f.colour === '#000000'));
+    setRule(d, '#000000', 'matte');
+    const [o, t] = withFinishes(withOutlines(d)).layers;
+    assert.deepEqual([o.id, o.material, o.textColor, o.part, !!o.fx], ['t~o', 'matte', '#000000', 'line', true]);
+    assert.deepEqual([t.id, t.material, t.part, t.fx], ['t', 'chrome', 'letters', null]);
+    assert.equal(withOutlines(docOf({ ...l, opacity: 0.5 })).layers[0].part, 'ring');
+    assert.equal(outlineColour({ ...l, specOnly: true }), null);
+  } finally { document.createElement = was; }
 });

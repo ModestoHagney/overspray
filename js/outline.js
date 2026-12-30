@@ -2,9 +2,11 @@
 // outlineCorner ('round' or 'sharp'), kept on the shape's own layer. When it is
 // painted the line is a layer of its own right under the shape, made here from
 // the shape as it is now, so it goes wherever that goes (its trim, its mirrored
-// side, its group) and its colour can have a finish of its own.
+// side, its group) and its colour can have a finish of its own. Text with an outline
+// is split the same way, into two pictures (see splitText in engine.js).
 // No canvas here, so it runs under node --test.
 
+import { splitText } from './engine.js';
 import { PARTS } from './pieces.js';
 import { outlines, contains, boxOutline } from './shapes.js';
 
@@ -12,17 +14,27 @@ export const OUTLINE_MAX = 60;
 // what can have one: a shape that paints a colour. Not a part's colour, which stops at the panel's edge
 export const canOutline = (l) => !!l && l.type === 'fill' && !l.specOnly && !l.pattern && !l.car && l.groupId !== PARTS;
 export const hasOutline = (l) => canOutline(l) && l.outlineWidth > 0;
-export const outlineColour = (l) => (hasOutline(l) ? String(l.outlineColor || '#000000').toLowerCase() : null);
+const linedText = (l) => l.type === 'text' && !l.specOnly && l.outlineWidth > 0;
+// a shape's or text's
+export const outlineColour = (l) => (hasOutline(l) || linedText(l) ? String(l.outlineColor || '#000000').toLowerCase() : null);
 
 export function withOutlines(doc) {
-  if (!doc.layers.some(hasOutline)) return doc;
-  return { ...doc, layers: doc.layers.flatMap(l => (hasOutline(l) && !l.clipAway ? [lineOf(l, (doc.groups || []).some(g => g.id === l.groupId && (g.opacity ?? 1) < 1)), l] : [l])) };
+  const has = (l) => hasOutline(l) || (linedText(l) && !!l.img);
+  if (!doc.layers.some(has)) return doc;
+  return { ...doc, layers: doc.layers.flatMap((l) => {
+    if (!has(l)) return [l];
+    const shape = l.type === 'text' ? { ...l, img: splitText(l, 'letters'), part: 'letters', fx: null } : l; // its shadow is the line's
+    return l.clipAway ? [shape] : [lineOf(l, (doc.groups || []).some(g => g.id === l.groupId && (g.opacity ?? 1) < 1)), shape];
+  }) };
 }
 function lineOf(l, faded) {
   const color = outlineColour(l), r = l.repeat, seen = (l.opacity ?? 1) < 1 || !!l.blend || !!(r && r.fadeOut);
-  return { ...l, id: l.id + '~o', color, colorRef: null, fillType: 'solid', outlineWidth: 0,
-    // cut: the shape over it is see-through, so nothing of the line is left behind it
+  // cut: the shape over it is see-through, so nothing of the line is left behind it
+  // ponytail: see-through text's shadow is then the ring's, a little lighter behind the letters
+  const text = l.type === 'text' && { img: splitText(l, seen ? 'ring' : 'line'), part: seen ? 'ring' : 'line', textColor: color, ...(faded && !seen ? { cutSpec: splitText(l, 'ring') } : {}) };
+  return { ...l, id: l.id + '~o', color, colorRef: null, ...text, ...(text ? {} : { fillType: 'solid', outlineWidth: 0,
     line: { w: Math.min(OUTLINE_MAX, l.outlineWidth), sharp: l.outlineCorner === 'sharp', ...(seen ? { cut: true } : faded ? { cutSpec: true } : {}) }, // cutSpec: in a faded group, whose finishes are put down one at a time
+    }),
     material: 'gloss', matParams: null, finishOwn: false, // its colour says what finish it has
     ...(l.clipOn ? {} : { clipSet: undefined }), // what is clipped to the shape is clipped to the shape alone
     ...(r ? { repeat: { ...r, colors: (r.colors || []).map(() => color) } } : {}) }; // as many colours, so each copy comes out the same size and turn
