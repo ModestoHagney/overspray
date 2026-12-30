@@ -346,7 +346,7 @@ const imgIds = new WeakMap();
 let imgCount = 0;
 const imgId = (img) => { if (!imgIds.has(img)) imgIds.set(img, ++imgCount); return imgIds.get(img); };
 // all of a layer that its paint depends on (its picture by which picture it is, not by its bytes)
-const layerSig = (l) => JSON.stringify(l, (k, v) => (k === 'src' || k === 'specSrc' ? undefined : k === 'img' || k === 'specImg' ? (v ? imgId(v) : 0) : v));
+const layerSig = (l) => JSON.stringify(l, (k, v) => (k === 'src' || k === 'specSrc' ? undefined : k === 'img' || k === 'specImg' || k === 'cutSpec' ? (v ? imgId(v) : 0) : v));
 const baseSig = (doc) => `${doc.baseColor}|${doc.baseMaterial || ''}|${JSON.stringify(doc.baseMatParams || null)}`;
 let seen = null; // { sigs, base } of the last picture made in full
 let kept = null; // { cache, sigs, base }: the parts kept round what is moving

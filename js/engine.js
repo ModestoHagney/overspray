@@ -389,6 +389,27 @@ export function arcWidth(widths, gap, R, size) {
 // re-rasterize after any text property change, or after it is scaled; the
 // canvas is sized to the text so the layer's center (x, y) stays put
 export function regenerateText(layer) {
+  layer.img = textPicture(layer);
+  layer.src = layer.img.toDataURL('image/png');
+}
+// Text with an outline is painted as two layers, so each has a finish of its own
+// (outline.js): the line, which runs under the letters too, and the letters. ring: the
+// line with the letters cut out, for where what is under them would show. All the same
+// size, and made once for each picture of the text.
+const splits = new WeakMap(); // its picture → { line, letters, ring }
+export function splitText(layer, part) {
+  if (!splits.has(layer.img)) splits.set(layer.img, {});
+  const parts = splits.get(layer.img);
+  return (parts[part] ||= textPicture(part === 'letters' ? layer : { ...layer, textColor: layer.outlineColor || '#000000' }, part, layer.img.res));
+}
+// is p on the line round the letters, not on a letter?
+export function onTextLine(l, p) {
+  if (l.type !== 'text' || l.specOnly || !(l.outlineWidth > 0) || !l.img) return false;
+  const q = toLocal(l, p.x, p.y), x = Math.floor(q.x + l.img.width / 2), y = Math.floor(q.y + l.img.height / 2);
+  return splitText(l, 'ring').getContext('2d').getImageData(x, y, 1, 1).data[3] > 127;
+}
+// part: only that much of it (see splitText); res: the pixels it is drawn at, when another picture of it is to match
+function textPicture(layer, part = null, res = null) {
   const within = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const lines = String(layer.text ?? '').split('\n');
   const size = within(layer.fontSize || 160, 40, 400);
@@ -403,7 +424,7 @@ export function regenerateText(layer) {
   const ctx = c.getContext('2d', NEAR);
   let W, k; // the text's width, and the pixels it is drawn at per unit of its size
   let span, bowed = 0; // its longest line, and how far that bows
-  const size2 = (w, h) => { W = w; k = textRes(layer, w, h); c.width = Math.ceil(w * k); c.height = Math.ceil(h * k); ctx.scale(k, k); };
+  const size2 = (w, h) => { W = w; k = res || textRes(layer, w, h); c.width = Math.ceil(w * k); c.height = Math.ceil(h * k); ctx.scale(k, k); };
   const measuring = (spacing) => {
     ctx.font = fontStr;
     if (spacing && 'letterSpacing' in ctx) ctx.letterSpacing = spacing;
@@ -418,9 +439,10 @@ export function regenerateText(layer) {
     });
   };
   const ink = (str, x, y) => {
-    if (outline > 0) ctx.strokeText(str, x, y);
+    if (outline > 0 && part !== 'letters') ctx.strokeText(str, x, y);
     ctx.fillText(str, x, y);
   };
+  if (part === 'line' || part === 'ring') layer = { ...layer, outlineColor: layer.textColor }; // all one colour
   if (!curve) {
     measuring(`${gap}px`);
     const widest = Math.max(1, ...lines.map(t => ctx.measureText(t).width));
@@ -468,8 +490,12 @@ export function regenerateText(layer) {
   }
   c.res = k; // layerMatrix shrinks it back by this
   c.arc = { mid: -bowed / 2, end: bowed / 2, foot: -bowed / 2 + lineH * lines.length / 2, span }; // as bendPixels gives for a picture
-  layer.img = c;
-  layer.src = c.toDataURL('image/png');
+  if (part === 'ring') {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.drawImage(textPicture(layer, 'letters', k), 0, 0);
+  }
+  return c;
 }
 
 // A shape layer: an outline filled with a colour (or a fade) and a finish of
@@ -881,7 +907,7 @@ function lookOf(layer, colour, shape, cx, cy, size) {
     const byColour = recoloured.get(layer.img) || new Map();
     recoloured.set(layer.img, byColour);
     if (!byColour.has(colour)) {
-      if (layer.type === 'text') { const t = { ...layer, textColor: colour }; regenerateText(t); byColour.set(colour, t.img); }
+      if (layer.type === 'text') byColour.set(colour, textPicture({ ...layer, textColor: colour }, layer.part, layer.img.res));
       else { // a picture: its outline filled with the colour
         const c = document.createElement('canvas');
         c.width = layer.img.width; c.height = layer.img.height;
@@ -1832,7 +1858,7 @@ function stampFinishes(ctx, doc, layers, before = () => {}) {
     let j = i + 1;
     while (j < stamped.length && finishKey(stamped[j]) === key) j++;
     // a sticker's finishes are a picture of their own, laid where its paint is
-    const run = stamped.slice(i, j).map(l => (l.specImg ? { ...l, img: l.specImg } : l));
+    const run = stamped.slice(i, j).map(l => (l.specImg ? { ...l, img: l.specImg } : l.cutSpec ? { ...l, img: l.cutSpec, part: 'ring' } : l));
     i = j;
     before(layer);
     const mat = MATERIALS[layer.material] || MATERIALS.gloss;
