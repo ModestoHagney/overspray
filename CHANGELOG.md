@@ -1,5 +1,32 @@
 # Changelog
 
+## v0.18.0 (30 Dec 2026)
+
+### Stickers!
+- Make one with its own colours and finishes, then use it on any car. Choose Make stickers on the start screen, or Library › Stickers.
+- They aren't finished yet, but they work well enough to release.
+- Stickers can have a border or two, and Crystal or Sparkle over the whole sticker.
+- Make into sticker turns artwork already on your car into a sticker. Right-click it to find this.
+- Export a sticker to send to someone, and bring one in with File › Import › Sticker….
+
+### New
+- Holographic, on the Spec and Parts tabs: squares, triangles, shards or a smooth rainbow.
+- Photoshop files come in much closer to the original, with their overlays, glows, shadows, strokes, fill layers, clipping and groups. Show differences lists anything that doesn't match.
+- PSD and GIMP imports are still a work in progress. Feedback is appreciated.
+- Blend modes: Overlay, Screen, Soft Light and more, beside Multiply.
+- Clip to layer below (Ctrl+Alt+G): a layer shows only inside the one under it.
+- Groups can have their own blend and opacity.
+- Outline: a line around any shape, in any colour.
+- Bands can end square, round, pointed, slanted or notched, and can be changed after you draw them.
+
+### Heads up
+- Layers set to Multiply now keep the finish of what's under them, so an older livery that uses Multiply may shine a little differently.
+
+### Fixed
+- No more thin bright line where two finishes with different clearcoats meet.
+- Reloading after File › New keeps the new livery empty.
+- Pit box squares take their colours from an imported Photoshop file.
+
 ## v0.17.0 (28 Dec 2026)
 
 ### New
