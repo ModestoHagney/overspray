@@ -163,7 +163,6 @@ body.mapperpage.reviewlist #menus { display: flex !important; }
 /* the sticker maker (?stickers): there is no car, so nothing to send to one */
 body.stickerpage :is(#btn-live, #btn-news) { display: none !important; }
 body.stickerpage .bar .brand::after { content: " · stickers"; font: 400 14px var(--ui); color: var(--muted); }
-body.stickerpage #doc-by { width: 14ch; }
 body.stickerpage .bar .docname:not(:focus) { border-color: var(--line); }
 .reviews { pointer-events: auto; display: grid; gap: 12px; width: min(460px, calc(100vw - 40px)); max-height: 80vh; overflow: auto; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--fg); }
 .reviews h3 { margin: 0; }

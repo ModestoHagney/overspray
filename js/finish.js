@@ -182,7 +182,7 @@ export function finishList(doc) {
   }
   for (const l of doc.layers) {
     if (isArea(l)) out.push({ kind: 'area', id: l.id, name: l.name, material: l.material || 'gloss', params: l.matParams || null, ...(l.under ? { under: l.under } : {}) });
-    else if (hasOwnFinish(l)) out.push({ kind: 'layer', id: l.id, name: l.name, material: l.material || 'gloss', params: l.matParams || null });
+    else if (hasOwnFinish(l)) out.push({ kind: 'layer', id: l.id, name: l.name, material: l.material || 'gloss', params: l.matParams || null, ...(l.specSrc ? { sticker: true } : {}) }); // sticker: its finish is its own, and is not changed here
   }
   return out;
 }

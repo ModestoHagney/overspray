@@ -186,7 +186,6 @@ export function createDoc() {
     baseMaterial: 'gloss',
     baseMatParams: null,
     clear: false,               // a sticker's page (?stickers): no base coat, so what is not painted is see-through
-    by: '',                     // who made it, for a sticker
     layers: [],                 // bottom → top: shapes (fills), text and pictures
     groups: [],                 // flat layer groups: { id, name, collapsed, turn, and its look: blend, opacity, mask (group.js) }; members carry layer.groupId; turn: the angle its box stands at, in degrees
     template: null,             // { img, src }: the car's template, shown on screen, never painted
@@ -218,6 +217,21 @@ export function createImageLayer(img, src, name) {
     flipH: false, flipV: false,
   };
 }
+
+// A sticker from the library, on the car: one picture of its paint (src) and one of
+// its finishes (specSrc, its colours the spec map's three numbers), the same size.
+// Both are in the livery, so it stays as it is when the library's changes or goes.
+// It keeps its own colours and finish. from: { id, at, box } the library's id for it,
+// the time of the version this is, and where on its page the picture was cut from.
+export function createSticker(img, src, specImg, specSrc, name, from) {
+  return {
+    ...createImageLayer(img, src, name || 'Sticker'), specImg, specSrc, sticker: from,
+    keepColour: true, finishOwn: true,
+    linearMix: true, // its soft edges go on mixing the way its parts' did
+  };
+}
+const cleanSticker = (s) => (s && typeof s.id === 'string' && Number.isFinite(s.at) && s.box && ['x', 'y', 'w', 'h'].every(k => Number.isFinite(s.box[k]))
+  ? { id: s.id.slice(0, 60), at: s.at, box: { x: s.box.x, y: s.box.y, w: s.box.w, h: s.box.h } } : null);
 
 // ---------- a picture bent into an arc ----------
 // layer.curve: how many degrees of arc it is bent along, as for text: 0
@@ -281,6 +295,11 @@ const bentPics = new WeakMap(); // a straight picture → { curve, canvas }: the
 // A picture layer's img made again after its curve (or its picture) changes.
 // rough: a small, quick one for while it is being dragged (img.rough says so)
 export function bendPicture(layer, rough = false) {
+  if (layer.specImg) { // a sticker's finishes bend with it
+    const own = { img: layer.specImg, flat: layer.specFlat, curve: layer.curve };
+    bendPicture(own, rough);
+    layer.specImg = own.img; layer.specFlat = own.flat;
+  }
   if (!layer.curve) { if (layer.flat) layer.img = layer.flat; layer.flat = null; return; }
   const flat = layer.flat ||= layer.img, w = flat.naturalWidth || flat.width, h = flat.naturalHeight || flat.height;
   const most = mostBend(w, h), curve = Math.max(-most, Math.min(most, layer.curve)), had = bentPics.get(flat);
@@ -1753,9 +1772,10 @@ export function renderSpec(doc) {
   const ctx = specCanvas.getContext('2d');
   const { tex } = MATERIALS[doc.baseMaterial] || MATERIALS.gloss;
   const base = resolveParams(doc.baseMaterial, doc.baseMatParams);
+  ctx.clearRect(0, 0, SIZE, SIZE); // the last map
   ctx.fillStyle = `rgb(${base.met},${base.rough},${base.clear})`;
-  ctx.fillRect(0, 0, SIZE, SIZE); // opaque: covers the last map
-  if (tex) paintSparkle(ctx, tex, base, 0, 0, SIZE, SIZE, doc.regionMap);
+  if (!doc.clear) ctx.fillRect(0, 0, SIZE, SIZE); // (a sticker has no base coat: see-through but for its own finishes)
+  if (tex && !doc.clear) paintSparkle(ctx, tex, base, 0, 0, SIZE, SIZE, doc.regionMap);
 
   let copied = false; // the loose pieces that match the car take its finish too, before what is put on them
   stampFinishes(ctx, doc, doc.layers, (l) => { if (l.onPiece && !copied) { copyPieces(ctx, doc.copies); copied = true; } });
@@ -1806,12 +1826,13 @@ function stampFinishes(ctx, doc, layers, before = () => {}) {
   const keeps = (l) => !l.after && (keepsFinish(l) || (l.clipOn && !l.finishOwn && !!l.clipSet && l.clipSet.layers.some(b => b.blend))
     || (!!l.groupSet && !!l.groupSet.blend && !l.finishOwn && !l.car && !l.specOnly)); // and so is one in a blended group
   const stamped = layers.filter(l => l.visible && !keeps(l)).flatMap(byCopyFinish);
-  const finishKey = (l) => (l.after ? l.id : '') + (l.under === true ? 'under|' : '') + (l.onPiece ? 'on|' : '') + (l.material || 'gloss') + '|' + JSON.stringify(l.matParams || null);
+  const finishKey = (l) => (l.after || l.specImg ? l.id : '') + (l.specImg ? 'sticker|' : '') + (l.under === true ? 'under|' : '') + (l.onPiece ? 'on|' : '') + (l.material || 'gloss') + '|' + JSON.stringify(l.matParams || null);
   for (let i = 0; i < stamped.length;) {
     const layer = stamped[i], key = finishKey(layer);
     let j = i + 1;
     while (j < stamped.length && finishKey(stamped[j]) === key) j++;
-    const run = stamped.slice(i, j);
+    // a sticker's finishes are a picture of their own, laid where its paint is
+    const run = stamped.slice(i, j).map(l => (l.specImg ? { ...l, img: l.specImg } : l));
     i = j;
     before(layer);
     const mat = MATERIALS[layer.material] || MATERIALS.gloss;
@@ -1844,14 +1865,16 @@ function stampFinishes(ctx, doc, layers, before = () => {}) {
       sctx.clearRect(x0, y0, w, h);
       continue;
     }
-    sctx.save();
-    sctx.globalCompositeOperation = 'source-in';
-    // only inside the box: outside it there is nothing of this run to fill
-    sctx.beginPath(); sctx.rect(x0, y0, w, h); sctx.clip();
-    sctx.fillStyle = `rgb(${p.met},${p.rough},${p.clear})`;
-    sctx.fillRect(x0, y0, w, h);
-    sctx.restore();
-    if (mat.tex) paintSparkle(sctx, mat.tex, p, x0, y0, w, h, doc.regionMap);
+    if (!layer.specImg) {
+      sctx.save();
+      sctx.globalCompositeOperation = 'source-in';
+      // only inside the box: outside it there is nothing of this run to fill
+      sctx.beginPath(); sctx.rect(x0, y0, w, h); sctx.clip();
+      sctx.fillStyle = `rgb(${p.met},${p.rough},${p.clear})`;
+      sctx.fillRect(x0, y0, w, h);
+      sctx.restore();
+      if (mat.tex) paintSparkle(sctx, mat.tex, p, x0, y0, w, h, doc.regionMap);
+    }
     ctx.drawImage(scratch, x0, y0, w, h, x0, y0, w, h);
     sctx.clearRect(x0, y0, w, h); // left clean for the next run
     if (layer.after) layAfter(ctx, doc, layer, (c, over) => stampFinishes(c, doc, over));
@@ -1888,7 +1911,7 @@ export function serializeDoc(doc) {
   return {
     format: 'overspray/1',
     name: doc.name, target: doc.target, customNumber: !!doc.customNumber, car: doc.car || null,
-    clear: doc.clear ? true : undefined, by: doc.by || undefined, // a sticker's, see createDoc
+    clear: doc.clear ? true : undefined, // a sticker's, see createDoc
     baseColor: doc.baseColor, baseMaterial: doc.baseMaterial, baseMatParams: doc.baseMatParams || null,
     template: doc.template ? doc.template.src : null,
     kit: doc.kit || null,
@@ -1950,6 +1973,7 @@ export function serializeDoc(doc) {
       pattern: l.pattern ? cleanPattern(l.pattern) : undefined, // see patterns.js
       along: l.pattern ? cleanAlong(l.along) : undefined,
       src: l.src, // a picture's pixels, or text's as last drawn
+      specSrc: l.specSrc || undefined, sticker: l.sticker || undefined, // a sticker: its finishes as a picture, and where it came from (see createSticker)
       // text
       text: l.text, font: l.font, fontSize: l.fontSize, italic: l.italic, letterSpacing: l.letterSpacing,
       textColor: l.textColor, outlineColor: l.outlineColor, outlineWidth: l.outlineWidth, outlineCorner: l.outlineCorner === 'sharp' ? 'sharp' : undefined, // (a shape's too, see outline.js)
@@ -2109,7 +2133,7 @@ export async function deserializeDoc(data) {
     target: ['car', 'helmet', 'suit'].includes(data.target) ? data.target : 'car',
     customNumber: !!data.customNumber,
     car: typeof data.car === 'string' && data.car ? data.car : null,
-    clear: !!data.clear, by: typeof data.by === 'string' ? data.by.slice(0, 60) : '',
+    clear: !!data.clear,
     baseColor: hexc(data.baseColor, doc.baseColor),
     baseMaterial: data.baseMaterial || doc.baseMaterial,
     baseMatParams: data.baseMatParams || null,
@@ -2213,7 +2237,10 @@ export async function deserializeDoc(data) {
           (inFile(l.src) ? doc.missingPictures : doc.webPictures).push(l.name || 'image');
           return Object.assign(document.createElement('canvas'), { width: 1, height: 1 });
         });
-        const pic = { ...common(l, 'image', 'image'), fx: normalizeFx(l.fx), img, src: l.src, curve: Number.isFinite(l.curve) ? l.curve : 0, ...placing(l) };
+        const own = typeof l.specSrc === 'string' && inFile(l.specSrc) ? { specSrc: l.specSrc, specImg: await loadImage(l.specSrc).catch(() => null) } : {};
+        const from = cleanSticker(l.sticker);
+        if (from) own.sticker = from;
+        const pic = { ...common(l, 'image', 'image'), ...own, fx: normalizeFx(l.fx), img, src: l.src, curve: Number.isFinite(l.curve) ? l.curve : 0, ...placing(l) };
         doc.layers.push(pic);
         if (pic.curve && inFile(pic.src)) bendPicture(pic);
       }

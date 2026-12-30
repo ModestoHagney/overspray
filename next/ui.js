@@ -433,9 +433,7 @@ export function initUI(app, actions, version) {
     if (document.activeElement !== nm) nm.value = app.doc.name || '';
     if (app.stickerPage) {
       nm.setAttribute('aria-label', 'Sticker name');
-      const by = $('doc-by');
-      by.hidden = $('btn-back').hidden = false;
-      if (document.activeElement !== by) by.value = app.doc.by || '';
+      $('btn-back').hidden = false;
     }
     const bare = !app.doc.template;
     $('modes').innerHTML = [['map', 'Map', bare ? NEEDS : 'Which panel is which, their twins and where they meet'], ['paint', 'Paint', 'Shapes, text and logos'], ['parts', 'Parts', bare ? NEEDS : app.doc.target === 'car' ? 'Mirrors, door handles, name plate, pit box and pitboard' : 'The small parts with a colour of their own'], ['finish', 'Spec', 'Finishes: gloss, satin, matte, metallic, chrome and more']].filter(([id]) => (id !== 'finish' || app.doc.target === 'car') && (!app.stickerPage || id === 'paint' || id === 'finish')).map(([id, name, tip]) =>
@@ -761,6 +759,12 @@ export function initUI(app, actions, version) {
   // nothing is selected: a tool that paints shows the colour it will use
   const PAINTERS = ['shape', 'pen', 'band', 'stamp', 'text', 'piece'];
   const bandCard = () => { const b = actions.bandNow(); return b ? fold('f-bandc', 'Band', bandHtml('f-ban', b.width, b)) : ''; };
+  // a sticker: its colours and finishes are changed in the maker
+  function stickerActs(l) {
+    const it = app.stickersOn && !app.stickerPage && l.sticker, has = it && actions.stickerIn(it.id);
+    return !it ? '' : `<div class="acts"><button class="btn" data-act="editSticker" title="${has ? 'Opens it in the sticker maker, in a new tab' : 'It is no longer in the library'}"${has ? '' : ' disabled'}>Edit sticker</button>` +
+      (has && has.updatedAt > it.at ? '<button class="btn" data-act="updateSticker" title="It has changed in the library since it was put on">Update</button>' : '') + '</div>';
+  }
   const toolCard = () => { const html = toolOpts(); return html && fold('f-tool', app.tool === 'shape' ? 'Shape to draw' : app.tool === 'band' ? 'Band to draw' : TIPS[app.tool][0], html); };
   function propsHtml() {
     const g = actions.selectedLayers().length === 1 && actions.wholeGroup();
@@ -797,13 +801,13 @@ export function initUI(app, actions, version) {
         (!several && !n && !app.trimming ? '' : lrow(`<span class="says">${app.trimming ? 'Click panels on the sheet' : n ? `On ${n} panel${n > 1 ? 's' : ''}` : 'On all panels'}</span>`, `<button class="btn" data-act="trim" aria-pressed="${!!app.trimming}" title="${app.trimming ? 'Click again when done' : 'Choose which panels this gradient paints'}">${app.trimming ? 'Done' : n ? 'Change…' : 'Choose panels…'}</button>` + (n && !app.trimming ? trimClear(l) : ''))) +
         fold('f-look', 'Look', lookTail(l), pct(l));
     }
-    if (app.mode === 'paint' && app.doc.target === 'car' && (l.groupId === PARTS || boardOf(app.doc, l))) return colourCard(l) + // its other settings are there
+    if (app.mode === 'paint' && app.doc.target === 'car' && (l.groupId === PARTS || boardOf(app.doc, l))) return (l.specSrc ? '' : colourCard(l)) + // its other settings are there
       `<div class="note">${l.groupId === PARTS ? 'This is the colour of a part.' : `This is on ${esc(theBoard(boardOf(app.doc, l)))}.`}</div><div class="acts"><button class="btn" data-act="openPart" title="The rest of its settings are there">Open in the Parts tab</button></div>`;
     const isText = l.type === 'text', isPic = isText || l.type === 'image';
     const fx = l.fx || {};
     const lined = isText && String(l.text || '').includes('\n'); // settings that only mean something with several lines
     // for text, what it says and in what comes first
-    const head = (isText ? fold('f-textc', 'Text', textHtml(l), esc(l.font || '')) : '') + bandCard() + colourCard(l);
+    const head = (isText ? fold('f-textc', 'Text', textHtml(l), esc(l.font || '')) : '') + bandCard() + (l.specSrc ? stickerActs(l) : colourCard(l));
     const inPieces = Array.isArray(l.pts) && l.pts.some((q) => q.m);
     const place = l.locked ? '' : posBoxes() +
       (isPic ? slider('f-rotation', -180, 180, Math.round(l.rotation || 0), 'Rotate') :
@@ -825,7 +829,7 @@ export function initUI(app, actions, version) {
     const off = (can) => (can ? '' : ' disabled');
     const shapeHow = l.type === 'image' ? 'For a flat-colour picture such as a logo: one shape for each colour in it, with the background left out. Each shape then takes a colour like any other.'
       : isText ? 'The lettering becomes a shape, so it can fade and be reshaped. It can no longer be retyped.' : 'For a picture or text';
-    const turnInto = l.locked ? '' : `<div class="acts"><button class="btn" data-act="split" title="Undo a merge"${off(inPieces)}>Split</button>` +
+    const turnInto = l.locked || l.specSrc ? '' : `<div class="acts"><button class="btn" data-act="split" title="Undo a merge"${off(inPieces)}>Split</button>` +
       `<button class="btn" data-act="fillIn" title="Make it solid: its holes are filled"${off(inPieces && hasInner(l.pts))}>Fill in</button>` +
       `<button class="btn" data-act="makeShapes" title="${shapeHow}"${off(isPic && !l.keepColour)}>Make shapes</button>` +
       `<button class="btn" data-act="ownColours" title="Go back to its original colours"${off(l.type === 'image' && l.color && !l.keepColour)}>Original colours</button>` +
@@ -891,13 +895,13 @@ export function initUI(app, actions, version) {
       const layer = f.kind === 'colour' ? null : app.doc.layers.find((l) => l.id === f.id);
       const sw = f.kind === 'colour' ? `background:${esc(f.colour)}` : f.kind === 'area' ? 'background:var(--accent-soft);border-style:dashed' : swatch(layer);
       // one that only adds carbon or sparkle to the paint under it says just that
-      const only = f.under === true && readFinish(f.material, f.params), full = finishLabel(f.material, f.params, f.under === true);
+      const only = f.under === true && readFinish(f.material, f.params), full = f.sticker ? 'Sticker' : finishLabel(f.material, f.params, f.under === true);
       const what = only && only.carbon ? carbonName(only.carbon) + ' carbon' : only && only.sparkle ? 'Sparkle' : full; // (Holographic's full name is that already)
       // already the default: nothing to put back (a layer set to plain gloss still has its own, in the way of its colour's)
       const plain = f.material === 'gloss' && !f.params;
       const follows = f.kind === 'layer' && !layer.car; // it goes back to its colour's finish, not to plain gloss
       const back = follows ? `Remove this finish. It ${layer.blend ? 'keeps the finish under it' : 'follows its colour'} again` : 'Back to Gloss, the default';
-      const reset = (plain && !follows) || only ? '' : `<button class="eye" data-findef="${f.kind}:${esc(key)}" title="${back}" aria-label="${back}">${svg('reset')}</button>`;
+      const reset = (plain && !follows) || only || f.sticker ? '' : `<button class="eye" data-findef="${f.kind}:${esc(key)}" title="${back}" aria-label="${back}">${svg('reset')}</button>`;
       // only what is in the shine alone: deleting a painted layer from here would take its paint too
       const del = f.kind === 'area' ? `<button class="rowx" data-del="${esc(key)}" title="Delete" aria-label="Delete ${esc(f.name)}">${svg('close')}</button>` : '';
       return `<div class="row${on ? ' sel' : ''}" data-fin="${f.kind}:${esc(key)}"${what === full ? '' : ` title="${full}"`}><span class="sw" style="${sw}"></span><span class="name">${f.kind === 'colour' ? esc(f.colour.toUpperCase()) : esc(f.name)}</span><span class="count">${what}</span>${del}${reset}</div>`;
@@ -970,6 +974,7 @@ export function initUI(app, actions, version) {
     const t = app.ftarget, d = app.doc;
     if (!t) return '<div class="note">Click a colour or a layer on the sheet</div>';
     const layer = t.kind === 'colour' ? null : d.layers.find((l) => l.id === t.id);
+    if ([t, ...app.fmore].every((x) => x.kind === 'layer' && (d.layers.find((l) => l.id === x.id) || {}).specSrc)) return '<div class="note">Sticker, keeps its own finish</div>' + (app.fmore.length ? '' : stickerActs(layer));
     const now = actions.finishNow() || { material: 'gloss', params: null };
     const f = readFinish(now.material, now.params), preset = presetOf(f);
     const many = app.fmore.length + 1;
@@ -986,7 +991,7 @@ export function initUI(app, actions, version) {
     const canScope = many === 1 && ((t.kind === 'colour' && t.layerId) || (t.kind === 'layer' && layer && !layer.car && !blended && layerColour(layer)));
     const scope = !canScope ? '' : `<div class="seg"><button data-scope="colour" aria-pressed="${t.kind === 'colour'}" title="Everything painted this colour gets the finish">All this colour</button><button data-scope="layer" aria-pressed="${t.kind === 'layer'}" title="Only this layer, whatever its colour">Just this layer</button></div>`;
     // the finish of anything else in the livery, taken over whole: no numbers to match by eye
-    const others = finishList(d).filter((o) => !(o.kind === t.kind && (o.kind === 'colour' ? o.colour === t.colour : o.id === t.id)));
+    const others = finishList(d).filter((o) => !o.sticker && !(o.kind === t.kind && (o.kind === 'colour' ? o.colour === t.colour : o.id === t.id)));
     const same = !others.length ? '' : field('Same as', `<select id="fn-same" title="Take the finish another colour or layer has, exactly">${opt('', 'Choose…', true)}${others.map((o) =>
       opt(`${o.kind}:${o.kind === 'colour' ? o.colour : o.id}`, `${o.kind === 'colour' ? o.colour.toUpperCase() : o.name} · ${finishLabel(o.material, o.params)}`, false)).join('')}</select>`);
     const pattern = lone && layer.pattern ? layer : null, onPanels = held.length > 0 && held.every((l) => l.pattern); // a pattern's place is the panels it is on
@@ -1855,7 +1860,7 @@ export function initUI(app, actions, version) {
   const pickProject = (list) => pickList({ title: 'Open from this browser', empty: 'No liveries kept in this browser yet.',
     items: list.map((p) => ({ id: p.id, thumb: p.thumb, name: p.name || 'untitled', note: p.updatedAt ? ago(p.updatedAt) : '' })) });
   const pickSticker = (list) => pickList({ title: 'Open a sticker', empty: 'No stickers saved yet.',
-    items: list.map((p) => ({ id: p.id, thumb: p.thumb, name: p.name, note: [p.by && 'by ' + p.by, p.updatedAt && ago(p.updatedAt)].filter(Boolean).join(' · ') })) });
+    items: list.map((p) => ({ id: p.id, thumb: p.thumb, name: p.name, note: p.updatedAt ? ago(p.updatedAt) : '' })) });
   // the sticker on the page has changes: → 'save', 'drop', or null to stay with it
   async function saveFirst(name) {
     const p = ask({ title: 'Save your changes first?', body: `${esc(name)} has changes that are not saved.`, ok: 'Save' });
@@ -2110,7 +2115,7 @@ export function initUI(app, actions, version) {
         : tab === 'stickers' ? (dropping ? '<button type="button" class="btn bad" data-dropsticker="yes">Delete</button><button type="button" class="btn" data-dropsticker="">Cancel</button>'
           : '<button type="button" class="btn main" data-sticker="" title="Opens the sticker maker in a new tab. What you save there shows here">Make a sticker</button>') : '';
       const grid = tab === 'logos' ? lib.logos.map((it) => tile('logos', it, `<img alt="" src="${esc(it.thumb || it.src || '')}">`, true)).join('')
-        : tab === 'stickers' ? lib.stickers.map((it) => `<span class="tilewrap"><button type="button" class="tile" data-sticker="${esc(it.id)}" title="${esc(it.name)}${it.by ? ' by ' + esc(it.by) : ''}. Click to open it in the sticker maker"><img alt="" src="${esc(it.thumb)}"><span>${esc(it.name)}</span></button><button type="button" class="tilee" data-sticker="${esc(it.id)}" title="Edit in the sticker maker" aria-label="Edit ${esc(it.name)}">${svg('edit')}</button><button type="button" class="tilex" data-libx="stickers:${esc(it.id)}" title="Delete" aria-label="Delete ${esc(it.name)}">${svg('close')}</button></span>`).join('')
+        : tab === 'stickers' ? lib.stickers.map((it) => `<span class="tilewrap"><button type="button" class="tile" data-lib="stickers:${esc(it.id)}" title="${esc(it.name)}"><img alt="" src="${esc(it.thumb)}"><span>${esc(it.name)}</span></button><button type="button" class="tilee" data-sticker="${esc(it.id)}" title="Edit in the sticker maker" aria-label="Edit ${esc(it.name)}">${svg('edit')}</button><button type="button" class="tilex" data-libx="stickers:${esc(it.id)}" title="Delete" aria-label="Delete ${esc(it.name)}">${svg('close')}</button></span>`).join('')
         : sets.map((it) => tile('sets', it, `<img alt="" src="${esc(it.thumb)}">`, true)).join('') + lib.shapes.map((it) => tile('shapes', it, shapeSvg(it), true)).join('');
       const empty = tab === 'logos' ? 'Pictures you bring in are kept here.' : tab === 'stickers' ? 'Stickers you make are kept here. A sticker has its own colours and finishes.' : 'Shapes you save, search for or bring in from a file are kept here. Select several layers, right-click one and choose More › Save to library to keep them as one.';
       $('dlg-body').innerHTML = `<div class="tabs">${tabs.map(([k, name]) => `<button type="button" data-libtab="${k}" aria-pressed="${k === tab}">${name}</button>`).join('')}</div>` +

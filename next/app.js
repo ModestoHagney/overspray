@@ -10,7 +10,7 @@
 import {
   SIZE, NEAR, GOOGLE_FONTS, createDoc, renderPaint, renderSpec, seeThroughMask, seeThroughView, checkers, paintedBox, buildDragCache, renderPaintWithDrag,
   serializeDoc, deserializeDoc, regenerateText, bendPicture, textFont, TEXT_FONTS, layerCorners, layerMatrix, newId,
-  createTextLayer, createImageLayer, createFillLayer, loadImage, registerCustomFont, paintLayers,
+  createTextLayer, createImageLayer, createSticker, createFillLayer, loadImage, registerCustomFont, paintLayers,
   MATERIALS, resolveParams, fadeStyleOf, cleanCredits, cleanRepeat, readPalettes,
   isClear, isTape, holdLine,
 } from '../js/engine.js';
@@ -346,7 +346,7 @@ const imgIds = new WeakMap();
 let imgCount = 0;
 const imgId = (img) => { if (!imgIds.has(img)) imgIds.set(img, ++imgCount); return imgIds.get(img); };
 // all of a layer that its paint depends on (its picture by which picture it is, not by its bytes)
-const layerSig = (l) => JSON.stringify(l, (k, v) => (k === 'src' ? undefined : k === 'img' ? (v ? imgId(v) : 0) : v));
+const layerSig = (l) => JSON.stringify(l, (k, v) => (k === 'src' || k === 'specSrc' ? undefined : k === 'img' || k === 'specImg' ? (v ? imgId(v) : 0) : v));
 const baseSig = (doc) => `${doc.baseColor}|${doc.baseMaterial || ''}|${JSON.stringify(doc.baseMatParams || null)}`;
 let seen = null; // { sigs, base } of the last picture made in full
 let kept = null; // { cache, sigs, base }: the parts kept round what is moving
@@ -884,22 +884,62 @@ async function letStickerGo() {
   const what = await ui.saveFirst(app.doc.name);
   return what === 'drop' || (what === 'save' && await saveSticker());
 }
+// A sticker as it goes on a car: its paint and its finishes, each a picture of just the box it fills
+// → { src, specSrc, box, paint (the canvas) }, or null when nothing is painted
+function stickerPics(doc) {
+  const d = ends(withTints(withFinishes(starts(doc)))), cut = (sheet, b) => {
+    const c = document.createElement('canvas');
+    c.width = b.w; c.height = b.h;
+    c.getContext('2d', { willReadFrequently: true }).drawImage(sheet, -b.x, -b.y);
+    return c;
+  };
+  const sheet = paintLayers(d.layers, { linearEdges: true });
+  const px = sheet.getContext('2d').getImageData(0, 0, SIZE, SIZE).data, box = paintedBox(px, SIZE, SIZE);
+  if (!box) return null;
+  const paint = cut(sheet, box), spec = cut(renderSpec(d), box), g = spec.getContext('2d');
+  // a finish with no paint of its own over it (an area drawn past the edge) stops where the paint does, or it would show on the car
+  const s = g.getImageData(0, 0, box.w, box.h), p = paint.getContext('2d').getImageData(0, 0, box.w, box.h).data;
+  for (let i = 3; i < p.length; i += 4) if (s.data[i] > p[i]) s.data[i] = p[i];
+  g.putImageData(s, 0, 0);
+  return { src: paint.toDataURL('image/png'), specSrc: spec.toDataURL('image/png'), box, paint };
+}
+// a listed sticker's pictures, loaded → what createSticker takes: { img, src, specImg, specSrc, from }, or null.
+// They are kept with it as it is saved; one that came without them (an older one, or a file's) has them made here.
+async function stickerBody(item) {
+  const body = await libBody(item);
+  let pics = body && body.pics;
+  if (!pics && body && body.doc) {
+    const d = Object.assign(await deserializeDoc(body.doc), { clear: true });
+    for (const l of d.layers) if (l.type === 'text' && (GOOGLE_FONTS.includes(l.font) || (d.googleFonts || []).includes(l.font)) && await loadWebFont(l.font, l.fontWeight || null, !!l.italic)) regenerateText(l);
+    pics = stickerPics(d);
+  }
+  if (!pics) return null;
+  const { src, specSrc, box } = pics, [img, specImg] = await Promise.all([loadImage(src), loadImage(specSrc)]);
+  return { img, src, specImg, specSrc, from: { id: item.id, at: item.updatedAt || 0, box } };
+}
+// A sticker saved again in the maker: this livery asks once whether its own should follow.
+function offerStickers(was) {
+  const old = new Map(was.map(x => [x.id, x.updatedAt]));
+  for (const it of library.stickers) {
+    const n = app.doc.layers.filter(l => l.sticker && l.sticker.id === it.id && l.sticker.at < it.updatedAt).length;
+    if (n && old.has(it.id) && old.get(it.id) !== it.updatedAt) ui.offer(`${it.name} has changed. Update ${n > 1 ? `the ${n}` : 'the one'} in this livery?`, [['Update', () => actions.updateSticker(it.id)], ['Not now', () => {}]]);
+  }
+}
 // copy: kept as another one, and that is then the one open → whether it was saved
 async function saveSticker(copy = false) {
   if (libStuck) { ui.say('The library cannot be saved to this visit. Reload to try again', true); return false; }
-  const d = app.doc, sheet = paintLayers(shown().layers, { linearEdges: true });
-  const box = paintedBox(sheet.getContext('2d').getImageData(0, 0, SIZE, SIZE).data, SIZE, SIZE);
-  if (!box) { ui.tip('Nothing is painted yet'); return false; }
+  const d = app.doc, pics = stickerPics(d);
+  if (!pics) { ui.tip('Nothing is painted yet'); return false; }
   if (copy || d.name === NO_NAME) {
     const name = await ui.askText({ title: copy ? 'Save a copy' : 'Save the sticker', label: 'Name', value: copy ? d.name + ' 2' : 'Sticker ' + (library.stickers.length + 1), ok: 'Save' });
     if (!name) return false;
     d.name = name.slice(0, 60);
   }
-  const id = (!copy && app.sticker.id) || 'k' + newId(), data = serializeDoc(d), k = Math.min(1, 160 / Math.max(box.w, box.h)), t = document.createElement('canvas');
+  const id = (!copy && app.sticker.id) || 'k' + newId(), data = serializeDoc(d), { box, paint: cut, ...kept } = pics, k = Math.min(1, 160 / Math.max(box.w, box.h)), t = document.createElement('canvas');
   t.width = Math.max(1, Math.round(box.w * k)); t.height = Math.max(1, Math.round(box.h * k));
-  const g = t.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(sheet, box.x, box.y, box.w, box.h, 0, 0, t.width, t.height);
-  try { await persist.saveLibraryItem(id, { doc: data }); } catch { libFull(); return false; }
-  library.stickers = [{ id, name: d.name, by: d.by, w: box.w, h: box.h, thumb: t.toDataURL('image/webp', 0.85), updatedAt: Date.now() }, ...library.stickers.filter(x => x.id !== id)];
+  const g = t.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(cut, 0, 0, t.width, t.height);
+  try { await persist.saveLibraryItem(id, { doc: data, pics: { ...kept, box } }); } catch { libFull(); return false; }
+  library.stickers = [{ id, name: d.name, w: box.w, h: box.h, thumb: t.toDataURL('image/webp', 0.85), updatedAt: Date.now() }, ...library.stickers.filter(x => x.id !== id)];
   if (!await saveLibrary()) return false;
   app.sticker = { id, saved: stickerSum(data) };
   stickerAddress();
@@ -1385,6 +1425,7 @@ function putPattern(l, ids) {
 }
 // Layers just put on the sheet. On the Spec tab they are areas, and what the
 // Finish panel sets next: a logo's parts, or a saved group's, all together.
+const stickerPicked = () => { const l = actions.selected(); return l && l.sticker ? l : null; };
 function landed(made) {
   if (app.mode === 'parts' && !app.board) actions.setMode('paint'); // no board to put it on: it goes on the car
   if (app.mode !== 'finish') return;
@@ -1457,7 +1498,7 @@ let libStuck = false; // the old library could not be moved: nothing is saved th
 const libFull = () => ui.say("Could not save to the library: the browser's storage may be full", true);
 // → whether it was saved
 const saveLibrary = () => (libStuck ? Promise.resolve(false) : persist.saveLibraryIndex(library).then(() => { if (libTalk) libTalk.postMessage('saved'); return true; }).catch(() => { libFull(); return false; }));
-if (libTalk) libTalk.onmessage = async () => { try { library = readLibrary(await persist.loadLibraryIndex()); if (ui) { ui.refresh(); ui.libraryChanged(library); } } catch { /* keeps the copy it has */ } };
+if (libTalk) libTalk.onmessage = async () => { try { const was = library.stickers; library = readLibrary(await persist.loadLibraryIndex()); if (ui) { ui.refresh(); ui.libraryChanged(library); offerStickers(was); } } catch { /* keeps the copy it has */ } };
 // a picture or set into the library: its data first, then the list that names it
 async function keepInLibrary(kind, entry, body) {
   if (libStuck) return;
@@ -1686,7 +1727,40 @@ const actions = {
     catch { ui.say('Could not open that sticker', true); }
   },
   copySticker: () => saveSticker(true),
-  madeBy(v) { app.doc.by = v.trim().slice(0, 60); change({ now: true }); },
+  stickerIn: (id) => library.stickers.find(x => x.id === id) || null,
+  // one from the library onto the car, or the board picked on Parts
+  async addSticker(item) {
+    const got = await stickerBody(item).catch(() => null);
+    if (!got) { ui.say('That sticker is missing from the library', true); return; }
+    if (app.mode === 'finish') actions.setMode('paint'); // it is paint as well as shine
+    const l = createSticker(got.img, got.src, got.specImg, got.specSrc, item.name, got.from);
+    if (app.board) l.scale = Math.min(l.scale, app.board.p.w / l.img.width, app.board.p.h / l.img.height);
+    const mid = screenToDoc(cv.clientWidth / 2, cv.clientHeight / 2);
+    l.x = Math.round(Math.max(0, Math.min(SIZE, mid.x)));
+    l.y = Math.round(Math.max(0, Math.min(SIZE, mid.y)));
+    app.doc.layers.push(l);
+    landed([l]);
+    actions.setTool('select');
+    app.sel = l.id; app.sels = [];
+    change({ now: true });
+  },
+  editSticker() { const l = stickerPicked(); if (l) actions.openMaker(l.sticker.id); },
+  // the library's version onto every one of it in the livery. Each keeps its size, turn and place: what
+  // was drawn at a spot on the sticker's page stays at its spot on the car, however much was added round it
+  async updateSticker(id = (stickerPicked() || { sticker: {} }).sticker.id) {
+    const d = app.doc, item = actions.stickerIn(id), got = item && await stickerBody(item).catch(() => null);
+    if (!got) { ui.say('That sticker is missing from the library', true); return; }
+    if (app.doc !== d) return;
+    for (const l of d.layers) {
+      if (!l.sticker || l.sticker.id !== id) continue;
+      const a = l.sticker.box, b = got.from.box, m = layerMatrix({ ...l, img: null });
+      const x = b.x + b.w / 2 - a.x - a.w / 2, y = b.y + b.h / 2 - a.y - a.h / 2;
+      l.x += m.a * x + m.c * y; l.y += m.b * x + m.d * y;
+      Object.assign(l, { img: got.img, src: got.src, specImg: got.specImg, specSrc: got.specSrc, sticker: got.from, flat: null, specFlat: null });
+      bendPicture(l);
+    }
+    change({ now: true });
+  },
 
   async newLivery() {
     const had = app.projectId && app.doc.name;
@@ -1987,7 +2061,7 @@ const actions = {
     for (const t of [app.ftarget, ...app.fmore]) {
       const own = params && structuredClone(params), l = t.kind !== 'colour' && app.doc.layers.find(x => x.id === t.id);
       if (t.kind === 'colour') { setRule(app.doc, t.colour, material, own); did = true; }
-      else if (l) { l.material = material; l.matParams = own; l.finishOwn = true; if (!keep && l.under) l.under = 'own'; did = true; }
+      else if (l && !l.specSrc) { l.material = material; l.matParams = own; l.finishOwn = true; if (!keep && l.under) l.under = 'own'; did = true; }
     }
     return did;
   },
@@ -2004,7 +2078,7 @@ const actions = {
   // an area that leaves the finish under it as it is, and only adds its carbon or sparkle
   finishUnder() {
     const l = actions.finishLayer(), f = l && readFinish(l.material, l.matParams);
-    if (!l) return;
+    if (!l || l.specSrc) return;
     if (!isArea(l)) Object.assign(l, { finishOwn: false, material: 'gloss', matParams: null }); // a part whose paint has its own: it follows its colour again
     else if (app.mode === 'parts' && !f.carbon && !f.sparkle && !f.holo) textPart(app.doc, swatchAt(app.sel), null); // nothing left to add
     else l.under = true;
@@ -2089,7 +2163,7 @@ const actions = {
   finishDefault(kind, key) {
     const d = app.doc, l = d.layers.find(x => x.id === key);
     if (kind === 'colour') clearRule(d, key);
-    else if (l) {
+    else if (l && !l.specSrc) {
       Object.assign(l, { material: 'gloss', matParams: null });
       if (!isArea(l)) l.finishOwn = false;
       // its row may have just gone: what is picked goes with it, to the colour it now follows
@@ -3228,6 +3302,7 @@ const actions = {
     if (!painting()) return;
     const ids = new Set(selectedLayers().map(l => l.id));
     const targets = app.doc.layers.filter(l => ids.has(l.id) && l.visible && !isArea(l)); // back to front
+    if (targets.some(l => l.specSrc)) { ui.tip('A sticker would lose its finish if it was merged. Group them instead'); return; }
     if (targets.length < 2) { ui.tip('Select two or more layers to merge. Ctrl+click them, or drag a box round them.'); return; }
     const top = targets[targets.length - 1], finished = targets.filter(l => !keepsFinish(l)), spec = finishSpec(app.doc, finished[finished.length - 1] || top); // (a blended one has the finish under it)
     const credits = cleanCredits(targets.flatMap(l => l.credits || [])); // whatever they become, the icons in them stay credited
@@ -3868,6 +3943,7 @@ const actions = {
       return actions.addImage(body.src, pick.item.name, undefined, false);
     }
     if (pick.kind === 'flag') return actions.addImage(pick.item.src, pick.item.name, undefined, false, true); // not kept in Your pictures: it is always in the Flags tab
+    if (pick.kind === 'stickers') return actions.addSticker(pick.item);
     if (pick.kind === 'shapes') return actions.addShape(pick.item);
     if (pick.kind === 'sets') return actions.addSet(pick.item);
     if (pick.kind === 'kit') return actions.addKit(pick);
@@ -4060,7 +4136,7 @@ const actions = {
   // picture, and keeps the whole one so any part can come back.
   async partsOff() {
     const l = actions.selected();
-    if (!l || l.type !== 'image' || !canChange()) return;
+    if (!l || l.type !== 'image' || l.specSrc || !canChange()) return;
     const whole = l.whole || l.src;
     let px, parts, c, g;
     try {
@@ -4451,11 +4527,6 @@ $('doc-name').addEventListener('change', (e) => actions.rename(e.target.value));
 $('doc-name').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') e.target.blur();
   if (e.key === 'Escape') { e.target.value = app.doc.name || ''; e.target.blur(); }
-});
-$('doc-by').addEventListener('change', (e) => actions.madeBy(e.target.value));
-$('doc-by').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') e.target.blur();
-  if (e.key === 'Escape') { e.target.value = app.doc.by || ''; e.target.blur(); }
 });
 $('btn-live').addEventListener('click', actions.toggleLive);
 $('btn-zoom-in').addEventListener('click', () => actions.zoomBy(1.25));
