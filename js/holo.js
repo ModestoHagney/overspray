@@ -31,6 +31,9 @@ export function holoTile({ style, level } = {}) {
   return made.get(key);
 }
 
+// the metal under the chips, as a finish's numbers
+export const holoMetal = (params) => ({ met: 255, rough: params && params.style === 3 ? RAINBOW_ROUGH : SILVER_ROUGH, clear: 0 });
+
 function rainbow() {
   const n = PERIOD, rgba = new Uint8ClampedArray(n * n * 4);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {

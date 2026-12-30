@@ -288,3 +288,9 @@ test('the clearcoats of a sticker are those with a solid spot, not the ones alon
   for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) d[(y * w + x) * 4 + 2] = x < 4 ? 191 : x === 4 ? 54 : 0;
   assert.deepEqual(solidClears(d, w, w).sort((a, b) => a - b), [0, 191]);
 });
+
+test("a sticker's border is saved with it, and a car has none", async () => {
+  const border = { on: true, width: 20, color: '#ffcc00', sharp: true, fill: false, gap: 40, second: { on: true, width: 6, color: '#101010' } };
+  assert.deepEqual((await saveAndLoad({ ...createDoc(), clear: true, border })).border, border);
+  assert.equal((await saveAndLoad({ ...createDoc(), border })).border, null);
+});

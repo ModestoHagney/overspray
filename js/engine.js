@@ -6,6 +6,7 @@ import { cleanBlend, keepsFinish } from './blend.js';
 import { weaveIn, weaveOver, carbonSpec, carbonTone } from './carbon.js';
 import { holoTile } from './holo.js';
 import { lineReach, SHARPEST, OUTLINE_MAX } from './outline.js';
+import { cleanBorder } from './border.js';
 import { cleanPattern, cleanAlong, fadesAlong, loadPattern, drawPattern, patternKind } from './patterns.js';
 
 export const SIZE = 2048; // iRacing paints are 2048 px square
@@ -401,12 +402,6 @@ export function splitText(layer, part) {
   if (!splits.has(layer.img)) splits.set(layer.img, {});
   const parts = splits.get(layer.img);
   return (parts[part] ||= textPicture(part === 'letters' ? layer : { ...layer, textColor: layer.outlineColor || '#000000' }, part, layer.img.res));
-}
-// is p on the line round the letters, not on a letter?
-export function onTextLine(l, p) {
-  if (l.type !== 'text' || l.specOnly || !(l.outlineWidth > 0) || !l.img) return false;
-  const q = toLocal(l, p.x, p.y), x = Math.floor(q.x + l.img.width / 2), y = Math.floor(q.y + l.img.height / 2);
-  return splitText(l, 'ring').getContext('2d').getImageData(x, y, 1, 1).data[3] > 127;
 }
 // part: only that much of it (see splitText); res: the pixels it is drawn at, when another picture of it is to match
 function textPicture(layer, part = null, res = null) {
@@ -1989,6 +1984,7 @@ export function serializeDoc(doc) {
     format: 'overspray/1',
     name: doc.name, target: doc.target, customNumber: !!doc.customNumber, car: doc.car || null,
     clear: doc.clear ? true : undefined, // a sticker's, see createDoc
+    border: (doc.clear && cleanBorder(doc.border)) || undefined, // the line round a sticker, see border.js
     baseColor: doc.baseColor, baseMaterial: doc.baseMaterial, baseMatParams: doc.baseMatParams || null,
     template: doc.template ? doc.template.src : null,
     kit: doc.kit || null,
@@ -2211,6 +2207,7 @@ export async function deserializeDoc(data) {
     customNumber: !!data.customNumber,
     car: typeof data.car === 'string' && data.car ? data.car : null,
     clear: !!data.clear,
+    border: data.clear ? cleanBorder(data.border) : null,
     baseColor: hexc(data.baseColor, doc.baseColor),
     baseMaterial: data.baseMaterial || doc.baseMaterial,
     baseMatParams: data.baseMatParams || null,

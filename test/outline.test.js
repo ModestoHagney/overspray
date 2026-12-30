@@ -5,6 +5,7 @@ globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext:
 const { createDoc, createFillLayer, serializeDoc, deserializeDoc } = await import('../js/engine.js');
 const { withOutlines, onOutline, hasOutline, outlineColour } = await import('../js/outline.js');
 const { finishList, setRule, withFinishes } = await import('../js/finish.js');
+const { keepsFinish } = await import('../js/blend.js');
 const { startClips } = await import('../js/clip.js');
 
 const box = (over = {}) => ({ ...createFillLayer('#101010'), rx: 100, ry: 100, rw: 200, rh: 100, outlineWidth: 10, outlineColor: '#FFE29B', ...over });
@@ -15,7 +16,7 @@ test('the line is a layer of its own right under the shape, in its own colour', 
   assert.equal(d.layers.length, 2);
   const [o, s] = d.layers;
   assert.equal(s, l);
-  assert.deepEqual([o.color, o.fillType, o.material, o.finishOwn, o.mirrored], ['#ffe29b', 'solid', 'gloss', false, true]);
+  assert.deepEqual([o.color, o.fillType, o.material, o.finishOwn, o.mirrored], ['#ffe29b', 'solid', 'chrome', true, true]);
   assert.deepEqual(o.repeat.colors, ['#ffe29b', '#ffe29b']);
   assert.equal(o.line.w, 10);
   assert.equal(o.line.cut, undefined);
@@ -28,13 +29,33 @@ test('no line of a shape on an area, a pattern, a car gradient, a part or text',
   assert.equal(withOutlines(d), d);
 });
 
-test('its colour is listed with a finish of its own, and takes that finish', () => {
-  const d = docOf(box({ finishOwn: true, material: 'matte' }));
-  assert.ok(finishList(d).some(f => f.kind === 'colour' && f.colour === '#ffe29b'));
+const linesOf = (d) => withFinishes(withOutlines(d)).layers.filter(l => l.id.endsWith('~o'));
+
+test('it has the finish of its shape, whatever its own colour is given, and its colour is not listed', () => {
+  const d = docOf(box({ finishOwn: true, material: 'matte' }), box());
+  assert.ok(!finishList(d).some(f => f.colour === '#ffe29b'));
   setRule(d, '#ffe29b', 'chrome');
-  const [o, s] = withFinishes(withOutlines(d)).layers;
-  assert.equal(o.material, 'chrome');
-  assert.equal(s.material, 'matte');
+  setRule(d, '#101010', 'metallic', { met: 255, rough: 51, clear: 0 });
+  assert.deepEqual(linesOf(d).map(o => [o.material, o.matParams]), [['matte', null], ['metallic', { met: 255, rough: 51, clear: 0 }]]);
+  d.layers.push(createFillLayer('#ffe29b')); // something else that colour: that is listed
+  assert.ok(finishList(d).some(f => f.colour === '#ffe29b' && f.used === 1));
+});
+
+test('round Holographic it keeps its colour, on the metal under the chips', () => {
+  const [o] = linesOf(docOf(box({ finishOwn: true, material: 'holo', matParams: { style: 1, level: 7 } })));
+  assert.deepEqual([o.color, o.material, o.matParams], ['#ffe29b', 'chrome', { met: 255, rough: 26, clear: 0 }]);
+});
+
+test("each of a Repeat's copies has a line with that copy's finish", () => {
+  const d = docOf(box({ repeat: { way: 'across', colors: ['#ff0000'] } }));
+  setRule(d, '#ff0000', 'holo', { style: 1, level: 7 });
+  assert.deepEqual(linesOf(d)[0].copyFinishes.map(f => f.material), ['gloss', 'chrome']);
+});
+
+test('round a blended shape with no finish of its own it keeps what is under it too', () => {
+  const d = docOf(box({ blend: 'multiply' }));
+  setRule(d, '#101010', 'chrome');
+  assert.ok(keepsFinish(linesOf(d)[0]));
 });
 
 test('what is clipped to the shape is clipped to the shape, not to its line', () => {
@@ -60,17 +81,17 @@ test('it is kept when the livery is saved, and a silly width is brought in', asy
   assert.equal(outlineColour(back.layers[0]), '#ffe29b');
 });
 
-test("a text's outline is listed by its colour and takes that colour's finish, not the lettering's", () => {
+test("a text's outline has the lettering's finish, and its colour is not listed", () => {
   // a canvas good enough to make the two pictures on
   const ctx = new Proxy({}, { get: (_, k) => (k === 'measureText' ? () => ({ width: 50 }) : () => {}), set: () => true });
   const was = document.createElement; document.createElement = () => ({ width: 0, height: 0, getContext: () => ctx });
   try {
     const l = { id: 't', type: 'text', text: '1', visible: true, fontSize: 100, textColor: '#FFE29B', outlineColor: '#000000', outlineWidth: 10, img: { res: 1 }, fx: { shadow: 5 }, finishOwn: true, material: 'chrome', scale: 1 };
     const d = docOf(l);
-    assert.ok(finishList(d).some(f => f.colour === '#000000'));
+    assert.ok(!finishList(d).some(f => f.colour === '#000000'));
     setRule(d, '#000000', 'matte');
     const [o, t] = withFinishes(withOutlines(d)).layers;
-    assert.deepEqual([o.id, o.material, o.textColor, o.part, !!o.fx], ['t~o', 'matte', '#000000', 'line', true]);
+    assert.deepEqual([o.id, o.material, o.textColor, o.part, !!o.fx], ['t~o', 'chrome', '#000000', 'line', true]);
     assert.deepEqual([t.id, t.material, t.part, t.fx], ['t', 'chrome', 'letters', null]);
     assert.equal(withOutlines(docOf({ ...l, opacity: 0.5 })).layers[0].part, 'ring');
     assert.equal(outlineColour({ ...l, specOnly: true }), null);

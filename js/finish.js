@@ -14,7 +14,7 @@
 import { CARBON_SIZE, MATERIALS, resolveParams } from './engine.js';
 import { keepsFinish } from './blend.js';
 import { HOLO_LEVEL } from './holo.js';
-import { outlineColour } from './outline.js';
+import { borderColours } from './border.js';
 
 // The finishes offered, in the order shown. Each is a starting point: three
 // numbers (metallic, roughness, clearcoat — the spec map's three channels)
@@ -116,7 +116,7 @@ export function finishSpec(doc, layer) {
 }
 // a Repeat's copies in its extra colours take those colours' finishes:
 // → [the layer's own, then one per extra colour], or null when all match
-function copyFinishes(doc, l, own) {
+export function copyFinishes(doc, l, own) {
   const cs = (l.repeat && l.repeat.colors) || [];
   if (!cs.length) return null;
   const fs = [own, ...cs.map((c) => { const r = ruleFor(doc, c); return specOf(r); })];
@@ -135,7 +135,7 @@ export function withFinishes(doc) {
   if (!(doc.finishRules || []).length) return doc;
   let changed = false;
   const layers = doc.layers.map((l) => {
-    if (isArea(l) || hasOwnFinish(l) || keepsFinish(l)) return l; // it already carries its own, copies and all
+    if (isArea(l) || l.finishSet || hasOwnFinish(l) || keepsFinish(l)) return l; // it already carries its own, copies and all
     const f = finishSpec(doc, l), copies = copyFinishes(doc, l, f);
     if (f.material === (l.material || 'gloss') && !f.params && !copies) return l;
     changed = true;
@@ -174,7 +174,7 @@ export function finishList(doc) {
   const count = (c) => { if (c) used.set(c, (used.get(c) || 0) + 1); };
   if (!doc.clear) count(hex(doc.baseColor)); // (a sticker has no base coat)
   for (const l of doc.layers) if (l.visible !== false && !isArea(l) && !hasOwnFinish(l) && !keepsFinish(l)) layerColours(l).forEach(count);
-  for (const l of doc.layers) if (l.visible !== false && !keepsFinish(l)) count(outlineColour(l)); // the line round a shape follows its own colour, whatever the shape does
+  borderColours(doc).forEach(count); // (an outline is not here: it has the finish of what it goes round)
   const out = [];
   for (const [colour, n] of used) {
     const r = ruleFor(doc, colour);

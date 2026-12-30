@@ -17,7 +17,7 @@
 // Text tool: click the sheet and a line of text is put there. A selected text
 // or picture has a handle on each corner to resize it and one above to turn it.
 
-import { SIZE, createFillLayer, isRegionLayer, toLocal, onTextLine, layerCorners, layerMatrix, regenerateText, bendPicture, bendFor, mostBend, arcNow } from '../js/engine.js';
+import { SIZE, createFillLayer, isRegionLayer, toLocal, layerCorners, layerMatrix, regenerateText, bendPicture, bendFor, mostBend, arcNow } from '../js/engine.js';
 import { bounds, flatten, contains, moved, mapped, segmentAt, midOf, bendTo, insertAt, removeAt, snapAngle, nextIndex, SHAPES, aspect, boxOutline, placed, joined, bandOutline } from '../js/shapes.js';
 import { regionOutline, regionById, snapToOutline, trimShape, growOutline, pointInPolygon, labelPoint, groupOf } from '../js/regions.js';
 import { drawLayer, clipPolys, fadeStyleOf, repeatOffsets, copyLook, repeatAim, repeatLine, repeatAngleTo, holdLine } from '../js/engine.js';
@@ -564,7 +564,7 @@ export function initTools(app, env) {
     if (app.mode === 'finish') {
       const k = hit ? copyAt(hit, p) : -1, c = k > 0 && copyLook(hit.repeat, k).c; // a copy in one of the Repeat's other colours
       const more = e.shiftKey || e.ctrlKey || e.metaKey;
-      env.finishPick(hit, p, c ? hit.repeat.colors[c - 1] : null, more, hit && again(hit), hit && (onOutline(hit, p) || onTextLine(hit, p))); // what the finish will apply to; Ctrl/Shift: as well
+      env.finishPick(hit, p, c ? hit.repeat.colors[c - 1] : null, more, hit && again(hit)); // what the finish will apply to; Ctrl/Shift: as well
       if (!hit || !hit.specOnly || more) return; // and only an area can be dragged here
     }
     const adding = e.shiftKey || e.ctrlKey || e.metaKey;
@@ -733,7 +733,7 @@ export function initTools(app, env) {
     drag = null;
     if (d.kind === 'marquee') {
       if (!d.went && app.mode === 'parts') { if (!d.part) env.toBoard(); return; } // off everything: the part stays picked, and what is on a board is let go of
-      if (!d.went) { if (app.sel !== null) env.select(null); return; }
+      if (!d.went) { const id = env.borderAt(d.a) ? 'border' : null; if (app.sel !== id) env.select(id); return; } // on a sticker's border: that
       const x0 = Math.min(d.a.x, d.b.x), x1 = Math.max(d.a.x, d.b.x), y0 = Math.min(d.a.y, d.b.y), y1 = Math.max(d.a.y, d.b.y);
       const inBox = app.doc.layers.filter((l) => {
         if (!l.visible || l.locked || l.specOnly || l.car || !env.listed(l) || l.groupId === PARTS) return false; // the car's parts are picked on the Parts tab
