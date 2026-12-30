@@ -153,6 +153,8 @@ test('a sticker from a file never takes the place of one that can be edited', ()
   assert.equal(stickerPlace(at(5, true), [at(9)]), 'same');
   assert.equal(stickerPlace(at(9, true), [at(5)]), 'copy');
   assert.equal(stickerPlace(at(9, true), [at(5, true)]), 'replace');
+  assert.equal(stickerPlace(at(5), [at(5, true)]), 'replace'); // the same one, now with its layers
+  assert.equal(stickerPlace(at(4), [at(5, true)]), 'same');
 });
 
 test('a locked sticker goes out in the library file and comes in elsewhere, still locked', () => {

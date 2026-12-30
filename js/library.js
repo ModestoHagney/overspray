@@ -135,9 +135,10 @@ export const stickerFile = ({ id, name, w, h, thumb, updatedAt }, body, locked) 
 // → the sticker as moveIn takes it, or null if that is not what the file holds. Credits are cleaned by the caller
 export const readStickerFile = (data) => (data && typeof data === 'object' && data.overspray === 'sticker' ? cleanSticker(data) : null);
 // Where one from a file goes in the list, by its id: 'new'; 'same', it is there already; 'replace', a newer
-// version of a locked one; 'copy', beside one with layers, which may have been changed here
+// version of a locked one, or that one with its layers; 'copy', beside one with layers, which may have been changed here
 export function stickerPlace(got, have) {
   const had = have.find((x) => x.id === got.id);
+  if (had && had.locked && !got.locked && got.updatedAt >= (had.updatedAt || 0)) return 'replace';
   return !had ? 'new' : (had.updatedAt || 0) >= got.updatedAt ? 'same' : had.locked ? 'replace' : 'copy';
 }
 export function readLibraryFile(data, shapeKinds = {}) {

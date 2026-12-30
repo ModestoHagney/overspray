@@ -435,6 +435,7 @@ input[type="color"]:disabled { opacity: .45; cursor: default; }
 .tilee { position: absolute; left: 5px; top: 5px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; border: 1px solid var(--outline); background: var(--panel); color: var(--text); }
 .tilee svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .tilee:hover { background: var(--hover); }
+.tilee.mark:hover { background: var(--panel); }
 .mx svg, .tilex svg { width: 9px; height: 9px; fill: none; stroke: currentColor; stroke-width: calc(2.6px * var(--box, 1)); stroke-linecap: round; }
 .mx:hover, .tilex:hover { background: var(--text); color: var(--panel); }
 
