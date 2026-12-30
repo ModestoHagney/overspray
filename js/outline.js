@@ -2,11 +2,15 @@
 // outlineCorner ('round' or 'sharp'), kept on the shape's own layer. When it is
 // painted the line is a layer of its own right under the shape, made here from
 // the shape as it is now, so it goes wherever that goes (its trim, its mirrored
-// side, its group) and its colour can have a finish of its own. Text with an outline
+// side, its group). It is its own colour with the finish of what it goes round: two finishes
+// side by side show a bright line between them in the sim. Text with an outline
 // is split the same way, into two pictures (see splitText in engine.js).
 // No canvas here, so it runs under node --test.
 
 import { splitText } from './engine.js';
+import { finishSpec, copyFinishes, hasOwnFinish } from './finish.js';
+import { keepsFinish } from './blend.js';
+import { holoMetal } from './holo.js';
 import { PARTS } from './pieces.js';
 import { outlines, contains, boxOutline } from './shapes.js';
 
@@ -24,10 +28,13 @@ export function withOutlines(doc) {
   return { ...doc, layers: doc.layers.flatMap((l) => {
     if (!has(l)) return [l];
     const shape = l.type === 'text' ? { ...l, img: splitText(l, 'letters'), part: 'letters', fx: null } : l; // its shadow is the line's
-    return l.clipAway ? [shape] : [lineOf(l, (doc.groups || []).some(g => g.id === l.groupId && (g.opacity ?? 1) < 1)), shape];
+    return l.clipAway ? [shape] : [lineOf(doc, l, (doc.groups || []).some(g => g.id === l.groupId && (g.opacity ?? 1) < 1)), shape];
   }) };
 }
-function lineOf(l, faded) {
+// a finish as the line takes it. Holographic would cover the line's colour with its chips: it takes the metal under them
+const onLine = (f) => (f.material === 'holo' ? { material: 'chrome', params: holoMetal(f.params) } : f);
+function lineOf(doc, l, faded) {
+  const own = finishSpec(doc, l), copies = hasOwnFinish(l) || keepsFinish(l) ? null : copyFinishes(doc, l, own), f = onLine(own);
   const color = outlineColour(l), r = l.repeat, seen = (l.opacity ?? 1) < 1 || !!l.blend || !!(r && r.fadeOut);
   // cut: the shape over it is see-through, so nothing of the line is left behind it
   // ponytail: see-through text's shadow is then the ring's, a little lighter behind the letters
@@ -35,7 +42,7 @@ function lineOf(l, faded) {
   return { ...l, id: l.id + '~o', color, colorRef: null, ...text, ...(text ? {} : { fillType: 'solid', outlineWidth: 0,
     line: { w: Math.min(OUTLINE_MAX, l.outlineWidth), sharp: l.outlineCorner === 'sharp', ...(seen ? { cut: true } : faded ? { cutSpec: true } : {}) }, // cutSpec: in a faded group, whose finishes are put down one at a time
     }),
-    material: 'gloss', matParams: null, finishOwn: false, // its colour says what finish it has
+    material: f.material, matParams: f.params, finishSet: true, ...(copies ? { copyFinishes: copies.map(onLine) } : {}), // finishSet: a rule for its colour does not change it
     ...(l.clipOn ? {} : { clipSet: undefined }), // what is clipped to the shape is clipped to the shape alone
     ...(r ? { repeat: { ...r, colors: (r.colors || []).map(() => color) } } : {}) }; // as many colours, so each copy comes out the same size and turn
 }

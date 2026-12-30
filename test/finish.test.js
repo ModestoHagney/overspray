@@ -232,3 +232,11 @@ test('a sticker is listed with its own finish, whatever colour rules there are',
   assert.deepEqual(finishList(d).filter(f => f.kind === 'layer').map(f => [f.id, f.sticker]), [['s', true]]);
   assert.equal(withFinishes(d).layers[0], l);
 });
+
+test("the colours of a sticker's border are in the list, and one it shares with the artwork is there once", () => {
+  const d = Object.assign(createDoc(), { clear: true, border: { on: true, color: '#ffcc00', second: { on: true, color: '#111214' } } });
+  d.layers.push(createFillLayer('#111214'));
+  assert.deepEqual(finishList(d).map(f => [f.colour, f.used]), [['#111214', 2], ['#ffcc00', 1]]);
+  d.border.on = false;
+  assert.deepEqual(finishList(d).map(f => f.colour), ['#111214']);
+});

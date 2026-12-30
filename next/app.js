@@ -33,7 +33,8 @@ import { findParts, withoutParts } from '../js/parts.js';
 import { traceImage, paintColours, specAreas, solidOutlines } from '../js/trace.js';
 import { keepsFinish } from '../js/blend.js';
 import { finishSpec, finishList, withFinishes, setRule, clearRule, ruleFor, layerColour, layerColours, isArea, asArea, hasOwnFinish, readFinish, writeFinish, presetOf, FINISHES, SPARKLE, CARBON, HOLO, liverySparkle, oneSparkle } from '../js/finish.js';
-import { withOutlines, canOutline, hasOutline, outlineColour, OUTLINE_MAX } from '../js/outline.js';
+import { cleanBorder, newBorder, borderColours, borderMasks, borderRoom, POINT } from '../js/border.js';
+import { withOutlines, canOutline, hasOutline, OUTLINE_MAX } from '../js/outline.js';
 import { initMapCommands } from './mapcommands.js';
 import { initMap, linkId, syncGuide, guideLayer, guideParts, pairList, setGuidePink, GUIDE } from './map.js';
 import { initCarGradient } from './cargrad.js';
@@ -362,8 +363,79 @@ function sumUp(doc) {
   const own = doc.layers.filter(l => !(l.carry && l.carry.strip)), map = own.length < doc.layers.length || doc.baseMaterial === 'carbon' || own.some(l => l.material === 'carbon') ? doc.regionMap : null; // a weave follows the panels too
   return { ids: own.map(l => l.id), sigs: own.map(layerSig), base: baseSig(doc) + (map ? JSON.stringify([map.regions, map.links]) : '') };
 }
+// ---- the border round a sticker (doc.border, js/border.js) ----
+// It is painted by itself and drawn under the sheet: it can reach past the page's edge, and what
+// is being dragged goes on being drawn the quick way over it.
+// The artwork as the border follows it: how solid it is and no more. No shadows, which fall over the
+// border; nothing see-through; and none of the areas, which are finish only.
+const bare = (doc) => ({ ...doc, groups: (doc.groups || []).map(g => ({ ...g, blend: undefined, opacity: 1 })),
+  layers: doc.layers.map(l => (isArea(l) ? { ...l, visible: false } : { ...l, opacity: 1, blend: null, fx: null })) });
+let borderKept = null; // { sig, made }: the last one worked out, which a change of colour leaves as it is
+// → { x, y, w, h (its box on the page, which can start before 0), k, masks: [inner, outer or null] }, or null: none
+// rough: a quarter of the size, for while something is moving
+function borderShapes(doc, rough = false) {
+  const b = doc.clear && doc.border;
+  if (!b || !b.on) return null;
+  const k = rough ? 0.25 : 1, d = bare(doc), sig = JSON.stringify([k, b.width, b.sharp, b.fill, b.gap, b.second.on && b.second.width, d.groups]) + d.layers.map(layerSig).join();
+  if (borderKept && borderKept.sig === sig) return borderKept.made;
+  const S = SIZE * k, small = document.createElement('canvas');
+  small.width = small.height = S;
+  const g = small.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(paintLayers(ends(starts(d)).layers), 0, 0, S, S);
+  const px = g.getImageData(0, 0, S, S).data, box = paintedBox(px, S, S);
+  let made = null;
+  if (box) {
+    const room = Math.ceil(borderRoom(b) * k) + 2, w = box.w + 2 * room, h = box.h + 2 * room, a = new Float32Array(w * h);
+    for (let y = 0; y < box.h; y++) for (let x = 0; x < box.w; x++) a[(y + room) * w + x + room] = px[((y + box.y) * S + x + box.x) * 4 + 3] / 255;
+    const paper = () => Object.assign(document.createElement('canvas'), { width: w, height: h });
+    const pointed = (loops, r) => {
+      const c = paper().getContext('2d', { willReadFrequently: true });
+      c.beginPath();
+      for (const q of loops) { q.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y))); c.closePath(); }
+      c.lineJoin = 'miter'; c.miterLimit = POINT; c.lineWidth = 2 * r;
+      c.fill('evenodd'); c.stroke();
+      const q = c.getImageData(0, 0, w, h).data, m = new Float32Array(w * h);
+      for (let i = 0; i < m.length; i++) m[i] = q[i * 4 + 3] / 255;
+      return m;
+    };
+    const masks = borderMasks(a, w, h, b, k, pointed).map((m) => {
+      if (!m) return null;
+      const c = paper(), t = c.getContext('2d', { willReadFrequently: true }), im = t.createImageData(w, h);
+      for (let i = 0; i < m.length; i++) { im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = 255; im.data[i * 4 + 3] = Math.round(m[i] * 255); }
+      t.putImageData(im, 0, 0);
+      c.res = k;
+      return c;
+    });
+    made = { x: (box.x - room) / k, y: (box.y - room) / k, w: w / k, h: h / k, k, masks };
+  }
+  borderKept = { sig, made };
+  return made;
+}
+// …as pictures to paint, the outer one first, with the page's point (x, y) at the sheet's corner and everything `scale` times its size.
+// Each is one colour, so that colour's finish is its finish.
+const borderLayers = (doc, s, x, y, scale) => s.masks.map((img, i) => img && Object.assign(createImageLayer(img, '', 'Border'), {
+  id: '~b' + i, color: i ? doc.border.second.color : doc.border.color, linearMix: true, scale, x: (s.x - x + s.w / 2) * scale, y: (s.y - y + s.h / 2) * scale })).filter(Boolean).reverse();
+let borderView = null; // { shapes, sig, sheet, scale }: how the border looks on screen
+function borderPicture(rough) {
+  const doc = app.doc, shapes = borderShapes(doc, rough);
+  if (!shapes) { borderView = null; return; }
+  const sig = JSON.stringify([doc.border.color, doc.border.second.color, doc.finishRules]);
+  if (borderView && borderView.shapes === shapes && borderView.sig === sig) return;
+  const scale = Math.min(1, SIZE / Math.max(shapes.w, shapes.h));
+  borderView = { shapes, sig, scale, sheet: paintLayers(withTints(withFinishes({ ...doc, layers: borderLayers(doc, shapes, shapes.x, shapes.y, scale) })).layers, { linearEdges: !rough }) };
+}
+// which border is at a point of the page: its colour, or null
+function borderAt(p) {
+  if (!borderView) return null;
+  const { x, y, k, masks } = borderView.shapes, i = Math.floor((p.x - x) * k), j = Math.floor((p.y - y) * k);
+  const on = masks.findIndex(m => m && i >= 0 && j >= 0 && i < m.width && j < m.height && m.getContext('2d').getImageData(i, j, 1, 1).data[3] > 127);
+  return on < 0 ? null : borderColours(app.doc)[on];
+}
+
 function picture(wantAccurate) {
   maskFollows(app.doc);
+  borderPicture(!wantAccurate);
   let doc = shown(!wantAccurate);
   sansGuide = wantSansGuide();
   if (sansGuide) { const g = guideLayer(doc); doc = { ...doc, layers: doc.layers.filter(l => l !== g) }; }
@@ -414,6 +486,7 @@ function draw() {
   ctx.fillRect(0, 0, SIZE, SIZE);
   ctx.restore();
   ctx.imageSmoothingQuality = 'high';
+  if (borderView) { const { shapes: s, scale: k, sheet } = borderView; ctx.drawImage(sheet, 0, 0, s.w * k, s.h * k, s.x, s.y, s.w, s.h); }
   ctx.drawImage(composite, 0, 0);
   if (clearView) ctx.drawImage(clearView, 0, 0); // over it, not in it: `composite` is also what Live sends
   if (doc.template) { // (called with both off too: that lets their pictures go)
@@ -885,9 +958,21 @@ async function letStickerGo() {
   return what === 'drop' || (what === 'save' && await saveSticker());
 }
 // A sticker as it goes on a car: its paint and its finishes, each a picture of just the box it fills
-// → { src, specSrc, box, paint (the canvas) }, or null when nothing is painted
+// → { src, specSrc, box (on its page), paint (the canvas) }, or null when nothing is painted
 function stickerPics(doc) {
-  const d = ends(withTints(withFinishes(starts(doc)))), cut = (sheet, b) => {
+  const art = cutOut(ends(withTints(withFinishes(starts(doc))))), s = art && borderShapes(doc);
+  const kept = ({ paint, spec, box }) => ({ src: paint.toDataURL('image/png'), specSrc: spec.toDataURL('image/png'), box, paint });
+  if (!s) return art && kept(art);
+  // with its border: the artwork's two pictures laid over it, on a sheet that starts where the border does,
+  // since that can be off the page. One too big for the sheet is made to fit.
+  const { box } = art, x = Math.min(s.x, box.x), y = Math.min(s.y, box.y), k = Math.min(1, SIZE / Math.max(Math.max(s.x + s.w, box.x + box.w) - x, Math.max(s.y + s.h, box.y + box.h) - y));
+  const over = Object.assign(createSticker(art.paint, '', art.spec, '', 'Artwork', { id: '', at: 0, box }), { scale: k, x: (box.x - x + box.w / 2) * k, y: (box.y - y + box.h / 2) * k });
+  const all = cutOut(withTints(withFinishes({ ...doc, groups: [], layers: [...borderLayers(doc, s, x, y, k), over] })));
+  return kept({ ...all, box: { x: x + all.box.x / k, y: y + all.box.y / k, w: all.box.w / k, h: all.box.h / k } });
+}
+// what is painted, and its finishes, cut to its box → { paint, spec, box }, or null for nothing
+function cutOut(d) {
+  const cut = (sheet, b) => {
     const c = document.createElement('canvas');
     c.width = b.w; c.height = b.h;
     c.getContext('2d', { willReadFrequently: true }).drawImage(sheet, -b.x, -b.y);
@@ -901,7 +986,7 @@ function stickerPics(doc) {
   const s = g.getImageData(0, 0, box.w, box.h), p = paint.getContext('2d').getImageData(0, 0, box.w, box.h).data;
   for (let i = 3; i < p.length; i += 4) if (s.data[i] > p[i]) s.data[i] = p[i];
   g.putImageData(s, 0, 0);
-  return { src: paint.toDataURL('image/png'), specSrc: spec.toDataURL('image/png'), box, paint };
+  return { paint, spec, box };
 }
 // a listed sticker's pictures, loaded → what createSticker takes: { img, src, specImg, specSrc, from }, or null.
 // They are kept with it as it is saved; one that came without them (an older one, or a file's) has them made here.
@@ -935,11 +1020,11 @@ async function saveSticker(copy = false) {
     if (!name) return false;
     d.name = name.slice(0, 60);
   }
-  const id = (!copy && app.sticker.id) || 'k' + newId(), data = serializeDoc(d), { box, paint: cut, ...kept } = pics, k = Math.min(1, 160 / Math.max(box.w, box.h)), t = document.createElement('canvas');
-  t.width = Math.max(1, Math.round(box.w * k)); t.height = Math.max(1, Math.round(box.h * k));
+  const id = (!copy && app.sticker.id) || 'k' + newId(), data = serializeDoc(d), { box, paint: cut, ...kept } = pics, k = Math.min(1, 160 / Math.max(cut.width, cut.height)), t = document.createElement('canvas');
+  t.width = Math.max(1, Math.round(cut.width * k)); t.height = Math.max(1, Math.round(cut.height * k));
   const g = t.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(cut, 0, 0, t.width, t.height);
   try { await persist.saveLibraryItem(id, { doc: data, pics: { ...kept, box } }); } catch { libFull(); return false; }
-  library.stickers = [{ id, name: d.name, w: box.w, h: box.h, thumb: t.toDataURL('image/webp', 0.85), updatedAt: Date.now() }, ...library.stickers.filter(x => x.id !== id)];
+  library.stickers = [{ id, name: d.name, w: Math.round(box.w), h: Math.round(box.h), thumb: t.toDataURL('image/webp', 0.85), updatedAt: Date.now() }, ...library.stickers.filter(x => x.id !== id)];
   if (!await saveLibrary()) return false;
   app.sticker = { id, saved: stickerSum(data) };
   stickerAddress();
@@ -1351,7 +1436,7 @@ function looseAt(id) {
   return { ...set, own: !!layer(), layer: layer(), texture: partTexture(app.doc, set.ids) || layer(), get color() { return (layer() || {}).color || app.doc.baseColor; }, set color(c) { paintPart(app.doc, set, c); pruneGroups(); }, get ref() { return (layer() || {}).colorRef; }, set ref(r) { const l = layer(); if (l) l.colorRef = r; } };
 }
 // the base coat or an extra colour: a colour of the livery's, not a layer
-const fixedSel = () => app.sel === 'base' || !!swatchAt(app.sel);
+const fixedSel = () => app.sel === 'base' || (app.sel === 'border' && !!app.doc.clear) || !!swatchAt(app.sel);
 
 function selectedLayers() {
   const ids = app.sels.length > 1 && app.sels.includes(app.sel) ? app.sels : app.sel && app.sel !== 'base' ? [app.sel] : [];
@@ -1754,8 +1839,10 @@ const actions = {
     for (const l of d.layers) {
       if (!l.sticker || l.sticker.id !== id) continue;
       const a = l.sticker.box, b = got.from.box, m = layerMatrix({ ...l, img: null });
-      const x = b.x + b.w / 2 - a.x - a.w / 2, y = b.y + b.h / 2 - a.y - a.h / 2;
+      const was = (l.flat || l.img).width / a.w, is = got.img.width / b.w; // its picture's pixels to one of the page's: under 1 for one too big for the sheet
+      const x = (b.x + b.w / 2 - a.x - a.w / 2) * was, y = (b.y + b.h / 2 - a.y - a.h / 2) * was;
       l.x += m.a * x + m.c * y; l.y += m.b * x + m.d * y;
+      l.scale *= was / is; if (l.scaleY != null) l.scaleY *= was / is;
       Object.assign(l, { img: got.img, src: got.src, specImg: got.specImg, specSrc: got.specSrc, sticker: got.from, flat: null, specFlat: null });
       bendPicture(l);
     }
@@ -3474,7 +3561,7 @@ const actions = {
     if (tg) { const ms = L.filter(l => l.groupId === tg); targetId = (inFront ? ms[ms.length - 1] : ms[0]).id; }
     const taken = L.filter(l => moving.has(l.id)), rest = L.filter(l => !moving.has(l.id));
     const at = targetId === 'base' ? -1 : rest.findIndex(x => x.id === targetId);
-    rest.splice(targetId === 'base' ? 0 : at === -1 ? rest.length : at + (inFront ? 1 : 0), 0, ...taken);
+    rest.splice(targetId === 'base' || targetId === 'border' ? 0 : at === -1 ? rest.length : at + (inFront ? 1 : 0), 0, ...taken);
     app.doc.layers = rest;
     app.sel = id;
     if (whole) app.sels = taken.length > 1 ? taken.map(l => l.id) : [];
@@ -3572,6 +3659,14 @@ const actions = {
   // one setting of the selected layer (or of each selected); text settings redraw the text
   fillsPanel: (l) => fillsPanel(app.doc.regionMap, l),
   // The line round each selected shape. part: on | width | color | corner
+  // the border round the sticker. part: on, width, color, sharp, fill, gap, and second-on, second-width, second-color
+  setBorder(part, value) {
+    if (!app.doc.clear) return;
+    const b = app.doc.border ||= newBorder(), [, two, key] = /^(second-)?(.+)$/.exec(part);
+    (two ? b.second : b)[key] = value;
+    app.doc.border = cleanBorder(b);
+    change(typeof value === 'boolean' ? { now: true } : { panels: false });
+  },
   setOutline(part, value) {
     const ls = selectedLayers().filter(canOutline);
     if (!ls.length) return;
@@ -4349,7 +4444,7 @@ const actions = {
     if (app.picking) { app.picking = null; toolChanged(); } // another layer: done with that pattern's panels
     anchor = id;
     const real = id !== 'base' && app.doc.layers.some(l => l.id === id);
-    if (id !== 'base' && !swatchAt(id) && !real) { app.sel = null; app.sels = []; }
+    if (id !== 'base' && !(id === 'border' && app.doc.clear) && !swatchAt(id) && !real) { app.sel = null; app.sels = []; }
     else if (add && real && app.sel && app.sel !== 'base') {
       const cur = new Set(selectedLayers().map(l => l.id)), had = cur.has(id);
       for (const m of (alone ? [id] : groupOf(id, alone === false))) had ? cur.delete(m) : cur.add(m);
@@ -4688,7 +4783,8 @@ async function boot() {
       app.ftarget = { kind: 'area', id: layer.id }; app.fmore = [];
     },
     // Finish mode: a click on the sheet says what the finish applies to
-    finishPick(hit, p, colour = null, adding = false, alone = false, line = false) { // colour: a Repeat copy's own, when one was clicked; alone: not the rest of its logo
+    borderAt,
+    finishPick(hit, p, colour = null, adding = false, alone = false) { // colour: a Repeat copy's own, when one was clicked; alone: not the rest of its logo
       if (isArea(hit) && !adding && !alone) {
         if (selectedLayers().includes(hit)) return; // picked already: this press moves it
         const all = groupOf(hit.id);
@@ -4703,11 +4799,10 @@ async function boot() {
       let t = null;
       if (!hit) {
         const inSheet = p.x >= 0 && p.y >= 0 && p.x <= SIZE && p.y <= SIZE;
-        t = inSheet && !app.doc.clear ? { kind: 'colour', colour: app.doc.baseColor.toLowerCase() } : null;
+        t = app.doc.clear ? (borderAt(p) ? { kind: 'colour', colour: borderAt(p) } : null) : inSheet ? { kind: 'colour', colour: app.doc.baseColor.toLowerCase() } : null;
       } else {
         const c = colour || layerColour(hit);
-        t = line ? { kind: 'colour', colour: outlineColour(hit) } // the line round it, which only its colour gives a finish
-          : isArea(hit) ? { kind: 'area', id: hit.id }
+        t = isArea(hit) ? { kind: 'area', id: hit.id }
           : c && !hasOwnFinish(hit) && !keepsFinish(hit) ? { kind: 'colour', colour: c, layerId: hit.id } // by colour is the quick way in
           : { kind: 'layer', id: hit.id };
       }
@@ -4721,8 +4816,7 @@ async function boot() {
       if (!app.ftarget) return () => false;
       const ts = [app.ftarget, ...app.fmore];
       const cols = ts.filter(t => t.kind === 'colour').map(t => t.colour), ids = ts.filter(t => t.kind !== 'colour').map(t => t.id);
-      return (l) => ids.includes(l.id) || (!isArea(l) && !hasOwnFinish(l) && !keepsFinish(l) && layerColours(l).some(c => cols.includes(c)))
-        || (!keepsFinish(l) && cols.includes(outlineColour(l)));
+      return (l) => ids.includes(l.id) || (!isArea(l) && !hasOwnFinish(l) && !keepsFinish(l) && layerColours(l).some(c => cols.includes(c)));
     },
     areas: () => areasShown,
     arrowStep: () => (carGrad ? carGrad.step() : ''),

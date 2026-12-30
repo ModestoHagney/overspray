@@ -10,6 +10,7 @@ import { CARBON_SIZE, TEXT_FONTS, GOOGLE_FONTS, fadeStyleOf, carStops, strayExtr
 import { BLENDS, keepsFinish } from '../js/blend.js';
 import { FINISHES, finishName, finishLabel, finishList, layerColour, isArea, readFinish, presetOf } from '../js/finish.js';
 import { HOLO_STYLES, HOLO_LEVEL } from '../js/holo.js';
+import { BORDER_MAX, GAP_MAX, newBorder, borderColours } from '../js/border.js';
 import { canOutline, hasOutline, outlineColour, OUTLINE_MAX } from '../js/outline.js';
 import { COPY } from '../js/persist.js';
 import { MIRROR_NAMES, mapUntouched, hasOtherSide, groupNames, inGroup, panelLabel } from '../js/regions.js';
@@ -153,6 +154,7 @@ const slVars = (v, min, max) => {
   const part = (n) => ((n - min) / (max - min)) * 100, z = min < 0 && max > 0 ? part(0) : 0, at = part(v);
   return `--z:${z}%;--at:${at}%;--a:${Math.min(z, at)}%;--b:${Math.max(z, at)}%`;
 };
+const isBottom = (id) => id === 'base' || id === 'border'; // the row under all the layers: a car's base coat, or a sticker's border
 const slider = (id, min, max, v, label, title = '', step = 1, off = false) => {
   const dis = off ? ' disabled' : '';
   const n = Math.round(v / step) * step;
@@ -286,7 +288,7 @@ export function initUI(app, actions, version) {
   // ---------- menus ----------
   const SIM_TIP = 'Turns Live on. Not saved or exported';
   // [label, shortcut, action, { off, tick, tip }]
-  const hasLayer = () => app.sel !== null && app.sel !== 'base' && !actions.swatchAt(app.sel);
+  const hasLayer = () => app.sel !== null && !isBottom(app.sel) && !actions.swatchAt(app.sel);
   // what can be done to the selected shapes as shapes, and whether each applies now
   const shapeCan = () => {
     const ls = actions.selectedLayers(), fills = ls.filter((l) => l.type === 'fill' && !l.specOnly && !l.pattern), one = ls.length === 1 ? ls[0] : null;
@@ -502,6 +504,11 @@ export function initUI(app, actions, version) {
       if (!g || (!g.collapsed && !(g.id === PARTS && d.target === 'car'))) rows.push(layerRow(l));
     }
     if (!d.clear) rows.push(`<div class="row${app.sel === 'base' ? ' sel' : ''}" data-layer="base"><span class="sw" style="background:${esc(d.baseColor)}"></span><span class="name">Base coat</span></div>`);
+    else { // a sticker has no base coat: at the bottom is the border round it
+      const cs = borderColours(d), n = cs.length;
+      const sw = n ? `background:linear-gradient(90deg, ${cs.map((c, i) => `${esc(c)} ${i / n * 100}% ${(i + 1) / n * 100}%`).join(', ')})` : 'border-style:dashed';
+      rows.push(`<div class="row${app.sel === 'border' ? ' sel' : ''}" data-layer="border" title="A line round the whole sticker"><span class="sw" style="${sw}"></span><span class="name">Border</span>${n ? '' : '<span class="count">Off</span>'}</div>`);
+    }
     return gutted(rows.join(''));
   }
   const field = (label, html) => `<label class="field"><span>${label}</span>${html}</label>`;
@@ -772,6 +779,7 @@ export function initUI(app, actions, version) {
   }
   function layerHtml() {
     if (app.sel === 'base') return colourCard(null);
+    if (app.sel === 'border') return borderCard();
     if (actions.swatchAt(app.sel)) return partCards(actions.swatchAt(app.sel));
     if (app.mode === 'parts' && !hasLayer()) return '<div class="note">Click a part in the list, or on the sheet, to change it.</div>';
     const many = actions.selectedLayers();
@@ -837,12 +845,22 @@ export function initUI(app, actions, version) {
     if (app.mode === 'parts') return head + fold('f-place', 'Place', place) + fold('f-look', 'Look', look, pct(l)) + outlineCard([l]);
     return head + fold('f-place', 'Place', place, l.mirrored ? 'Mirrored' : '') + fold('f-look', 'Look', look, pct(l)) + outlineCard([l]) + (l.specOnly ? '' : repeatHtml(l)) + fold('f-shape', 'Shape', turnInto);
   }
+  // the line round a whole sticker, and the second one outside it
+  function borderCard() {
+    const b = app.doc.border || newBorder(), two = b.second;
+    const line = (id, o, name) => `<div class="with">${slider(id + 'width', 1, BORDER_MAX, o.width, 'Width')}<input id="${id}color" type="color" value="${esc(o.color)}" title="${name} colour. It can have a finish of its own on the Spec tab" aria-label="${name} colour"></div>`;
+    const tick = (part, on, label, tip) => `<label class="switch" title="${tip}">${label}<input id="f-edge-${part}" type="checkbox"${on ? ' checked' : ''}></label>`;
+    return `<div class="card"><div class="bd">${tick('on', b.on, 'Border', 'A line round everything on the sticker')}` + (!b.on ? '' : line('f-edge-', b, 'Border') +
+      tick('fill', b.fill, 'Fill gaps', 'Puts everything on one solid backing in the border\'s colour') + (b.fill ? slider('f-edge-gap', 1, GAP_MAX, b.gap, 'Gap size', 'Gaps up to this wide are filled. What is shut in is always filled') : '') +
+      lrow('Corners', `<div class="seg"><button data-edgecorner="round" aria-pressed="${!b.sharp}">Round</button><button data-edgecorner="sharp" aria-pressed="${b.sharp}">Sharp</button></div>`) +
+      tick('second-on', two.on, 'Second border', 'Another line outside the first') + (two.on ? line('f-edge-second-', two, 'Second border') : '')) + '</div></div>';
+  }
   // the line round a shape: ls, the shapes picked
   function outlineCard(ls) {
     const l = ls.find(hasOutline) || ls.find(canOutline);
     if (!l || actions.fillsPanel(l)) return '';
     const on = hasOutline(l), sharp = l.outlineCorner === 'sharp';
-    return fold('f-outline', 'Outline', `<label class="switch" title="A line round the outside of the shape. Its colour can have a finish of its own on the Spec tab">Outline<input id="f-line-on" type="checkbox"${on ? ' checked' : ''}></label>` +
+    return fold('f-outline', 'Outline', `<label class="switch" title="A line round the outside of the shape. It has the same finish as the shape">Outline<input id="f-line-on" type="checkbox"${on ? ' checked' : ''}></label>` +
       (!on ? '' : `<div class="with">${slider('f-line-width', 1, OUTLINE_MAX, l.outlineWidth, 'Width')}<input id="f-line-color" type="color" value="${esc(outlineColour(l))}" title="Outline colour" aria-label="Outline colour"></div>` +
         lrow('Corners', `<div class="seg"><button data-linecorner="round" aria-pressed="${!sharp}">Round</button><button data-linecorner="sharp" aria-pressed="${sharp}">Sharp</button></div>`)), on ? l.outlineWidth + ' px' : 'Off');
   }
@@ -1169,6 +1187,7 @@ export function initUI(app, actions, version) {
     const add = (c) => { const h = hexOf(c || ''); if (h) n.set(h, (n.get(h) || 0) + 1); };
     if (!app.doc.clear) add(app.doc.baseColor);
     for (const l of app.doc.layers) if (l.visible && !isArea(l)) { add(layerColour(l)); add(outlineColour(l)); } // an area paints nothing
+    borderColours(app.doc).forEach(add);
     // in the order they sit in the livery (base coat, then back to front), so
     // a swatch does not jump about when a colour is used more or less
     return [...n.keys()].slice(0, max);
@@ -1185,6 +1204,7 @@ export function initUI(app, actions, version) {
       return !t ? '' : app.fmore.length ? `${app.fmore.length + 1} picked` : t.kind === 'colour' ? t.colour.toUpperCase() : l ? l.name : '';
     }
     if (app.sel === 'base') return 'Base coat';
+    if (app.sel === 'border') return 'Border';
     const part = actions.swatchAt(app.sel), many = actions.selectedLayers();
     if (part) return part.name;
     return many.length > 1 ? `${many.length} layers` : many.length ? many[0].name : '';
@@ -1396,6 +1416,7 @@ export function initUI(app, actions, version) {
     if (rep) { actions.setRepeat({ [rep[1]]: +t.value }, false); return; }
     const pat = /^f-pat-(size|turn|dx|dy)$/.exec(t.id || '');
     if (pat) { actions.setPattern(pat[1], +t.value); return; }
+    if (/^f-edge-.*(width|color|gap)$/.test(t.id)) { actions.setBorder(t.id.slice(7), t.type === 'color' ? t.value : +t.value); return; }
     if (t.id === 'f-line-width' || t.id === 'f-line-color') { actions.setOutline(t.id.slice(7), t.type === 'color' ? t.value : +t.value); return; }
     if (t.id === 'f-turn') { actions.turnTo(+t.value); return; }
     if (t.id === 'f-ban') { actions.setBand({ width: +t.value }, true); return; }
@@ -1435,7 +1456,7 @@ export function initUI(app, actions, version) {
     const row = e.target.closest('.row[data-layer]');
     if (!row || !dragId || row.dataset.layer === dragId) return null;
     const box = row.getBoundingClientRect(), y = (e.clientY - box.top) / box.height;
-    if (row.dataset.layer === 'base') return { row, at: 'above' }; // nothing goes behind the base coat
+    if (isBottom(row.dataset.layer)) return { row, at: 'above' }; // nothing goes behind the base coat
     if (row.dataset.group === PARTS && app.doc.target === 'car') return { row, at: y < 0.5 ? 'above' : 'below' }; // nothing else goes in with the parts
     if (row.dataset.group && !dragWhole) return { row, at: y < 0.25 ? 'above' : 'into' };
     return { row, at: y < 0.5 ? 'above' : 'below' };
@@ -1473,7 +1494,7 @@ export function initUI(app, actions, version) {
   let nameClick = { key: null, at: 0 };
   panels.layers.addEventListener('click', (e) => {
     const row = e.target.closest('.row[data-layer]');
-    if (!row || row.dataset.layer === 'base' || e.target.matches('.rename') || !e.target.closest('.name') || e.shiftKey || e.ctrlKey || e.metaKey || row.dataset.group === PARTS && app.doc.target === 'car' || (app.mode !== 'paint' && app.mode !== 'parts')) return;
+    if (!row || isBottom(row.dataset.layer) || e.target.matches('.rename') || !e.target.closest('.name') || e.shiftKey || e.ctrlKey || e.metaKey || row.dataset.group === PARTS && app.doc.target === 'car' || (app.mode !== 'paint' && app.mode !== 'parts')) return;
     const gid = row.dataset.group, key = gid || row.dataset.layer, sel = actions.selectedLayers();
     const twice = nameClick.key === key && performance.now() - nameClick.at < 450;
     const already = gid ? sel.length === app.doc.layers.filter((l) => l.groupId === gid).length && sel.every((l) => l.groupId === gid) : sel.length === 1 && sel[0].id === key;
@@ -1594,6 +1615,8 @@ export function initUI(app, actions, version) {
     if (id === 'fn-same') { if (e.target.value) actions.copyFinish(e.target.value); return; }
     if (/^fn-/.test(id)) return refresh(); // a slider let go: Reset comes or goes, the list's name updates
     if (id === 'f-ban-start' || id === 'f-ban-end') return actions.setBand({ [id.slice(6)]: e.target.value });
+    if (/^f-edge-.*(on|fill)$/.test(id)) return actions.setBorder(id.slice(7), e.target.checked);
+    if (/^f-edge-/.test(id)) return refresh(); // a colour or a width let go: the list's swatch
     if (id === 'f-line-on') return actions.setOutline('on', e.target.checked);
     if (id === 'f-inplace') return actions.setInPlace(e.target.checked);
     if (id === 'f-mirrored') return actions.mirror();
@@ -2353,6 +2376,7 @@ export function initUI(app, actions, version) {
     if (t.dataset.scope) return actions.finishScope(t.dataset.scope);
     if (t.dataset.plate) return actions.plateBackground(t.dataset.plate);
     if (t.dataset.fade) return actions.setFade('style', t.dataset.fade);
+    if (t.dataset.edgecorner) return actions.setBorder('sharp', t.dataset.edgecorner === 'sharp');
     if (t.dataset.linecorner) return actions.setOutline('corner', t.dataset.linecorner);
     if (t.dataset.weave) return actions.setCarbon('weave', +t.dataset.weave);
     if (t.dataset.repsdrop !== undefined) return actions.dropRepeatShape(+t.dataset.repsdrop);
@@ -2387,7 +2411,7 @@ export function initUI(app, actions, version) {
     if (t.dataset.swpick) return actions.select(t.dataset.swpick);
     if (t.dataset.group === PARTS && app.doc.target === 'car') return actions.openPart();
     if (t.dataset.layer) { // Shift: the whole run from the row clicked last to this one; Ctrl: add or take out this one
-      if (e.shiftKey && t.dataset.layer !== 'base' && panels.layers.contains(t)) return actions.selectRange(t.dataset.layer);
+      if (e.shiftKey && !isBottom(t.dataset.layer) && panels.layers.contains(t)) return actions.selectRange(t.dataset.layer);
       // a layer's own row is that layer alone, even in a group; the group's row is the group
       return actions.select(t.dataset.layer, e.ctrlKey || e.metaKey || e.shiftKey, !t.dataset.group && panels.layers.contains(t));
     }
@@ -2420,7 +2444,7 @@ export function initUI(app, actions, version) {
     if (!row || (app.mode !== 'paint' && app.mode !== 'parts')) return;
     e.preventDefault();
     const id = row.dataset.layer;
-    if (id === 'base' || (row.dataset.group === PARTS && app.doc.target === 'car')) return; // nothing in the menu applies to the base coat or the parts
+    if (isBottom(id) || (row.dataset.group === PARTS && app.doc.target === 'car')) return; // nothing in the menu applies to the base coat or the parts
     if (!actions.selectedLayers().some((l) => l.id === id)) actions.select(id); // the menu is about what is selected
     openCtx(e, ctxItems());
   });
