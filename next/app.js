@@ -4589,6 +4589,7 @@ const actions = {
     app.accent = accent;
     document.documentElement.dataset.accent = accent; // its colours are in app.css
     try { localStorage.setItem('next-accent', accent); } catch { /* fine */ }
+    tabIcon();
     ui.refreshChrome();
   },
 
@@ -5086,6 +5087,15 @@ function applyStoredAccent(accent) {
   if (!ACCENTS.some(([k]) => k === accent)) return;
   app.accent = accent;
   document.documentElement.dataset.accent = accent;
+  tabIcon();
+}
+// The can in the browser tab, in the accent colour. icon.svg is drawn in slate blue.
+async function tabIcon() {
+  const link = $('tab-icon');
+  if (app.accent === 'slate') { link.href = 'icon.svg'; return; }
+  const accent = app.accent, main = getComputedStyle(document.documentElement).getPropertyValue('--main').trim();
+  const svg = await fetch('icon.svg').then((r) => (r.ok ? r.text() : '')).catch(() => '');
+  if (svg && accent === app.accent) link.href = 'data:image/svg+xml,' + encodeURIComponent(svg.replaceAll('#55749A', main));
 }
 boot().catch(() => splashFail('Overspray did not finish loading. Reload the page to try again'));
 

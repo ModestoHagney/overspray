@@ -65,7 +65,13 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 1px
 /* the name, in the one place a display font is used: Rubik Spray Paint (and the same in Help › About) */
 .brand, .brandname { font-family: "Rubik Spray Paint", var(--ui); font-weight: 400; letter-spacing: .01em; }
 .brand { display: inline-flex; align-items: center; gap: 6px; font-size: 18px; line-height: 1; }
-.brand .mark { width: 20px; height: 20px; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+/* the logo: a can in the accent colour with a white label, and its dots in paint colours */
+.can { fill: none; stroke: var(--fg); stroke-width: .6; stroke-linecap: round; stroke-linejoin: round; }
+.can .tin { fill: var(--accent); } .can .label { fill: light-dark(#FFFFFF, var(--fg)); }
+.can > path { stroke-width: 2.6; }
+.can > path:nth-child(4n+1) { stroke: var(--accent); } .can > path:nth-child(4n+2) { stroke: var(--live); }
+.can > path:nth-child(4n+3) { stroke: var(--warn); } .can > path:nth-child(4n+4) { stroke: var(--bad); }
+.brand .mark { width: 24px; height: 24px; flex: none; }
 /* tilted stamp over the end of the name; the bar colour behind it keeps it readable */
 .brand .beta { margin-left: -16px; transform: translateY(-8px) rotate(-8deg); background: var(--bar); padding: 1px 5px; font: 500 10px var(--ui); letter-spacing: .04em; text-transform: uppercase; color: var(--bad); border: 1px solid var(--bad); border-radius: 4px; }
 .brandname { font-size: 34px; line-height: 1.1; }
@@ -144,11 +150,10 @@ body:is(.workshop, .reviewpage, .mapperpage) .right { margin-left: auto; } /* th
 .splash .brandname { font-size: 44px; }
 .splash p { margin: 0; color: var(--muted); font-size: 16px; text-align: center; }
 .splash .btn { font-size: 15px; padding: 8px 20px; }
-/* the logo's spray can, shaking and puffing its dots in paint colours */
-.splash .spin { width: 56px; height: 56px; fill: none; stroke: var(--fg); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.splash .spin > path { stroke-width: 2.6; animation: puff 1.2s infinite; }
-.splash .spin > path:nth-child(4n+1) { stroke: var(--accent); } .splash .spin > path:nth-child(4n+2) { stroke: var(--live); animation-delay: .1s; }
-.splash .spin > path:nth-child(4n+3) { stroke: var(--warn); animation-delay: .2s; } .splash .spin > path:nth-child(4n+4) { stroke: var(--bad); animation-delay: .3s; }
+/* the logo's spray can, shaking and puffing its dots */
+.splash .spin { width: 56px; height: 56px; }
+.splash .spin > path { animation: puff 1.2s infinite; }
+.splash .spin > path:nth-child(2) { animation-delay: .1s; } .splash .spin > path:nth-child(3) { animation-delay: .2s; } .splash .spin > path:nth-child(4) { animation-delay: .3s; }
 .splash .spin > path:nth-child(5) { animation-delay: .4s; } .splash .spin > path:nth-child(6) { animation-delay: .5s; }
 .splash .spin g { animation: shake 1.2s infinite; transform-origin: 18px 14px; }
 @keyframes puff { 0%, 100% { opacity: 0; } 30%, 60% { opacity: 1; } }
